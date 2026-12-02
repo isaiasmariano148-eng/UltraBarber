@@ -1,29 +1,30 @@
-# UltraBarber v1.0.0
+# UltraBarber v2.0.0
 
-**Gestão completa, rápida e justa para barbearias — 100% funcional, zero dependências externas, PWA instalável em Android, iOS, Windows, macOS e Linux.**
+**Gestão completa, segura e justa para barbearias — 100% funcional, zero dependências externas, Portal QR Exclusivo do Barbeiro, Comanda Multi-Item, 5 Temas e PWA Multiplataforma.**
 
-![UltraBarber Desktop](screenshots/desktop-agenda.png)
+![UltraBarber Comanda Esmeralda](screenshots/desktop-comanda-esmeralda.png)
 
-## Funcionalidades Prontas e Homologadas
-- **Agenda Anti-Conflito por Barbeiro:** bloqueia automaticamente sobreposição de horários e respeita folgas/intervalos cadastrados.
-- **Conclusão Atômica em 1 Clique:** ao marcar um atendimento como concluído, o sistema lança automaticamente no Caixa, calcula a comissão exata do barbeiro e soma `+1` ponto no Cartão Fidelidade do cliente.
-- **Lembrete WhatsApp em 1 Clique:** abre o WhatsApp já preenchido com nome, serviço, barbeiro e horário.
-- **Pix Copia e Cola (EMV Bacen CRC16-CCITT):** gere cobranças Pix na cadeira usando a chave da própria barbearia.
-- **Cartão Fidelidade & Estoque Inteligente:** alerta automático de estoque mínimo, bloqueio contra estoque negativo e resgate de corte grátis.
-- **Segurança & LGPD:** `scrypt` + salt aleatório, cookies `HttpOnly; SameSite=Strict`, anti-CSRF, CSP estrito, isolamento multi-tenant e exportação JSON LGPD em 1 clique.
+## Novidades & Funcionalidades Homologadas (v2.0.0)
+- **Comanda / Venda Rápida Multi-Item (1, 2, 3...):** identifique o barbeiro pelo **código particular**, inclua vários cortes/serviços e produtos do estoque na mesma venda, aceite **cliente cadastrado ou avulso (`Cliente 01`)**, marque **Pago** (Pix, Cartão, Dinheiro, Outros) ou **Pendente (fiado)** e gere **Pix QR + Copia e Cola** direto na cadeira.
+- **Portal Exclusivo do Barbeiro (`/barber`) via QR Code + Senha Própria:**
+  - Barbeiro acompanha vendas e comissões em **tempo real (somente leitura)** sem poder adulterar nada.
+  - **Baixa de Comissão com QR Code Temporário (3 minutos):** barbeiro escolhe recebimento **Total ou Parcial**, confirma com sua senha, gera QR + código 6 dígitos; dono confirma e o **comprovante imutável (SHA-256)** fica salvo para ambos.
+- **Soft-Delete Imutável & Senha Mestra:** desativar barbeiro, excluir produto ou alterar caixa exige **Senha Mestra** e registra no **Audit Log**. Histórico e comissões de barbeiros desativados **nunca são apagados** e podem ser impressos a qualquer momento.
+- **Identidade Visual Própria:** faça upload da **Logo da Barbearia** (com borda dourada), destaque o nome da barbearia e alterne entre **5 temas**: *Barbearia Gold*, *Esmeralda Fosca*, *Noite Nexus*, *Mogno Clássico* e *Daylight Claro*.
+- **Estoque com Código de Barras / QR Code:** cadastro, busca instantânea por código, edição e baixa automática na comanda.
+- **15 Dias Grátis Completos + Planos Transparentes + Empresas Modular:** após 15 dias migra automaticamente para o **Free** sem perda de dados; planos **Pro**, **Equipe** e **Empresas Modular** (2 a 10+ barbearias + barbeiros extras sob medida).
 
-## Download & Execução Rápida
+## Download & Instalação
 
-- **Windows (Portátil):** Baixe `UltraBarber-v1.0.0-win-portable.zip` na aba [Releases](../../releases) e abra `UltraBarber-Iniciar.vbs` (sem janela preta).
-- **Linux / macOS / Servidor:** `node server.cjs` (Node.js 22+) ou `docker build -t ultrabarber . && docker run -p 18790:18790 ultrabarber`.
-- **Android / iOS (PWA):** Acesse pelo navegador e clique em **Instalar App** (detalhes em [MULTIPLATFORM_DISTRIBUTION.md](MULTIPLATFORM_DISTRIBUTION.md)).
+- **Windows (Portátil sem janela preta):** Baixe `UltraBarber-v2.0.0-win-portable.zip` em [Releases](../../releases) e abra `UltraBarber-Iniciar.vbs`.
+- **Android / iOS / Web (PWA):** Instale direto pelo navegador (`manifest.webmanifest` + `sw.js`).
+- **Linux / macOS / Cloud:** `node server.cjs` (Node.js 22+) ou `docker build -t ultrabarber:2.0.0 . && docker run -p 18790:18790 ultrabarber:2.0.0`.
 
 <details>
-<summary>Verificações Automatizadas &amp; Planos</summary>
+<summary>Evidências de Testes &amp; Segurança (v2.0.0)</summary>
 
-- `npm test` — 12/12 testes de API, segurança, anti-CSRF, multi-tenant, conflito de agenda, comissões, estoque e CRC16 Pix EMV.
-- `npm run test:e2e` — Playwright real em Google Chrome (Desktop `1280x800` + Mobile `390x844`, 0 erros de console, 0 overflow horizontal).
-- **Planos Transparentes:** Free Autônomo (R$ 0 permanente para 1 barbeiro) · Pro Barbearia (R$ 29,90/mês) · Equipe Master (R$ 59,90/mês) — com garantia de downgrade automático para o Free sem perda de dados.
+- `npm test` — `13/13 PASS` (CSP, anti-CSRF `403`, Portal QR do Barbeiro, baixa de comissão 3 min com comprovante SHA-256, Senha Mestra, soft-delete imutável, comanda multi-item, barcode estoque, Pix EMV CRC16, anti-fraude HMAC e LGPD JSON).
+- `npm run test:e2e` — Playwright em Chrome real (`Desktop 1280x800` + `Mobile 390x844` + `Portal do Barbeiro /barber`), `0` erros de console, `0` overflow horizontal.
 
 </details>
 

@@ -1,7 +1,7 @@
 {
   "name": "ultrabarber",
-  "version": "1.0.0",
-  "description": "UltraBarber — Gestão Profissional de Barbearia (Agenda anti-conflito, comissões, caixa, fidelidade, estoque e Pix EMV)",
+  "version": "2.0.0",
+  "description": "UltraBarber v2.0 — Gestão Profissional de Barbearia (Comanda multi-item, Portal QR do Barbeiro, Baixa de Comissão 3 min, 5 temas, Logo própria, Estoque com código de barras e Pix EMV)",
   "main": "server.cjs",
   "scripts": {
     "start": "node server.cjs",

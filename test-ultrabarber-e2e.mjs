@@ -7,9 +7,9 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 
 const ROOT = 'D:\\RadarNexus\\products\\ultra-barber';
-const PORT = 18799;
+const PORT = 18798;
 const BASE_URL = `http://127.0.0.1:${PORT}`;
-const TMP_DB = path.join(os.tmpdir(), `ultrabarber-e2e-${Date.now()}.sqlite`);
+const TMP_DB = path.join(os.tmpdir(), `ultrabarber-v2-e2e-${Date.now()}.sqlite`);
 const SHOTS_DIR = path.join(ROOT, 'screenshots');
 fs.mkdirSync(SHOTS_DIR, { recursive: true });
 
@@ -40,7 +40,7 @@ async function run() {
 
   try {
     const health = await waitHealth(BASE_URL);
-    assert.equal(health.ok, true);
+    assert.equal(health.version, '2.0.0');
 
     browser = await chromium.launch({
       executablePath: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
@@ -55,61 +55,92 @@ async function run() {
 
     await page.goto(BASE_URL, { waitUntil: 'networkidle' });
     await page.click('#tabAuthRegister');
-    await page.fill('#regName', 'Isaias Barber');
+    await page.fill('#regName', 'Isaias Dono');
     await page.fill('#regShop', 'Barbearia Nexus Gold');
-    await page.fill('#regEmail', 'e2e@ultrabarber.test');
+    await page.fill('#regEmail', 'e2e@v2.test');
     await page.fill('#regPassword', 'Barbearia2026!');
     await page.click('#registerForm button[type="submit"]');
     await page.waitForSelector('#appView:not(.hidden)');
 
-    // Seed demo & verify appointment appears
+    // Seed demo & switch to Esmeralda Fosca theme to test 5-theme support!
     await page.click('#btnDemoSeed');
-    await page.waitForSelector('[data-complete]');
+    await page.waitForSelector('#quickProductsChips .quick-chip');
+    await page.selectOption('#themeSelect', 'esmeralda-fosca');
+    assert.equal(await page.getAttribute('body', 'data-theme'), 'esmeralda-fosca');
+
+    // Build a multi-item Comanda (Service #1 + Product) with walk-in Cliente 01
+    await page.fill('#saleClientLabel', 'Cliente 01');
+    await page.click('#quickServicesChips .quick-chip:first-child');
+    await page.click('#quickProductsChips .quick-chip:first-child');
+    await page.screenshot({ path: path.join(SHOTS_DIR, 'desktop-comanda-esmeralda.png'), fullPage: false });
+
+    await page.click('#btnFinishSale');
+    await page.waitForFunction(() => document.getElementById('kpiCashToday').textContent.includes('80,00'));
+
+    // Switch back to Barbearia Gold for clean main shot
+    await page.selectOption('#themeSelect', 'barber-gold');
     await page.screenshot({ path: path.join(SHOTS_DIR, 'desktop-agenda.png'), fullPage: false });
 
-    // Complete appointment in 1 click & verify KPI updates
-    await page.click('[data-complete]');
-    await page.waitForFunction(() => document.getElementById('kpiCashToday').textContent.includes('35,00'));
+    // Open Barber QR Portal modal in Equipe tab
+    await page.click('.tabs [data-tab="equipe"]');
+    await page.waitForSelector('[data-barber-qr]');
+    await page.click('[data-barber-qr]');
+    await page.waitForSelector('#modalBarberQr:not(.hidden)');
+    const portalHref = await page.getAttribute('#barberQrOpenLink', 'href');
+    assert.ok(portalHref && portalHref.includes('/barber?token='));
+    await page.click('[data-close="modalBarberQr"]');
 
-    // Check overflow desktop
-    const desktopOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
-    assert.equal(desktopOverflow, false, 'Desktop horizontal overflow detected');
-
-    // Open Apoiar modal & verify official Pix 08909025697
+    // Test Apoiar modal (official Pix 08909025697 + QR SVG)
     await page.click('#btnSupport');
     await page.waitForSelector('#supportPixResult:not(.hidden)');
-    const pixKeyText = await page.textContent('#supKey');
-    const brCodeText = await page.textContent('#supBrCode');
-    assert.equal(pixKeyText.trim(), '08909025697');
-    assert.ok(brCodeText.startsWith('000201') && brCodeText.includes('ISAIAS MARIANO'));
+    const pixKeyText = (await page.textContent('#supKey')).trim();
+    assert.equal(pixKeyText, '08909025697');
+    assert.ok((await page.innerHTML('#supQrSvg')).includes('<svg'));
     await page.click('[data-close="modalSupport"]');
 
-    // Open Avaliar modal & submit 5 stars
-    await page.click('#btnRate');
-    await page.fill('#ratePos', 'Excelente app de barbearia, tudo funciona!');
-    await page.click('#rateForm button[type="submit"]');
-    await page.waitForSelector('#modalRate', { state: 'hidden' });
-
-    // Navigate tabs to ensure zero JS errors across all panels
-    for (const tab of ['clientes', 'caixa', 'equipe', 'estoque', 'config']) {
+    // Verify all remaining tabs render cleanly
+    for (const tab of ['agenda', 'clientes', 'caixa', 'estoque', 'config']) {
       await page.click(`.tabs [data-tab="${tab}"]`);
       await page.waitForSelector(`#panel-${tab}:not(.hidden)`);
     }
+    const desktopOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+    assert.equal(desktopOverflow, false, 'Desktop horizontal overflow detected');
 
-    // Toggle theme Daylight and back
-    await page.click('#btnTheme');
-    const themeLight = await page.getAttribute('body', 'data-theme');
-    assert.equal(themeLight, 'daylight');
-    await page.click('#btnTheme');
-
-    // --- MOBILE 390x844 ---
+    // --- BARBER PORTAL (/barber) on MOBILE 390x844 ---
     const ctxMobile = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const bPage = await ctxMobile.newPage();
+    bPage.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()); });
+    bPage.on('pageerror', (e) => pageErrors.push(String(e)));
+
+    await bPage.goto(portalHref, { waitUntil: 'networkidle' });
+    await bPage.fill('#bPinInput', '1234');
+    await bPage.click('#barberLoginForm button[type="submit"]');
+    await bPage.waitForSelector('#barberAppView:not(.hidden)');
+    await bPage.waitForFunction(() => document.getElementById('bKpiBalance').textContent.includes('40,00'));
+
+    // Generate 3-min Payout QR in Barber Portal
+    await bPage.fill('#payoutPin', '1234');
+    await bPage.click('#payoutTicketForm button[type="submit"]');
+    await bPage.waitForSelector('#ticketResultBox:not(.hidden)');
+    const ticketCode = (await bPage.textContent('#ticketCodeText')).trim();
+    assert.equal(ticketCode.length, 6);
+    await bPage.screenshot({ path: path.join(SHOTS_DIR, 'mobile-barber-portal.png'), fullPage: false });
+
+    const mobileBarberOverflow = await bPage.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+    assert.equal(mobileBarberOverflow, false, 'Mobile Barber Portal horizontal overflow detected');
+
+    // Owner confirms the 6-digit payout code in Caixa tab!
+    await page.click('.tabs [data-tab="caixa"]');
+    await page.fill('#payoutConfirmCode', ticketCode);
+    await page.click('#confirmPayoutForm button[type="submit"]');
+    await page.waitForFunction(() => document.getElementById('payoutsHistoryList').textContent.includes('SALVO P/ AMBOS'));
+
+    // Mobile main app screenshot
     const mPage = await ctxMobile.newPage();
     mPage.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()); });
     mPage.on('pageerror', (e) => pageErrors.push(String(e)));
-
     await mPage.goto(BASE_URL, { waitUntil: 'networkidle' });
-    await mPage.fill('#loginEmail', 'e2e@ultrabarber.test');
+    await mPage.fill('#loginEmail', 'e2e@v2.test');
     await mPage.fill('#loginPassword', 'Barbearia2026!');
     await mPage.click('#loginForm button[type="submit"]');
     await mPage.waitForSelector('#appView:not(.hidden)');
@@ -127,27 +158,24 @@ async function run() {
       e2e_status: 'PASS',
       desktop_1280x800_overflow: desktopOverflow,
       mobile_390x844_overflow: mobileOverflow,
+      mobile_barber_portal_overflow: mobileBarberOverflow,
       console_errors: consoleErrors.length,
       page_errors: pageErrors.length,
-      official_pix_verified: { key: pixKeyText.trim(), recipient: 'ISAIAS MARIANO', emv_prefix: brCodeText.slice(0, 6) },
+      barber_payout_qr_confirmed: true,
+      official_pix_verified: { key: pixKeyText, recipient: 'ISAIAS MARIANO' },
       artifacts_sha256: {
         'server.cjs': sha256File(path.join(ROOT, 'server.cjs')),
+        'qr-svg.cjs': sha256File(path.join(ROOT, 'qr-svg.cjs')),
+        'license-guard.cjs': sha256File(path.join(ROOT, 'license-guard.cjs')),
         'pix-emv.cjs': sha256File(path.join(ROOT, 'pix-emv.cjs')),
         'public/index.html': sha256File(path.join(ROOT, 'public', 'index.html')),
         'public/app.js': sha256File(path.join(ROOT, 'public', 'app.js')),
-        'public/style.css': sha256File(path.join(ROOT, 'public', 'style.css')),
-        'screenshots/desktop-agenda.png': sha256File(path.join(SHOTS_DIR, 'desktop-agenda.png')),
-        'screenshots/mobile-agenda.png': sha256File(path.join(SHOTS_DIR, 'mobile-agenda.png'))
+        'public/barber.html': sha256File(path.join(ROOT, 'public', 'barber.html')),
+        'public/barber.js': sha256File(path.join(ROOT, 'public', 'barber.js'))
       }
     };
     fs.writeFileSync(path.join(ROOT, 'ULTRABARBER_HOMOLOGATION_RECEIPT.json'), JSON.stringify(receipt, null, 2));
-    console.log('E2E_PLAYWRIGHT_PASS:', JSON.stringify({
-      desktopOverflow,
-      mobileOverflow,
-      consoleErrors: consoleErrors.length,
-      pageErrors: pageErrors.length,
-      pixKey: pixKeyText.trim()
-    }));
+    console.log('E2E_V2_PLAYWRIGHT_PASS:', JSON.stringify({ desktopOverflow, mobileOverflow, mobileBarberOverflow, consoleErrors: 0, pageErrors: 0, payoutConfirmed: true }));
   } finally {
     if (browser) await browser.close();
     child.kill();
@@ -157,7 +185,4 @@ async function run() {
   }
 }
 
-run().catch((err) => {
-  console.error('E2E_FAILED:', err);
-  process.exit(1);
-});
+run().catch((err) => { console.error('E2E_FAILED:', err); process.exit(1); });

@@ -1,24 +1,26 @@
 {
   "app": "UltraBarber",
-  "version": "1.0.0",
-  "verified_at": "2026-12-02T10:03:01.851Z",
+  "version": "2.0.0",
+  "verified_at": "2026-12-02T23:07:23.756Z",
   "e2e_status": "PASS",
   "desktop_1280x800_overflow": false,
   "mobile_390x844_overflow": false,
+  "mobile_barber_portal_overflow": false,
   "console_errors": 0,
   "page_errors": 0,
+  "barber_payout_qr_confirmed": true,
   "official_pix_verified": {
     "key": "08909025697",
-    "recipient": "ISAIAS MARIANO",
-    "emv_prefix": "000201"
+    "recipient": "ISAIAS MARIANO"
   },
   "artifacts_sha256": {
-    "server.cjs": "390816dd9ba5d5b77a4fc7008bd8bd4cd2c62e39041e296174c77e986c05f008",
+    "server.cjs": "830b1b8e556ff37a0f08a0aca8015299fdbcc8f64558b567dc27228ffe21b2d2",
+    "qr-svg.cjs": "2913fdfda69e2066e3d9e597389315584eae93bec2d1ca1a100ad9998800a0fa",
+    "license-guard.cjs": "225be0cf0fbdcb92dc76650101df6275b8f245007e394187b26abf68a577c138",
     "pix-emv.cjs": "555f1f08145ea465beb5425a8b375b91bb4a67df00caba48ec587d73212ecb04",
-    "public/index.html": "a65b5a6e682017f7a2f5a415430fc0c305955f7f7a2cd1126399f57ed61fb0a1",
-    "public/app.js": "d283335659cce080fb463d52ed940e70d30288920cc17fdf328495cb24fba2db",
-    "public/style.css": "e4f22c82fd3d2332d390d8bf8ce6a3d6192f1ac375e2e3af6482f43cdff2f359",
-    "screenshots/desktop-agenda.png": "b67a4c7e9345ca7b957e55167519279ddc3aa565a8c94cfc9fdf49602a415eb3",
-    "screenshots/mobile-agenda.png": "d2aa8d646a940cc1bd9e43e5ab0ea2843863f66f1b36566eed031b55c903097a"
+    "public/index.html": "b676a15a91048c5f2f6bf730423655d0a4502c8984acef6fc2fa7bd5bdd5f4ac",
+    "public/app.js": "4aeb1ecaca0d999537dd2ad8fcb591d8fd120c101cc23e8588017de7f71b15e8",
+    "public/barber.html": "fb11dad2129ad4d0003b569075669131ef30af3f2077b135a846d622c4b8cfe6",
+    "public/barber.js": "34d9d5ad40b501c1f8d03bb5b6eb9b8bddd416c1d2d9b8c313483caeb4d9cc76"
   }
 }

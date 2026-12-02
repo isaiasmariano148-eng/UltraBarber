@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#d4a64a">
+  <title>Portal do Barbeiro — UltraBarber</title>
+  <link rel="icon" type="image/png" href="/icon-192.png">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body data-theme="barber-gold">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-logo-wrap">
+        <img id="shopLogoImg" class="shop-logo hidden" alt="Logo Barbearia">
+        <img src="/icon-192.png" class="ub-logo" alt="UltraBarber">
+      </div>
+      <div>
+        <div id="portalShopName" class="brand-shop-title">Portal do Barbeiro</div>
+        <div id="portalBarberSub" class="brand-sub">UltraBarber · Acesso em Tempo Real (Somente Leitura)</div>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <button id="btnPrintStmt" class="btn btn-sm hidden" type="button">🖨 Imprimir Extrato</button>
+      <a href="/" class="btn btn-sm">Painel Principal</a>
+      <button id="btnBarberLogout" class="btn btn-sm btn-danger hidden" type="button">Sair</button>
+    </div>
+  </header>
+
+  <main id="barberLoginView" class="container auth-wrap">
+    <div class="card">
+      <h2>✂ Acesso do Barbeiro</h2>
+      <p class="muted">Entre escaneando o QR Code gerado pela barbearia ou informando seu código particular + sua senha pessoal.</p>
+      <form id="barberLoginForm">
+        <label class="field" style="margin-bottom:10px;">Código Particular do Barbeiro (ou via QR Code)
+          <input id="bCodeInput" type="text" placeholder="Ex: 01">
+        </label>
+        <label class="field" style="margin-bottom:14px;">Sua Senha Pessoal (PIN)
+          <input id="bPinInput" type="password" required placeholder="••••">
+        </label>
+        <button class="btn btn-primary" type="submit" style="width:100%;">Entrar no Meu Portal</button>
+      </form>
+    </div>
+  </main>
+
+  <main id="barberAppView" class="container hidden">
+    <section class="kpi-grid">
+      <div class="kpi">
+        <div class="kpi-label">Saldo a Receber</div>
+        <div id="bKpiBalance" class="kpi-value">R$ 0,00</div>
+        <div id="bKpiCommPct" class="kpi-sub">Comissão: 50%</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Comissão Total Acumulada</div>
+        <div id="bKpiEarned" class="kpi-value">R$ 0,00</div>
+        <div id="bKpiSalesCount" class="kpi-sub">0 atendimentos</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Total Já Recebido</div>
+        <div id="bKpiPaid" class="kpi-value">R$ 0,00</div>
+        <div class="kpi-sub">Com comprovante salvo</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Vendas Hoje</div>
+        <div id="bKpiToday" class="kpi-value">0</div>
+        <div class="kpi-sub">Atualiza a cada 5s</div>
+      </div>
+    </section>
+
+    <div class="grid-2">
+      <!-- Baixa de Comissao via QR 3 min -->
+      <div class="card no-print">
+        <h2>💸 Receber Comissão (QR Code 3 Minutos)</h2>
+        <p class="muted">Gere o QR Code temporário de baixa (Total ou Parcial) com sua senha. O dono escaneia ou digita o código para confirmar o pagamento e salvar o comprovante para ambos.</p>
+        <form id="payoutTicketForm">
+          <div class="form-row">
+            <label class="field">Tipo de Recebimento
+              <select id="payoutType">
+                <option value="total">Recebimento TOTAL do Saldo</option>
+                <option value="parcial">Recebimento PARCIAL</option>
+              </select>
+            </label>
+            <label id="partialValWrap" class="field hidden">Valor Parcial (R$)
+              <input id="payoutPartialAmt" type="number" step="0.01" min="0.01" placeholder="50.00">
+            </label>
+          </div>
+          <label class="field" style="margin-bottom:10px;">Confirme com sua Senha Pessoal (PIN)
+            <input id="payoutPin" type="password" required placeholder="Sua senha de barbeiro">
+          </label>
+          <button class="btn btn-primary" type="submit" style="width:100%;">Gerar QR Code de Baixa (3 min)</button>
+        </form>
+
+        <div id="ticketResultBox" class="qr-wrap hidden">
+          <span id="ticketTypeBadge" class="badge badge-gold">TOTAL</span>
+          <div id="ticketAmountHero" class="payout-amount-hero">R$ 0,00</div>
+          <div id="ticketCountdown" class="countdown-pill">Expira em 03:00</div>
+          <div id="ticketQrHolder" class="qr-svg-holder"></div>
+          <div style="font-size:1.1rem;font-weight:800;">Código: <span id="ticketCodeText" class="mono"></span></div>
+          <a id="ticketWaShare" class="btn btn-sm btn-ok" target="_blank" rel="noopener">Enviar Código via WhatsApp ao Dono</a>
+        </div>
+      </div>
+
+      <!-- Comprovantes Imutaveis -->
+      <div class="card">
+        <h2>🧾 Comprovantes de Pagamento (Imutáveis)</h2>
+        <p class="muted">Cada baixa confirmada fica gravada com selo SHA-256 para sua segurança e da barbearia.</p>
+        <div id="bPayoutsList" class="list"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>✂ Minhas Vendas &amp; Comissões (Tempo Real — Somente Leitura)</h2>
+      <div id="bSalesList" class="list"></div>
+    </div>
+  </main>
+
+  <div id="toast" class="toast hidden" role="status"></div>
+  <script src="/barber.js"></script>
+</body>
+</html>

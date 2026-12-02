@@ -4,27 +4,43 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#d4a64a">
-  <title>UltraBarber — Gestão Profissional de Barbearia</title>
+  <title>UltraBarber v2.0 — Gestão Profissional de Barbearia</title>
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" type="image/png" href="/icon-192.png">
   <link rel="apple-touch-icon" href="/icon-192.png">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body data-theme="barber-gold">
+  <!-- Subtle License / Auto-Update Banner -->
+  <div id="statusBanner" class="status-banner banner-info hidden">
+    <span id="statusBannerText"></span>
+    <a id="statusBannerAction" class="btn btn-sm btn-primary hidden" target="_blank" rel="noopener">Atualizar Agora</a>
+  </div>
+
   <header class="topbar">
     <div class="brand">
-      <img src="/icon-192.png" alt="UltraBarber Logo">
-      <div>
-        <div class="brand-title">UltraBarber</div>
-        <div id="shopSubtitle" class="brand-sub">Gestão de Barbearia · Nexus</div>
+      <div class="brand-logo-wrap">
+        <img id="shopLogoHeader" class="shop-logo hidden" alt="Logo da Barbearia">
+        <img src="/icon-192.png" class="ub-logo" alt="UltraBarber Logo">
+      </div>
+      <div style="min-width:0;">
+        <div id="shopTitleHeader" class="brand-shop-title">UltraBarber</div>
+        <div id="shopSubtitle" class="brand-sub">UltraBarber v2.0 · Nexus IA by BeFree</div>
       </div>
     </div>
     <div class="topbar-actions">
-      <button id="btnInstallPwa" class="btn btn-sm btn-primary hidden" type="button">⬇ Instalar App</button>
+      <button id="btnInstallPwa" class="btn btn-sm btn-primary hidden" type="button">⬇ Instalar</button>
+      <a href="/barber" class="btn btn-sm" title="Portal do Barbeiro">✂ Portal Barbeiro</a>
       <button id="btnSupport" class="btn btn-sm btn-support" type="button">♥ Apoiar</button>
       <button id="btnRate" class="btn btn-sm" type="button">★ Avaliar</button>
-      <button id="btnTour" class="btn btn-sm" type="button" title="Tour Guiado">🧭 Tour</button>
-      <button id="btnTheme" class="btn btn-sm" type="button" title="Alternar tema">☀ Tema</button>
+      <button id="btnTour" class="btn btn-sm" type="button" title="Tour Guiado">🧭</button>
+      <select id="themeSelect" class="theme-select" title="Tema de Cores">
+        <option value="barber-gold">🏆 Barbearia Gold</option>
+        <option value="esmeralda-fosca">💚 Esmeralda Fosca</option>
+        <option value="noite-nexus">🌌 Noite Nexus</option>
+        <option value="mogno-classico">🪵 Mogno Clássico</option>
+        <option value="daylight">☀ Claro Daylight</option>
+      </select>
       <button id="btnLogout" class="btn btn-sm btn-danger hidden" type="button">Sair</button>
     </div>
   </header>
@@ -33,16 +49,16 @@
   <main id="authView" class="container auth-wrap">
     <div class="card">
       <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px;">
-        <img src="/icon-192.png" alt="UltraBarber" style="width:52px;height:52px;border-radius:12px;border:1px solid var(--gold);">
+        <img src="/icon-192.png" alt="UltraBarber" style="width:52px;height:52px;border-radius:12px;border:2px solid var(--gold);">
         <div>
-          <h2 style="margin:0;">Bem-vindo ao UltraBarber</h2>
-          <div class="muted">Agenda anti-conflito, comissões, caixa, fidelidade e Pix.</div>
+          <h2 style="margin:0;">Bem-vindo ao UltraBarber v2.0</h2>
+          <div class="muted">15 dias grátis completos · Comanda rápida, Portal QR do Barbeiro, Pix e Estoque.</div>
         </div>
       </div>
 
       <div style="display:flex;gap:8px;margin-bottom:14px;">
         <button id="tabAuthLogin" class="tab-btn active" type="button" style="flex:1;">Entrar</button>
-        <button id="tabAuthRegister" class="tab-btn" type="button" style="flex:1;">Criar Barbearia Grátis</button>
+        <button id="tabAuthRegister" class="tab-btn" type="button" style="flex:1;">Criar Barbearia (15d Grátis)</button>
       </div>
 
       <form id="loginForm">
@@ -56,7 +72,7 @@
       </form>
 
       <form id="registerForm" class="hidden">
-        <label class="field" style="margin-bottom:10px;">Seu Nome (Barbeiro / Dono)
+        <label class="field" style="margin-bottom:10px;">Seu Nome (Dono / Barbeiro)
           <input id="regName" type="text" required placeholder="Ex: João Silva">
         </label>
         <label class="field" style="margin-bottom:10px;">Nome da Barbearia
@@ -68,10 +84,10 @@
         <label class="field" style="margin-bottom:14px;">Senha (mín. 6 caracteres)
           <input id="regPassword" type="password" required minlength="6" autocomplete="new-password" placeholder="Crie uma senha forte">
         </label>
-        <button class="btn btn-primary" type="submit" style="width:100%;">Criar Conta Free Permanente</button>
+        <button class="btn btn-primary" type="submit" style="width:100%;">Iniciar 15 Dias Grátis Completos</button>
       </form>
 
-      <p class="muted" style="margin-top:14px;text-align:center;font-size:0.78rem;">
+      <p class="muted" style="margin-top:12px;text-align:center;font-size:0.78rem;">
         Ao continuar, você concorda com a <a href="/privacidade.html" style="color:var(--gold);">Privacidade (LGPD)</a> e <a href="/termos.html" style="color:var(--gold);">Termos</a>.
       </p>
     </div>
@@ -87,14 +103,14 @@
         <div id="kpiApptsSub" class="kpi-sub">0 concluídos</div>
       </div>
       <div class="kpi">
-        <div class="kpi-label">Caixa Hoje (Bruto)</div>
+        <div class="kpi-label">Caixa Hoje (Entradas)</div>
         <div id="kpiCashToday" class="kpi-value">R$ 0,00</div>
         <div id="kpiCashTodaySub" class="kpi-sub">Líquido: R$ 0,00</div>
       </div>
       <div class="kpi">
         <div class="kpi-label">Faturamento Mês</div>
         <div id="kpiCashMonth" class="kpi-value">R$ 0,00</div>
-        <div id="kpiCommMonth" class="kpi-sub">Comissões: R$ 0,00</div>
+        <div id="kpiPendingSales" class="kpi-sub">Pendentes (Fiado): R$ 0,00</div>
       </div>
       <div class="kpi">
         <div class="kpi-label">Clientes &amp; Estoque</div>
@@ -105,7 +121,8 @@
 
     <!-- Navigation Tabs -->
     <nav class="tabs" role="tablist">
-      <button class="tab-btn active" data-tab="agenda" type="button">📅 Agenda</button>
+      <button class="tab-btn active" data-tab="comanda" type="button">🛒 Venda / Comanda</button>
+      <button class="tab-btn" data-tab="agenda" type="button">📅 Agenda</button>
       <button class="tab-btn" data-tab="clientes" type="button">👥 Clientes &amp; Fidelidade</button>
       <button class="tab-btn" data-tab="caixa" type="button">💵 Caixa &amp; Comissões</button>
       <button class="tab-btn" data-tab="equipe" type="button">✂ Barbeiros &amp; Serviços</button>
@@ -113,33 +130,123 @@
       <button class="tab-btn" data-tab="config" type="button">⚙ Planos &amp; Config</button>
     </nav>
 
-    <!-- TAB: AGENDA -->
-    <section id="panel-agenda" class="tab-panel">
+    <!-- TAB: VENDA / COMANDA RAPIDA (MULTI-ITEM) -->
+    <section id="panel-comanda" class="tab-panel">
       <div class="grid-2">
         <div class="card">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
-            <h2 style="margin:0;">Novo Agendamento</h2>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+            <h2 style="margin:0;">Nova Venda / Comanda na Cadeira</h2>
             <button id="btnDemoSeed" class="btn btn-sm" type="button">⚡ Popular Demo</button>
           </div>
+          <div class="form-row">
+            <label class="field">Código do Barbeiro (fale ou digite)
+              <input id="saleBarberCode" type="text" placeholder="Ex: 01">
+            </label>
+            <label class="field">Ou selecione o Barbeiro
+              <select id="saleBarberSelect"></select>
+            </label>
+          </div>
+          <div class="form-row">
+            <label class="field">Cliente Cadastrado (opcional)
+              <select id="saleClientSelect"><option value="">— Cliente Avulso (sem cadastro) —</option></select>
+            </label>
+            <label class="field">Nome / Código Avulso
+              <input id="saleClientLabel" type="text" placeholder="Ex: Cliente 01 ou nome">
+            </label>
+          </div>
+
+          <div style="font-size:0.82rem;font-weight:700;color:var(--gold);margin-top:6px;">Clique para incluir Serviços (1, 2, 3...):</div>
+          <div id="quickServicesChips" class="quick-grid"></div>
+
+          <div style="font-size:0.82rem;font-weight:700;color:var(--muted);">Clique para incluir Produtos do Estoque:</div>
+          <div id="quickProductsChips" class="quick-grid"></div>
+        </div>
+
+        <div class="card">
+          <h2>Itens da Comanda &amp; Pagamento</h2>
+          <div id="cartItemsList" class="list" style="margin-bottom:10px;">
+            <div class="muted">Clique nos serviços ou produtos ao lado para montar a comanda.</div>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:10px;background:var(--surface-2);border:1px solid var(--gold);margin-bottom:10px;">
+            <strong>TOTAL DA COMANDA:</strong>
+            <span id="cartTotalDisplay" style="font-size:1.35rem;font-weight:900;color:var(--gold);">R$ 0,00</span>
+          </div>
+          <div class="form-row">
+            <label class="field">Situação do Pagamento
+              <select id="salePayStatus">
+                <option value="pago">✓ Pago Agora</option>
+                <option value="pendente">⏳ Pendente (Fiado / Pagar Depois)</option>
+              </select>
+            </label>
+            <label class="field">Forma de Pagamento
+              <select id="salePayMethod">
+                <option value="pix">Pix</option>
+                <option value="dinheiro">Dinheiro</option>
+                <option value="cartao_debito">Cartão Débito</option>
+                <option value="cartao_credito">Cartão Crédito</option>
+                <option value="outros">Outros</option>
+              </select>
+            </label>
+          </div>
+          <div class="form-row">
+            <label class="field">Detalhe Pagamento / Outros (opcional)
+              <input id="salePayNotes" type="text" placeholder="Ex: Vale, permuta, metade Pix...">
+            </label>
+            <label class="field">Observações do Corte
+              <input id="saleNotes" type="text" placeholder="Ex: Degradê navalhado">
+            </label>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;">
+            <button id="btnFinishSale" class="btn btn-primary" type="button" style="flex:1;">✓ Concluir Venda</button>
+            <button id="btnCartPix" class="btn" type="button">📱 Gerar Pix da Comanda</button>
+          </div>
+          <div id="cartPixBox" class="qr-wrap hidden">
+            <div style="font-weight:700;">Pix da Cadeira (Comanda):</div>
+            <div id="cartPixQr" class="qr-svg-holder"></div>
+            <div id="cartPixCode" class="mono" style="font-size:0.74rem;"></div>
+            <button id="btnCopyCartPix" class="btn btn-sm btn-primary" type="button">Copiar Pix Copia e Cola</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Últimas Vendas / Comandas</h2>
+        <div id="salesList" class="list"></div>
+      </div>
+    </section>
+
+    <!-- TAB: AGENDA -->
+    <section id="panel-agenda" class="tab-panel hidden">
+      <div class="grid-2">
+        <div class="card">
+          <h2>Novo Agendamento</h2>
           <form id="apptForm">
             <div class="form-row">
               <label class="field">Barbeiro
                 <select id="apptBarber" required></select>
               </label>
-              <label class="field">Cliente
-                <select id="apptClient" required></select>
+              <label class="field">Serviço
+                <select id="apptService" required></select>
               </label>
             </div>
             <div class="form-row">
-              <label class="field">Serviço
-                <select id="apptService" required></select>
+              <label class="field">Cliente Cadastrado (opcional)
+                <select id="apptClient"><option value="">— Cliente Avulso —</option></select>
+              </label>
+              <label class="field">Ou Cliente Avulso (Ex: Cliente 01)
+                <input id="apptClientLabel" type="text" placeholder="Cliente 01 ou nome rápido">
+              </label>
+            </div>
+            <div class="form-row">
+              <label class="field">WhatsApp Avulso (opcional)
+                <input id="apptClientPhone" type="tel" placeholder="11999998888">
               </label>
               <label class="field">Data e Hora
                 <input id="apptDateTime" type="datetime-local" required>
               </label>
             </div>
-            <label class="field" style="margin-bottom:10px;">Observações
-              <input id="apptNotes" type="text" placeholder="Ex: Degradê baixo, navalha na lateral">
+            <label class="field" style="margin-bottom:10px;">Observações para o Barbeiro
+              <input id="apptNotes" type="text" placeholder="Ex: Corte tesoura + barba">
             </label>
             <button class="btn btn-primary" type="submit" style="width:100%;">Confirmar Horário (Anti-Conflito)</button>
           </form>
@@ -166,14 +273,14 @@
             </div>
             <button class="btn" type="submit" style="width:100%;">Bloquear Intervalo</button>
           </form>
-          <div id="blocksList" class="list" style="margin-top:12px;"></div>
+          <div id="blocksList" class="list" style="margin-top:10px;"></div>
         </div>
       </div>
 
       <div class="card">
-        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px;">
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
           <h2 style="margin:0;">Agenda de Atendimentos</h2>
-          <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+          <div style="display:flex;flex-wrap:wrap;gap:7px;align-items:center;">
             <input id="filterDate" type="date" style="width:auto;">
             <select id="filterBarber" style="width:auto;"><option value="">Todos barbeiros</option></select>
             <button id="btnClearFilter" class="btn btn-sm" type="button">Todos</button>
@@ -204,7 +311,7 @@
       </div>
       <div class="card">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;">
-          <h2 style="margin:0;">Clientes &amp; Cartão Fidelidade</h2>
+          <h2 style="margin:0;">Clientes, Histórico &amp; Fidelidade</h2>
           <input id="clientSearch" type="search" placeholder="Buscar cliente..." style="max-width:220px;">
         </div>
         <div id="clientsList" class="list"></div>
@@ -215,6 +322,27 @@
     <section id="panel-caixa" class="tab-panel hidden">
       <div class="grid-2">
         <div class="card">
+          <h2>💸 Confirmar Baixa de Comissão (QR / Código 3 min)</h2>
+          <p class="muted">Quando o barbeiro gerar o QR Code de recebimento (Total ou Parcial) no Portal dele, digite o código de 6 dígitos abaixo para registrar a baixa imutável e emitir o comprovante para ambos.</p>
+          <form id="confirmPayoutForm">
+            <div class="form-row">
+              <label class="field">Código de 6 dígitos (ou token QR)
+                <input id="payoutConfirmCode" type="text" required placeholder="Ex: 482910">
+              </label>
+              <label class="field">Pago via
+                <select id="payoutConfirmMethod">
+                  <option value="pix">Pix</option>
+                  <option value="dinheiro">Dinheiro</option>
+                  <option value="cartao_debito">Transferência / Débito</option>
+                  <option value="outros">Outros</option>
+                </select>
+              </label>
+            </div>
+            <button class="btn btn-primary" type="submit" style="width:100%;">✓ Confirmar Pagamento &amp; Salvar Comprovante</button>
+          </form>
+        </div>
+
+        <div class="card">
           <h2>Lançamento Manual no Caixa</h2>
           <form id="cashForm">
             <div class="form-row">
@@ -224,52 +352,38 @@
                   <option value="saida">Saída / Despesa (-)</option>
                 </select>
               </label>
-              <label class="field">Forma de Pagamento
+              <label class="field">Forma
                 <select id="cashMethod">
                   <option value="pix">Pix</option>
                   <option value="dinheiro">Dinheiro</option>
-                  <option value="cartao_debito">Cartão Débito</option>
-                  <option value="cartao_credito">Cartão Crédito</option>
+                  <option value="cartao_debito">Débito</option>
+                  <option value="cartao_credito">Crédito</option>
+                  <option value="outros">Outros</option>
                 </select>
               </label>
             </div>
             <div class="form-row">
               <label class="field">Descrição
-                <input id="cashDesc" type="text" required placeholder="Ex: Venda pomada ou Conta de luz">
+                <input id="cashDesc" type="text" required placeholder="Ex: Conta de luz">
               </label>
               <label class="field">Valor (R$)
-                <input id="cashAmount" type="number" step="0.01" min="0.01" required placeholder="35.00">
+                <input id="cashAmount" type="number" step="0.01" min="0.01" required placeholder="50.00">
               </label>
             </div>
             <button class="btn btn-primary" type="submit">Registrar no Caixa</button>
           </form>
         </div>
-
-        <div class="card">
-          <h2>Cobrar Cliente via Pix na Cadeira</h2>
-          <p class="muted">Gera código Pix Copia e Cola (EMV Bacen CRC16) usando a chave Pix da sua barbearia.</p>
-          <form id="chairPixForm">
-            <div class="form-row">
-              <label class="field">Valor da Cobrança (R$)
-                <input id="chairPixAmount" type="number" step="0.01" min="0" value="35.00" required>
-              </label>
-              <label class="field">Identificador (opcional)
-                <input id="chairPixTxid" type="text" value="CORTE01" maxlength="20">
-              </label>
-            </div>
-            <button class="btn btn-primary" type="submit">Gerar Pix da Cadeira</button>
-          </form>
-          <div id="chairPixResult" class="pix-box hidden">
-            <div style="font-weight:700;margin-bottom:6px;">Pix Copia e Cola Gerado:</div>
-            <div id="chairPixCode" class="mono" style="font-size:0.78rem;margin-bottom:8px;"></div>
-            <button id="btnCopyChairPix" class="btn btn-sm btn-primary" type="button">Copiar Código Pix</button>
-          </div>
-        </div>
       </div>
 
       <div class="card">
-        <h2>Comissões por Barbeiro (Mês Atual)</h2>
+        <h2>Saldo de Comissões por Barbeiro (Histórico Imutável)</h2>
+        <p class="muted">Os recebimentos caem na conta da barbearia e o saldo devedor de cada barbeiro fica protegido mesmo após desativação.</p>
         <div id="commissionsList" class="list"></div>
+      </div>
+
+      <div class="card">
+        <h2>🧾 Comprovantes de Comissões Pagas</h2>
+        <div id="payoutsHistoryList" class="list"></div>
       </div>
 
       <div class="card">
@@ -282,31 +396,53 @@
     <section id="panel-equipe" class="tab-panel hidden">
       <div class="grid-2">
         <div class="card">
-          <h2>Equipe de Barbeiros</h2>
+          <h2 id="barberFormTitle">Cadastrar Barbeiro (com Código &amp; Senha Própria)</h2>
           <form id="barberForm" style="margin-bottom:14px;">
+            <input id="barberEditId" type="hidden">
             <div class="form-row">
               <label class="field">Nome
                 <input id="barberName" type="text" required placeholder="Ex: Marcos Barber">
               </label>
+              <label class="field">Código Particular
+                <input id="barberCode" type="text" placeholder="Ex: 02 ou M02">
+              </label>
+            </div>
+            <div class="form-row">
               <label class="field">Comissão (%)
                 <input id="barberComm" type="number" min="0" max="100" value="50" required>
               </label>
+              <label class="field">Senha Pessoal do Barbeiro (PIN)
+                <input id="barberPin" type="password" placeholder="Mín. 4 dígitos (ex: 1234)">
+              </label>
             </div>
-            <label class="field" style="margin-bottom:10px;">Especialidade
-              <input id="barberSpec" type="text" placeholder="Degradê, Barba, Navalha">
-            </label>
-            <button class="btn btn-primary" type="submit">Adicionar Barbeiro</button>
+            <div class="form-row">
+              <label class="field">Especialidade
+                <input id="barberSpec" type="text" placeholder="Degradê, Barba, Navalha">
+              </label>
+              <label class="field">Chave Pix do Barbeiro (opcional)
+                <input id="barberPix" type="text" placeholder="Para repasse de comissão">
+              </label>
+            </div>
+            <div style="display:flex;gap:8px;">
+              <button class="btn btn-primary" type="submit" style="flex:1;">Salvar Barbeiro</button>
+              <button id="btnCancelBarberEdit" class="btn hidden" type="button">Cancelar</button>
+            </div>
           </form>
           <div id="barbersList" class="list"></div>
         </div>
 
         <div class="card">
-          <h2>Catálogo de Serviços</h2>
+          <h2>Catálogo Numerado de Serviços (1, 2, 3...)</h2>
           <form id="serviceForm" style="margin-bottom:14px;">
             <div class="form-row">
+              <label class="field">Nº
+                <input id="serviceCodeNum" type="number" min="1" placeholder="Auto">
+              </label>
               <label class="field">Serviço
                 <input id="serviceName" type="text" required placeholder="Ex: Platinado + Corte">
               </label>
+            </div>
+            <div class="form-row">
               <label class="field">Preço (R$)
                 <input id="servicePrice" type="number" step="0.01" min="0" required placeholder="45.00">
               </label>
@@ -321,26 +457,44 @@
       </div>
     </section>
 
-    <!-- TAB: ESTOQUE -->
+    <!-- TAB: ESTOQUE (COM CODIGO DE BARRAS / QR) -->
     <section id="panel-estoque" class="tab-panel hidden">
       <div class="card">
-        <h2>Cadastrar Produto / Insumo</h2>
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+          <h2 id="stockFormTitle" style="margin:0;">Cadastrar / Editar Produto no Estoque</h2>
+          <div style="display:flex;gap:6px;">
+            <input id="barcodeQuickFind" type="text" placeholder="Bipar código de barras / QR..." style="max-width:210px;">
+            <button id="btnScanBarcode" class="btn btn-sm" type="button">📷 Câmera</button>
+          </div>
+        </div>
         <form id="stockForm">
+          <input id="stockEditId" type="hidden">
           <div class="form-row">
             <label class="field">Produto
-              <input id="stockName" type="text" required placeholder="Ex: Pomada Efeito Teia">
+              <input id="stockName" type="text" required placeholder="Ex: Pomada Matte 150g">
+            </label>
+            <label class="field">Código de Barras / QR Code
+              <input id="stockBarcode" type="text" placeholder="7891000...">
             </label>
             <label class="field">SKU
               <input id="stockSku" type="text" placeholder="POM-01">
             </label>
-            <label class="field">Qtd Inicial
+          </div>
+          <div class="form-row">
+            <label class="field">Qtd Atual
               <input id="stockQty" type="number" min="0" value="5" required>
             </label>
             <label class="field">Alerta Mínimo
               <input id="stockMin" type="number" min="0" value="3" required>
             </label>
+            <label class="field">Preço de Venda (R$)
+              <input id="stockSalePrice" type="number" step="0.01" min="0" value="45.00">
+            </label>
           </div>
-          <button class="btn btn-primary" type="submit">Salvar no Estoque</button>
+          <div style="display:flex;gap:8px;">
+            <button class="btn btn-primary" type="submit">Salvar Produto</button>
+            <button id="btnCancelStockEdit" class="btn hidden" type="button">Cancelar Edição</button>
+          </div>
         </form>
       </div>
       <div class="card">
@@ -351,73 +505,161 @@
 
     <!-- TAB: PLANOS & CONFIG -->
     <section id="panel-config" class="tab-panel hidden">
-      <div class="card">
-        <h2>Configurações da Barbearia &amp; Chave Pix</h2>
-        <form id="settingsForm">
-          <div class="form-row">
-            <label class="field">Nome da Barbearia
-              <input id="setShopName" type="text" required>
-            </label>
-            <label class="field">Telefone / WhatsApp
-              <input id="setPhone" type="tel">
-            </label>
-            <label class="field">Meta Cartão Fidelidade (cortes)
-              <input id="setLoyalty" type="number" min="1" max="50" value="10">
-            </label>
+      <div class="grid-2">
+        <div class="card">
+          <h2>Identidade da Barbearia, Logo, Pix &amp; WhatsApp</h2>
+          <form id="settingsForm">
+            <div class="form-row">
+              <label class="field">Nome da Barbearia (em destaque)
+                <input id="setShopName" type="text" required>
+              </label>
+              <label class="field">Cor do Nome em Destaque
+                <input id="setBrandColor" type="color" value="#d4a64a" style="height:38px;padding:3px;">
+              </label>
+            </div>
+            <div class="form-row">
+              <label class="field">Logo da Barbearia (PNG/JPG até 180KB)
+                <input id="setLogoFile" type="file" accept="image/png,image/jpeg,image/webp">
+              </label>
+              <label class="field">Meta Cartão Fidelidade (cortes)
+                <input id="setLoyalty" type="number" min="1" max="50" value="10">
+              </label>
+            </div>
+            <div class="form-row">
+              <label class="field">Chave Pix da SUA Barbearia
+                <input id="setPixKey" type="text" placeholder="CPF, CNPJ, E-mail ou Aleatória">
+              </label>
+              <label class="field">Titular Pix (máx 25)
+                <input id="setPixName" type="text" maxlength="25">
+              </label>
+              <label class="field">Cidade Pix (máx 15)
+                <input id="setPixCity" type="text" maxlength="15" value="BRASIL">
+              </label>
+            </div>
+            <div class="form-row">
+              <label class="field">WhatsApp do Dono (alertas 1-clique)
+                <input id="setOwnerWa" type="tel" placeholder="11999998888">
+              </label>
+              <label class="field">Webhook WhatsApp API (opcional)
+                <input id="setWaWebhook" type="url" placeholder="https://seu-webhook-whatsapp...">
+              </label>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;">
+              <button class="btn btn-primary" type="submit">Salvar Configurações</button>
+              <button id="btnExportLgpd" class="btn" type="button">⬇ Backup LGPD (JSON)</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="card">
+          <h2>🔐 Senha Mestra de Segurança &amp; Atualização Automática</h2>
+          <p class="muted">Exigida para excluir/desativar barbeiros, excluir produtos ou alterar caixa/vendas (padrão inicial: sua senha de login).</p>
+          <form id="adminPinForm" style="margin-bottom:14px;">
+            <div class="form-row">
+              <label class="field">Senha Atual (ou senha de login)
+                <input id="curAdminPin" type="password" required placeholder="••••••">
+              </label>
+              <label class="field">Nova Senha Mestra (4+ dígitos)
+                <input id="newAdminPin" type="password" minlength="4" required placeholder="Nova senha mestra">
+              </label>
+            </div>
+            <button class="btn btn-primary" type="submit">Definir Senha Mestra</button>
+          </form>
+
+          <div style="padding:12px;border-radius:10px;background:var(--surface-2);border:1px solid var(--border);">
+            <div style="font-weight:700;margin-bottom:4px;">Status da Licença &amp; Atualização Sutil</div>
+            <div id="licenseStatusText" class="muted" style="margin-bottom:8px;">Verificando...</div>
+            <button id="btnCheckUpdate" class="btn btn-sm" type="button">↻ Verificar Atualização Online Agora</button>
+            <a href="/privacidade.html" class="btn btn-sm btn-ghost">Privacidade</a>
+            <a href="/termos.html" class="btn btn-sm btn-ghost">Termos</a>
           </div>
-          <div class="form-row">
-            <label class="field">Chave Pix da SUA Barbearia (para cobrar clientes)
-              <input id="setPixKey" type="text" placeholder="CPF, CNPJ, E-mail, Telefone ou Aleatória">
-            </label>
-            <label class="field">Nome Titular Pix (máx 25)
-              <input id="setPixName" type="text" maxlength="25">
-            </label>
-            <label class="field">Cidade Pix (máx 15)
-              <input id="setPixCity" type="text" maxlength="15" value="BRASIL">
-            </label>
-          </div>
-          <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:8px;">
-            <button class="btn btn-primary" type="submit">Salvar Configurações</button>
-            <button id="btnExportLgpd" class="btn" type="button">⬇ Exportar Dados LGPD (JSON)</button>
-            <a href="/privacidade.html" class="btn btn-ghost">Privacidade</a>
-            <a href="/termos.html" class="btn btn-ghost">Termos</a>
-          </div>
-        </form>
+        </div>
       </div>
 
       <div class="card">
-        <h2>Planos Transparentes — Sem Pegadinhas</h2>
-        <p class="muted">Muito mais acessível que concorrentes tradicionais (R$ 89–199/mês). Downgrade automático para o Free garantido sem perda de dados.</p>
-        <div id="plansGrid" class="grid-3"></div>
+        <h2>Planos Transparentes — 15 Dias Grátis + Empresas Modular</h2>
+        <div id="plansGrid" class="grid-4" style="margin-bottom:14px;"></div>
+
+        <div style="padding:14px;border-radius:12px;background:var(--surface-2);border:1px solid var(--gold);">
+          <h3 style="margin:0 0 8px;">🏢 Simulador Plano Empresas / Rede Modular</h3>
+          <div class="form-row">
+            <label class="field">Quantidade de Barbearias
+              <select id="modShops">
+                <option value="2">2 Barbearias (inclui 10 barbeiros)</option>
+                <option value="3">3 Barbearias (inclui 15 barbeiros)</option>
+                <option value="5">5 Barbearias (inclui 25 barbeiros)</option>
+                <option value="10">10 Barbearias (inclui 50 barbeiros)</option>
+              </select>
+            </label>
+            <label class="field">Barbeiros Extras Sob Medida (+R$ 9,90/cada)
+              <input id="modExtraBarbers" type="number" min="0" max="100" value="0">
+            </label>
+            <div style="display:flex;flex-direction:column;justify-content:flex-end;">
+              <div id="modQuoteDisplay" style="font-size:1.25rem;font-weight:900;color:var(--gold);margin-bottom:4px;">R$ 99,90 / mês</div>
+              <button id="btnActivateModular" class="btn btn-sm btn-primary" type="button">Ativar Rede via Pix Oficial</button>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
   </main>
 
-  <!-- MODAL: APOIAR O PROJETO (PIX OFICIAL NEXUS 08909025697) -->
+  <!-- MODAL: QR CODE PORTAL DO BARBEIRO -->
+  <div id="modalBarberQr" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3 id="qrModalTitle">📱 QR Code de Acesso do Barbeiro</h3>
+        <button class="btn btn-sm btn-ghost" data-close="modalBarberQr" type="button">✕</button>
+      </div>
+      <p class="muted">O barbeiro escaneia este QR Code no celular e entra com a senha pessoal dele para acompanhar vendas e comissões em tempo real (somente leitura) e gerar baixa de comissão.</p>
+      <div class="qr-wrap">
+        <div id="barberQrSvg" class="qr-svg-holder"></div>
+        <div id="barberQrUrl" class="mono" style="font-size:0.75rem;"></div>
+        <a id="barberQrOpenLink" class="btn btn-sm btn-primary" target="_blank" rel="noopener">Abrir Portal do Barbeiro</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: EXTRATO IMPRIMIVEL DO BARBEIRO / HISTORICO CLIENTE -->
+  <div id="modalDetail" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3 id="detailModalTitle">Extrato</h3>
+        <div style="display:flex;gap:6px;">
+          <button id="btnPrintDetail" class="btn btn-sm btn-primary no-print" type="button">🖨 Imprimir</button>
+          <button class="btn btn-sm btn-ghost no-print" data-close="modalDetail" type="button">✕</button>
+        </div>
+      </div>
+      <div id="detailModalBody"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: APOIAR O PROJETO (PIX OFICIAL 08909025697 + QR SVG) -->
   <div id="modalSupport" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-box">
       <div class="modal-head">
-        <h3>♥ Apoiar o UltraBarber</h3>
+        <h3>♥ Apoiar o UltraBarber / Ativar Plano</h3>
         <button class="btn btn-sm btn-ghost" data-close="modalSupport" type="button">✕</button>
       </div>
-      <p class="muted">Contribua voluntariamente via Pix oficial para manter o UltraBarber gratuito para barbeiros autônomos e acelerar novas melhorias.</p>
-      <div style="display:flex;flex-wrap:wrap;gap:8px;margin:10px 0;">
+      <p class="muted">Pix oficial do ecossistema Nexus (CPF <strong>08909025697</strong> · <strong>ISAIAS MARIANO</strong>).</p>
+      <div style="display:flex;flex-wrap:wrap;gap:7px;margin:8px 0;">
         <button class="btn btn-sm" data-pix-preset="1000" type="button">R$ 10</button>
-        <button class="btn btn-sm" data-pix-preset="2500" type="button">R$ 25</button>
-        <button class="btn btn-sm" data-pix-preset="5000" type="button">R$ 50</button>
+        <button class="btn btn-sm" data-pix-preset="2990" type="button">Pro R$ 29,90</button>
+        <button class="btn btn-sm" data-pix-preset="5990" type="button">Equipe R$ 59,90</button>
         <button class="btn btn-sm" data-pix-preset="0" type="button">Valor Livre</button>
       </div>
       <div class="form-row">
-        <label class="field">Valor personalizado (R$)
+        <label class="field">Valor (R$)
           <input id="supportAmount" type="number" step="0.01" min="0" value="25.00">
         </label>
         <div style="display:flex;align-items:flex-end;">
-          <button id="btnGenSupportPix" class="btn btn-primary" type="button" style="width:100%;">Gerar Pix Oficial</button>
+          <button id="btnGenSupportPix" class="btn btn-primary" type="button" style="width:100%;">Gerar QR Pix Oficial</button>
         </div>
       </div>
-      <div id="supportPixResult" class="pix-box hidden">
-        <div style="font-weight:700;">Titular: <span id="supRecipient">ISAIAS MARIANO</span> · Chave CPF: <span id="supKey" class="mono">08909025697</span></div>
-        <div id="supBrCode" class="mono" style="font-size:0.76rem;margin:8px 0;"></div>
+      <div id="supportPixResult" class="qr-wrap hidden">
+        <div style="font-weight:700;">Titular: <span id="supRecipient">ISAIAS MARIANO</span> · CPF: <span id="supKey" class="mono">08909025697</span></div>
+        <div id="supQrSvg" class="qr-svg-holder"></div>
+        <div id="supBrCode" class="mono" style="font-size:0.74rem;"></div>
         <button id="btnCopySupportPix" class="btn btn-sm btn-primary" type="button">Copiar Pix Copia e Cola</button>
       </div>
     </div>
@@ -439,30 +681,30 @@
           <button class="star-btn on" data-star="5" type="button">★</button>
         </div>
         <label class="field" style="margin-bottom:10px;">O que você mais gostou?
-          <textarea id="ratePos" rows="2" placeholder="Agenda rápida, comissão automática..."></textarea>
+          <textarea id="ratePos" rows="2" placeholder="Comanda rápida, Portal do Barbeiro..."></textarea>
         </label>
         <label class="field" style="margin-bottom:12px;">O que podemos melhorar?
-          <textarea id="rateNeg" rows="2" placeholder="Sugestões de melhoria..."></textarea>
+          <textarea id="rateNeg" rows="2" placeholder="Sugestões..."></textarea>
         </label>
         <button class="btn btn-primary" type="submit" style="width:100%;">Enviar Avaliação</button>
       </form>
     </div>
   </div>
 
-  <!-- MODAL: TOUR GUIADO -->
+  <!-- MODAL: TOUR -->
   <div id="modalTour" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-box">
       <div class="modal-head">
-        <h3>🧭 Tour Rápido UltraBarber</h3>
+        <h3>🧭 Tour Rápido UltraBarber v2.0</h3>
         <button class="btn btn-sm btn-ghost" data-close="modalTour" type="button">✕</button>
       </div>
-      <ol style="padding-left:18px;font-size:0.9rem;">
-        <li style="margin-bottom:8px;"><strong>Agenda Anti-Conflito:</strong> agende por barbeiro sem choque de horário, bloqueie almoço/folgas e envie lembrete WhatsApp em 1 clique.</li>
-        <li style="margin-bottom:8px;"><strong>Concluir em 1 Clique:</strong> ao concluir o corte, o sistema lança o valor no Caixa, calcula a comissão do barbeiro e soma +1 ponto no Cartão Fidelidade do cliente automaticamente.</li>
-        <li style="margin-bottom:8px;"><strong>Pix na Cadeira:</strong> configure a chave Pix da sua barbearia em <em>Planos &amp; Config</em> e gere Pix Copia e Cola EMV direto no atendimento.</li>
-        <li><strong>Multiplataforma:</strong> instale no celular (Android/iOS) ou PC como App (PWA) sem ocupar espaço.</li>
+      <ol style="padding-left:18px;font-size:0.88rem;">
+        <li style="margin-bottom:7px;"><strong>Comanda Rápida (1, 2, 3...):</strong> digite o código do barbeiro, inclua cortes e produtos do estoque, aceite cliente avulso (<em>Cliente 01</em>) e marque Pago ou Pendente (fiado).</li>
+        <li style="margin-bottom:7px;"><strong>Portal Exclusivo do Barbeiro:</strong> em <em>Barbeiros &amp; Serviços</em>, gere o QR Code para cada barbeiro acompanhar suas comissões em tempo real e emitir QR de baixa (3 min) com comprovante imutável.</li>
+        <li style="margin-bottom:7px;"><strong>Segurança Total:</strong> histórico de barbeiros desativados nunca se perde; exclusões exigem Senha Mestra.</li>
+        <li><strong>Identidade Própria:</strong> coloque a logo da sua barbearia com borda dourada e escolha entre 5 temas de cores!</li>
       </ol>
-      <button class="btn btn-primary" data-close="modalTour" type="button" style="width:100%;">Entendi, vamos começar!</button>
+      <button class="btn btn-primary" data-close="modalTour" type="button" style="width:100%;">Começar!</button>
     </div>
   </div>
 

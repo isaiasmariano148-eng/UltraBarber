@@ -6,14 +6,25 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
 const { buildPixBrCode } = require('./pix-emv.cjs');
+const { generateQrSvg } = require('./qr-svg.cjs');
+const {
+  TRIAL_DAYS,
+  PLANS_CATALOG,
+  calculateModularEnterprisePrice,
+  signLicenseRecord,
+  evaluateLicense,
+  checkRemoteUpdate,
+  getUpdateCache
+} = require('./license-guard.cjs');
 
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '2.0.0';
 const PORT = Number(process.env.PORT || 18790);
 const HOST = process.env.HOST || '127.0.0.1';
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const DB_PATH = process.env.UB_DB_PATH || path.join(__dirname, 'ultrabarber.sqlite');
-const MAX_BODY_BYTES = 256 * 1024;
+const MAX_BODY_BYTES = 512 * 1024; // allows base64 shop logo up to ~180KB
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const PAYOUT_TICKET_TTL_MS = 3 * 60 * 1000; // 3 minutes exact
 
 const OFFICIAL_NEXUS_PIX = Object.freeze({
   key: '08909025697',
@@ -23,55 +34,10 @@ const OFFICIAL_NEXUS_PIX = Object.freeze({
   txid_prefix: 'NEXUSUB'
 });
 
-const PLANS = Object.freeze([
-  {
-    id: 'free',
-    name: 'Free Autônomo',
-    price_cents: 0,
-    period: 'permanente',
-    max_barbers: 1,
-    badge: 'Gratuito para sempre',
-    features: [
-      '1 barbeiro com agenda anti-conflito',
-      'Clientes ilimitados + cartão fidelidade',
-      'Caixa diário + cobrança Pix Copia e Cola',
-      'Lembrete WhatsApp em 1 clique',
-      'Funciona offline como app (PWA)'
-    ]
-  },
-  {
-    id: 'pro',
-    name: 'Pro Barbearia',
-    price_cents: 2990,
-    period: 'mensal',
-    max_barbers: 5,
-    badge: 'Mais popular',
-    features: [
-      'Até 5 barbeiros com comissões automáticas',
-      'Bloqueio de horários, almoço e folgas',
-      'Controle de estoque com alerta de mínimo',
-      'Relatório de caixa e exportação LGPD JSON',
-      'Downgrade automático para Free sem perda de dados'
-    ]
-  },
-  {
-    id: 'equipe',
-    name: 'Equipe Master',
-    price_cents: 5990,
-    period: 'mensal',
-    max_barbers: 999,
-    badge: 'Barbearias em escala',
-    features: [
-      'Barbeiros ilimitados + multi-serviços',
-      'Comissionamento individual por profissional',
-      'Gestão completa de estoque e insumos',
-      'Prioridade em novos recursos do ecossistema Nexus',
-      'Sem fidelidade — cancele quando quiser'
-    ]
-  }
-]);
+const VALID_THEMES = ['barber-gold', 'esmeralda-fosca', 'noite-nexus', 'mogno-classico', 'daylight'];
+const VALID_PAY_METHODS = ['pix', 'dinheiro', 'cartao_debito', 'cartao_credito', 'outros'];
 
-// --- Database Setup ---
+// --- Database Setup & Safe Migrations ---
 const db = new DatabaseSync(DB_PATH);
 db.exec('PRAGMA journal_mode = WAL;');
 db.exec('PRAGMA foreign_keys = ON;');
@@ -95,6 +61,15 @@ CREATE TABLE IF NOT EXISTS sessions (
   FOREIGN KEY (uid) REFERENCES users(id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS barber_sessions (
+  token TEXT PRIMARY KEY,
+  uid INTEGER NOT NULL,
+  barber_id INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  FOREIGN KEY (uid) REFERENCES users(id) ON DELETE CASCADE,
+  FOREIGN KEY (barber_id) REFERENCES barbers(id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS shop_settings (
   uid INTEGER PRIMARY KEY,
   shop_name TEXT NOT NULL,
@@ -107,6 +82,11 @@ CREATE TABLE IF NOT EXISTS shop_settings (
   theme TEXT NOT NULL DEFAULT 'barber-gold',
   open_hour TEXT NOT NULL DEFAULT '09:00',
   close_hour TEXT NOT NULL DEFAULT '20:00',
+  logo_data_url TEXT NOT NULL DEFAULT '',
+  brand_highlight_color TEXT NOT NULL DEFAULT '#d4a64a',
+  owner_whatsapp TEXT NOT NULL DEFAULT '',
+  whatsapp_webhook_url TEXT NOT NULL DEFAULT '',
+  admin_pin_hash TEXT NOT NULL DEFAULT '',
   updated_at TEXT NOT NULL,
   FOREIGN KEY (uid) REFERENCES users(id) ON DELETE CASCADE
 );
@@ -114,11 +94,16 @@ CREATE TABLE IF NOT EXISTS shop_settings (
 CREATE TABLE IF NOT EXISTS barbers (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   uid INTEGER NOT NULL,
+  barber_code TEXT NOT NULL DEFAULT '',
   name TEXT NOT NULL,
   specialty TEXT NOT NULL DEFAULT 'Corte e Barba',
   phone TEXT NOT NULL DEFAULT '',
+  pix_key TEXT NOT NULL DEFAULT '',
   commission_pct INTEGER NOT NULL DEFAULT 50,
+  pin_hash TEXT NOT NULL DEFAULT '',
+  portal_token TEXT NOT NULL DEFAULT '',
   active INTEGER NOT NULL DEFAULT 1,
+  deleted_at TEXT,
   created_at TEXT NOT NULL,
   FOREIGN KEY (uid) REFERENCES users(id) ON DELETE CASCADE
 );
@@ -138,6 +123,7 @@ CREATE TABLE IF NOT EXISTS barber_blocks (
 CREATE TABLE IF NOT EXISTS services (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   uid INTEGER NOT NULL,
+  code_num INTEGER NOT NULL DEFAULT 1,
   name TEXT NOT NULL,
   price_cents INTEGER NOT NULL,
   duration_min INTEGER NOT NULL DEFAULT 30,
@@ -162,7 +148,9 @@ CREATE TABLE IF NOT EXISTS appointments (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   uid INTEGER NOT NULL,
   barber_id INTEGER NOT NULL,
-  client_id INTEGER NOT NULL,
+  client_id INTEGER,
+  client_label TEXT NOT NULL DEFAULT '',
+  client_phone TEXT NOT NULL DEFAULT '',
   service_id INTEGER NOT NULL,
   scheduled_at TEXT NOT NULL,
   duration_min INTEGER NOT NULL,
@@ -175,8 +163,44 @@ CREATE TABLE IF NOT EXISTS appointments (
   created_at TEXT NOT NULL,
   FOREIGN KEY (uid) REFERENCES users(id) ON DELETE CASCADE,
   FOREIGN KEY (barber_id) REFERENCES barbers(id) ON DELETE CASCADE,
-  FOREIGN KEY (client_id) REFERENCES clients(id) ON DELETE CASCADE,
   FOREIGN KEY (service_id) REFERENCES services(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS sales (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  uid INTEGER NOT NULL,
+  barber_id INTEGER NOT NULL,
+  barber_code TEXT NOT NULL DEFAULT '',
+  barber_name TEXT NOT NULL DEFAULT '',
+  client_id INTEGER,
+  client_label TEXT NOT NULL DEFAULT 'Cliente Avulso',
+  client_phone TEXT NOT NULL DEFAULT '',
+  total_cents INTEGER NOT NULL,
+  commission_pct INTEGER NOT NULL DEFAULT 50,
+  commission_cents INTEGER NOT NULL DEFAULT 0,
+  payment_status TEXT NOT NULL DEFAULT 'pago',
+  payment_method TEXT NOT NULL DEFAULT 'pix',
+  payment_notes TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '',
+  appointment_id INTEGER,
+  created_at TEXT NOT NULL,
+  paid_at TEXT,
+  updated_at TEXT NOT NULL,
+  FOREIGN KEY (uid) REFERENCES users(id) ON DELETE CASCADE,
+  FOREIGN KEY (barber_id) REFERENCES barbers(id)
+);
+
+CREATE TABLE IF NOT EXISTS sale_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  sale_id INTEGER NOT NULL,
+  item_type TEXT NOT NULL,
+  ref_id INTEGER,
+  item_code TEXT NOT NULL DEFAULT '',
+  name TEXT NOT NULL,
+  qty INTEGER NOT NULL DEFAULT 1,
+  unit_cents INTEGER NOT NULL,
+  subtotal_cents INTEGER NOT NULL,
+  FOREIGN KEY (sale_id) REFERENCES sales(id) ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS cash_entries (
@@ -190,6 +214,7 @@ CREATE TABLE IF NOT EXISTS cash_entries (
   barber_id INTEGER,
   commission_cents INTEGER NOT NULL DEFAULT 0,
   appointment_id INTEGER,
+  sale_id INTEGER,
   occurred_at TEXT NOT NULL,
   created_at TEXT NOT NULL,
   FOREIGN KEY (uid) REFERENCES users(id) ON DELETE CASCADE
@@ -200,6 +225,7 @@ CREATE TABLE IF NOT EXISTS inventory (
   uid INTEGER NOT NULL,
   name TEXT NOT NULL,
   sku TEXT NOT NULL DEFAULT '',
+  barcode TEXT NOT NULL DEFAULT '',
   qty INTEGER NOT NULL DEFAULT 0,
   min_qty INTEGER NOT NULL DEFAULT 3,
   cost_cents INTEGER NOT NULL DEFAULT 0,
@@ -221,6 +247,63 @@ CREATE TABLE IF NOT EXISTS inventory_movements (
   FOREIGN KEY (item_id) REFERENCES inventory(id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS commission_payout_tickets (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  uid INTEGER NOT NULL,
+  barber_id INTEGER NOT NULL,
+  ticket_code TEXT NOT NULL,
+  token TEXT NOT NULL UNIQUE,
+  payout_type TEXT NOT NULL DEFAULT 'total',
+  amount_cents INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pendente',
+  payment_method TEXT NOT NULL DEFAULT '',
+  expires_at INTEGER NOT NULL,
+  confirmed_at TEXT,
+  receipt_hash TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  FOREIGN KEY (uid) REFERENCES users(id) ON DELETE CASCADE,
+  FOREIGN KEY (barber_id) REFERENCES barbers(id)
+);
+
+CREATE TABLE IF NOT EXISTS commission_payouts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  uid INTEGER NOT NULL,
+  barber_id INTEGER NOT NULL,
+  barber_name TEXT NOT NULL,
+  ticket_id INTEGER,
+  payout_type TEXT NOT NULL,
+  amount_cents INTEGER NOT NULL,
+  payment_method TEXT NOT NULL,
+  receipt_hash TEXT NOT NULL,
+  paid_at TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  FOREIGN KEY (uid) REFERENCES users(id) ON DELETE CASCADE,
+  FOREIGN KEY (barber_id) REFERENCES barbers(id)
+);
+
+CREATE TABLE IF NOT EXISTS license_state (
+  uid INTEGER PRIMARY KEY,
+  plan TEXT NOT NULL DEFAULT 'free',
+  trial_ends_at TEXT NOT NULL,
+  last_online_check_at TEXT NOT NULL,
+  last_seen_epoch_ms INTEGER NOT NULL,
+  fraud_flag INTEGER NOT NULL DEFAULT 0,
+  integrity_sig TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  FOREIGN KEY (uid) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS audit_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  uid INTEGER NOT NULL,
+  actor TEXT NOT NULL,
+  action TEXT NOT NULL,
+  target_type TEXT NOT NULL,
+  target_id TEXT NOT NULL DEFAULT '',
+  details TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS feedback (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   uid INTEGER,
@@ -231,53 +314,72 @@ CREATE TABLE IF NOT EXISTS feedback (
 );
 
 CREATE INDEX IF NOT EXISTS idx_appointments_uid_sched ON appointments(uid, scheduled_at);
-CREATE INDEX IF NOT EXISTS idx_appointments_barber ON appointments(uid, barber_id, status);
+CREATE INDEX IF NOT EXISTS idx_sales_uid_barber ON sales(uid, barber_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_cash_uid_date ON cash_entries(uid, occurred_at);
 CREATE INDEX IF NOT EXISTS idx_clients_uid ON clients(uid);
-CREATE INDEX IF NOT EXISTS idx_inventory_uid ON inventory(uid);
+CREATE INDEX IF NOT EXISTS idx_inventory_uid_barcode ON inventory(uid, barcode);
+CREATE INDEX IF NOT EXISTS idx_payouts_uid_barber ON commission_payouts(uid, barber_id);
 `);
 
+// Safe column migrations for existing v1.0.0 databases
+function ensureColumn(table, col, def) {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+  if (!cols.includes(col)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
+  }
+}
+ensureColumn('shop_settings', 'logo_data_url', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('shop_settings', 'brand_highlight_color', "TEXT NOT NULL DEFAULT '#d4a64a'");
+ensureColumn('shop_settings', 'owner_whatsapp', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('shop_settings', 'whatsapp_webhook_url', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('shop_settings', 'admin_pin_hash', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('barbers', 'barber_code', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('barbers', 'pin_hash', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('barbers', 'portal_token', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('barbers', 'pix_key', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('barbers', 'deleted_at', 'TEXT');
+ensureColumn('services', 'code_num', 'INTEGER NOT NULL DEFAULT 1');
+ensureColumn('inventory', 'barcode', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('appointments', 'client_label', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('appointments', 'client_phone', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('cash_entries', 'sale_id', 'INTEGER');
+
 // --- Helpers ---
-function nowIso() {
-  return new Date().toISOString();
-}
-
+function nowIso() { return new Date().toISOString(); }
 function cleanStr(val, max = 160) {
-  return String(val ?? '')
-    .replace(/[\u0000-\u001f\u007f]/g, ' ')
-    .trim()
-    .slice(0, max);
+  return String(val ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max);
 }
-
 function toInt(val, fallback = 0) {
   const n = Number(val);
   return Number.isFinite(n) ? Math.trunc(n) : fallback;
 }
-
-function hashPassword(password) {
+function hashSecret(secret) {
   const salt = crypto.randomBytes(16).toString('hex');
-  const derived = crypto.scryptSync(String(password), salt, 64).toString('hex');
+  const derived = crypto.scryptSync(String(secret), salt, 64).toString('hex');
   return `${salt}:${derived}`;
 }
-
-function verifyPassword(password, stored) {
+function verifySecret(secret, stored) {
   const parts = String(stored || '').split(':');
   if (parts.length !== 2) return false;
   const [salt, hashHex] = parts;
-  const derived = crypto.scryptSync(String(password), salt, 64);
+  const derived = crypto.scryptSync(String(secret), salt, 64);
   const expected = Buffer.from(hashHex, 'hex');
   if (derived.length !== expected.length) return false;
   return crypto.timingSafeEqual(derived, expected);
 }
 
-// Simple sliding window rate limiter for auth endpoints
+function logAudit(uid, actor, action, targetType, targetId, details = '') {
+  db.prepare(
+    'INSERT INTO audit_log (uid, actor, action, target_type, target_id, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
+  ).run(uid, cleanStr(actor, 80), cleanStr(action, 60), cleanStr(targetType, 40), String(targetId ?? ''), cleanStr(details, 300), nowIso());
+}
+
 const authHits = new Map();
 function checkAuthRateLimit(ip) {
   if (process.env.UB_DISABLE_RATE_LIMIT === '1') return true;
   const now = Date.now();
-  const windowMs = 5 * 60 * 1000;
-  const arr = (authHits.get(ip) || []).filter((t) => now - t < windowMs);
-  if (arr.length >= 25) return false;
+  const arr = (authHits.get(ip) || []).filter((t) => now - t < 5 * 60 * 1000);
+  if (arr.length >= 30) return false;
   arr.push(now);
   authHits.set(ip, arr);
   return true;
@@ -288,11 +390,7 @@ function parseCookies(req) {
   const out = {};
   for (const part of header.split(';')) {
     const idx = part.indexOf('=');
-    if (idx > 0) {
-      const k = part.slice(0, idx).trim();
-      const v = part.slice(idx + 1).trim();
-      out[k] = decodeURIComponent(v);
-    }
+    if (idx > 0) out[part.slice(0, idx).trim()] = decodeURIComponent(part.slice(idx + 1).trim());
   }
   return out;
 }
@@ -301,7 +399,7 @@ function securityHeaders(res, contentType) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'no-referrer');
-  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
   res.setHeader(
     'Content-Security-Policy',
     "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
@@ -332,11 +430,8 @@ function readJsonBody(req) {
     });
     req.on('end', () => {
       if (!chunks.length) return resolve({});
-      try {
-        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
-      } catch {
-        reject(Object.assign(new Error('INVALID_JSON'), { status: 400 }));
-      }
+      try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); }
+      catch { reject(Object.assign(new Error('INVALID_JSON'), { status: 400 })); }
     });
     req.on('error', reject);
   });
@@ -344,43 +439,120 @@ function readJsonBody(req) {
 
 function isSameOrigin(req) {
   const origin = req.headers.origin;
-  if (!origin) return true; // same-origin navigation or CLI/API client without browser Origin header
+  if (!origin) return true;
   const host = req.headers.host;
   if (!host) return false;
-  try {
-    const u = new URL(origin);
-    return u.host === host;
-  } catch {
-    return false;
-  }
+  try { return new URL(origin).host === host; } catch { return false; }
 }
 
 function getSessionUser(req) {
-  const cookies = parseCookies(req);
-  const token = cookies.ub_session;
+  const token = parseCookies(req).ub_session;
+  if (!token || token.length < 20) return null;
+  const row = db
+    .prepare('SELECT u.id, u.email, u.name, u.shop_name, u.plan, u.password_hash, s.expires_at FROM sessions s JOIN users u ON u.id = s.uid WHERE s.token = ?')
+    .get(token);
+  if (!row || row.expires_at < Date.now()) {
+    if (row) db.prepare('DELETE FROM sessions WHERE token = ?').run(token);
+    return null;
+  }
+  return { id: row.id, email: row.email, name: row.name, shop_name: row.shop_name, plan: row.plan, password_hash: row.password_hash, token };
+}
+
+function getBarberSession(req) {
+  const token = parseCookies(req).ub_barber_session;
   if (!token || token.length < 20) return null;
   const row = db
     .prepare(
-      `SELECT u.id, u.email, u.name, u.shop_name, u.plan, s.expires_at
-       FROM sessions s JOIN users u ON u.id = s.uid
-       WHERE s.token = ?`
+      `SELECT bs.uid, bs.barber_id, bs.expires_at, b.name, b.barber_code, b.commission_pct, b.active, b.deleted_at, s.shop_name, s.logo_data_url, s.theme
+       FROM barber_sessions bs
+       JOIN barbers b ON b.id = bs.barber_id
+       JOIN shop_settings s ON s.uid = bs.uid
+       WHERE bs.token = ?`
     )
     .get(token);
-  if (!row) return null;
-  if (row.expires_at < Date.now()) {
-    db.prepare('DELETE FROM sessions WHERE token = ?').run(token);
+  if (!row || row.expires_at < Date.now() || !row.active || row.deleted_at) {
+    if (row) db.prepare('DELETE FROM barber_sessions WHERE token = ?').run(token);
     return null;
   }
-  return { id: row.id, email: row.email, name: row.name, shop_name: row.shop_name, plan: row.plan, token };
+  return row;
 }
 
-function createSession(uid, req) {
+function createOwnerSession(uid, req) {
   const token = crypto.randomBytes(32).toString('hex');
-  const expiresAt = Date.now() + SESSION_TTL_MS;
-  db.prepare('INSERT INTO sessions (token, uid, expires_at) VALUES (?, ?, ?)').run(token, uid, expiresAt);
+  db.prepare('INSERT INTO sessions (token, uid, expires_at) VALUES (?, ?, ?)').run(token, uid, Date.now() + SESSION_TTL_MS);
   const isHttps = req.headers['x-forwarded-proto'] === 'https';
-  const cookie = `ub_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}${isHttps ? '; Secure' : ''}`;
-  return { token, cookie };
+  return `ub_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}${isHttps ? '; Secure' : ''}`;
+}
+
+function createBarberSession(uid, barberId, req) {
+  const token = crypto.randomBytes(32).toString('hex');
+  db.prepare('INSERT INTO barber_sessions (token, uid, barber_id, expires_at) VALUES (?, ?, ?, ?)').run(token, uid, barberId, Date.now() + SESSION_TTL_MS);
+  const isHttps = req.headers['x-forwarded-proto'] === 'https';
+  return `ub_barber_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}${isHttps ? '; Secure' : ''}`;
+}
+
+function verifyAdminPin(user, pinInput) {
+  const pin = String(pinInput || '');
+  if (!pin) return false;
+  const s = db.prepare('SELECT admin_pin_hash FROM shop_settings WHERE uid = ?').get(user.id);
+  if (s && s.admin_pin_hash) return verifySecret(pin, s.admin_pin_hash);
+  // Default fallback: owner's login password until custom Master PIN is set
+  return verifySecret(pin, user.password_hash);
+}
+
+function ensureLicenseRow(uid, plan = 'free') {
+  let rec = db.prepare('SELECT * FROM license_state WHERE uid = ?').get(uid);
+  if (!rec) {
+    const now = Date.now();
+    const ts = nowIso();
+    const trialEnds = new Date(now + TRIAL_DAYS * 24 * 60 * 60 * 1000).toISOString();
+    rec = {
+      uid,
+      plan,
+      trial_ends_at: trialEnds,
+      last_online_check_at: ts,
+      last_seen_epoch_ms: now,
+      fraud_flag: 0
+    };
+    const sig = signLicenseRecord(rec);
+    db.prepare(
+      'INSERT INTO license_state (uid, plan, trial_ends_at, last_online_check_at, last_seen_epoch_ms, fraud_flag, integrity_sig, updated_at) VALUES (?, ?, ?, ?, ?, 0, ?, ?)'
+    ).run(uid, plan, trialEnds, ts, now, sig, ts);
+    rec.integrity_sig = sig;
+  }
+  return rec;
+}
+
+function touchLicenseOnlineCheck(uid, onlineSuccess) {
+  const rec = ensureLicenseRow(uid);
+  const ev = evaluateLicense(rec);
+  if (ev.fraud_blocked) return ev; // never overwrite a fraud-blocked signature automatically
+  const now = Date.now();
+  const nextOnline = onlineSuccess ? nowIso() : rec.last_online_check_at;
+  const nextSeen = Math.max(rec.last_seen_epoch_ms, now);
+  const updated = { ...rec, last_online_check_at: nextOnline, last_seen_epoch_ms: nextSeen };
+  const sig = signLicenseRecord(updated);
+  db.prepare('UPDATE license_state SET last_online_check_at = ?, last_seen_epoch_ms = ?, integrity_sig = ?, updated_at = ? WHERE uid = ?')
+    .run(nextOnline, nextSeen, sig, nowIso(), uid);
+  return evaluateLicense({ ...updated, integrity_sig: sig });
+}
+
+function getBarberBalances(uid, barberId) {
+  const earned = db
+    .prepare("SELECT COALESCE(SUM(commission_cents), 0) AS c, COUNT(*) AS n, COALESCE(SUM(total_cents), 0) AS gross FROM sales WHERE uid = ? AND barber_id = ?")
+    .get(uid, barberId);
+  const paid = db
+    .prepare('SELECT COALESCE(SUM(amount_cents), 0) AS c FROM commission_payouts WHERE uid = ? AND barber_id = ?')
+    .get(uid, barberId);
+  const totalEarned = earned.c || 0;
+  const totalPaid = paid.c || 0;
+  return {
+    sales_count: earned.n || 0,
+    gross_cents: earned.gross || 0,
+    commission_earned_cents: totalEarned,
+    commission_paid_cents: totalPaid,
+    commission_balance_cents: Math.max(0, totalEarned - totalPaid)
+  };
 }
 
 function parseIsoMs(iso) {
@@ -389,12 +561,8 @@ function parseIsoMs(iso) {
 }
 
 function hasBarberConflict(uid, barberId, startMs, endMs, excludeApptId = null) {
-  // Check active appointments for this barber
   const appts = db
-    .prepare(
-      `SELECT id, scheduled_at, duration_min FROM appointments
-       WHERE uid = ? AND barber_id = ? AND status IN ('agendado', 'confirmado')`
-    )
+    .prepare("SELECT id, scheduled_at, duration_min FROM appointments WHERE uid = ? AND barber_id = ? AND status IN ('agendado', 'confirmado')")
     .all(uid, barberId);
   for (const a of appts) {
     if (excludeApptId && a.id === excludeApptId) continue;
@@ -404,10 +572,7 @@ function hasBarberConflict(uid, barberId, startMs, endMs, excludeApptId = null) 
       return { conflict: true, type: 'appointment', id: a.id, at: a.scheduled_at };
     }
   }
-  // Check barber blocks (folgas / almoço)
-  const blocks = db
-    .prepare('SELECT id, start_at, end_at, reason FROM barber_blocks WHERE uid = ? AND barber_id = ?')
-    .all(uid, barberId);
+  const blocks = db.prepare('SELECT id, start_at, end_at, reason FROM barber_blocks WHERE uid = ? AND barber_id = ?').all(uid, barberId);
   for (const b of blocks) {
     const bStart = parseIsoMs(b.start_at);
     const bEnd = parseIsoMs(b.end_at);
@@ -421,27 +586,27 @@ function hasBarberConflict(uid, barberId, startMs, endMs, excludeApptId = null) 
 function seedStarterData(uid, ownerName, shopName) {
   const ts = nowIso();
   db.prepare(
-    `INSERT OR IGNORE INTO shop_settings (uid, shop_name, pix_merchant_name, pix_city, loyalty_target, theme, open_hour, close_hour, updated_at)
-     VALUES (?, ?, ?, 'BRASIL', 10, 'barber-gold', '09:00', '20:00', ?)`
+    `INSERT OR IGNORE INTO shop_settings (uid, shop_name, pix_merchant_name, pix_city, loyalty_target, theme, open_hour, close_hour, brand_highlight_color, updated_at)
+     VALUES (?, ?, ?, 'BRASIL', 10, 'barber-gold', '09:00', '20:00', '#d4a64a', ?)`
   ).run(uid, shopName, shopName.slice(0, 25), ts);
 
+  const portalToken = crypto.randomBytes(16).toString('hex');
   db.prepare(
-    `INSERT INTO barbers (uid, name, specialty, commission_pct, active, created_at)
-     VALUES (?, ?, 'Corte, Degradê & Barba', 50, 1, ?)`
-  ).run(uid, ownerName, ts);
+    `INSERT INTO barbers (uid, barber_code, name, specialty, commission_pct, pin_hash, portal_token, active, created_at)
+     VALUES (?, '01', ?, 'Corte, Degradê & Barba', 50, ?, ?, 1, ?)`
+  ).run(uid, ownerName, hashSecret('1234'), portalToken, ts);
 
   const starterServices = [
-    ['Corte Masculino', 3500, 30],
-    ['Barba Completa', 2500, 25],
-    ['Combo Corte + Barba', 5500, 50],
-    ['Sobrancelha na Navalha', 1500, 15]
+    [1, 'Corte Masculino', 3500, 30],
+    [2, 'Barba Completa', 2500, 25],
+    [3, 'Combo Corte + Barba', 5500, 50],
+    [4, 'Sobrancelha na Navalha', 1500, 15]
   ];
   const insSvc = db.prepare(
-    'INSERT INTO services (uid, name, price_cents, duration_min, active, created_at) VALUES (?, ?, ?, ?, 1, ?)'
+    'INSERT INTO services (uid, code_num, name, price_cents, duration_min, active, created_at) VALUES (?, ?, ?, ?, ?, 1, ?)'
   );
-  for (const [name, price, dur] of starterServices) {
-    insSvc.run(uid, name, price, dur, ts);
-  }
+  for (const [num, name, price, dur] of starterServices) insSvc.run(uid, num, name, price, dur, ts);
+  ensureLicenseRow(uid, 'free');
 }
 
 function formatWaLink(phone, text) {
@@ -449,6 +614,21 @@ function formatWaLink(phone, text) {
   if (!digits) return '';
   const br = digits.length <= 11 ? `55${digits}` : digits;
   return `https://wa.me/${br}?text=${encodeURIComponent(text)}`;
+}
+
+async function dispatchOptionalWhatsappWebhook(uid, eventType, payload) {
+  const s = db.prepare('SELECT whatsapp_webhook_url FROM shop_settings WHERE uid = ?').get(uid);
+  if (!s || !s.whatsapp_webhook_url || !/^https?:\/\//i.test(s.whatsapp_webhook_url)) return;
+  try {
+    const ctrl = new AbortController();
+    setTimeout(() => ctrl.abort(), 3000);
+    await fetch(s.whatsapp_webhook_url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ app: 'UltraBarber', event: eventType, timestamp: nowIso(), ...payload }),
+      signal: ctrl.signal
+    });
+  } catch {}
 }
 
 // --- Static File Server ---
@@ -464,23 +644,15 @@ const MIME = {
 };
 
 function serveStatic(req, res, urlPath) {
-  let rel = urlPath === '/' ? '/index.html' : urlPath;
+  let rel = urlPath === '/' ? '/index.html' : urlPath === '/barber' ? '/barber.html' : urlPath;
   if (rel === '/.well-known/assetlinks.json') {
     securityHeaders(res, 'application/json; charset=utf-8');
     res.setHeader('Cache-Control', 'public, max-age=3600');
     res.writeHead(200);
-    return res.end(
-      JSON.stringify([
-        {
-          relation: ['delegate_permission/common.handle_all_urls'],
-          target: {
-            namespace: 'android_app',
-            package_name: 'br.com.nexus.ultrabarber.twa',
-            sha256_cert_fingerprints: ['CONFIGURE_YOUR_PLAY_APP_SIGNING_SHA256_FINGERPRINT']
-          }
-        }
-      ])
-    );
+    return res.end(JSON.stringify([{
+      relation: ['delegate_permission/common.handle_all_urls'],
+      target: { namespace: 'android_app', package_name: 'br.com.nexus.ultrabarber.twa', sha256_cert_fingerprints: ['CONFIGURE_YOUR_PLAY_APP_SIGNING_SHA256_FINGERPRINT'] }
+    }]));
   }
   const safePath = path.normalize(rel).replace(/^(\.\.(\/|\\|$))+/, '');
   const fullPath = path.join(PUBLIC_DIR, safePath);
@@ -489,7 +661,7 @@ function serveStatic(req, res, urlPath) {
   }
   const ext = path.extname(fullPath).toLowerCase();
   securityHeaders(res, MIME[ext] || 'application/octet-stream');
-  if (rel === '/sw.js' || rel === '/index.html') {
+  if (rel === '/sw.js' || rel === '/index.html' || rel === '/barber.html') {
     res.setHeader('Cache-Control', 'no-store');
   } else {
     res.setHeader('Cache-Control', 'public, max-age=3600');
@@ -505,119 +677,35 @@ const server = http.createServer(async (req, res) => {
     const pathname = parsedUrl.pathname;
     const method = req.method || 'GET';
 
-    // Health
     if (pathname === '/health' && method === 'GET') {
-      return sendJson(res, 200, {
-        ok: true,
-        app: 'UltraBarber',
-        version: APP_VERSION,
-        db: 'sqlite-wal',
-        pix_ready: true,
-        timestamp: nowIso()
-      });
+      return sendJson(res, 200, { ok: true, app: 'UltraBarber', version: APP_VERSION, db: 'sqlite-wal', pix_ready: true, timestamp: nowIso() });
     }
 
-    // Public Plans
     if (pathname === '/api/plans' && method === 'GET') {
       return sendJson(res, 200, {
         ok: true,
-        plans: PLANS,
-        support_pix: {
-          key: OFFICIAL_NEXUS_PIX.key,
-          key_type: OFFICIAL_NEXUS_PIX.key_type,
-          merchant_name: OFFICIAL_NEXUS_PIX.merchant_name,
-          merchant_city: OFFICIAL_NEXUS_PIX.merchant_city
-        }
+        trial_days: TRIAL_DAYS,
+        plans: PLANS_CATALOG,
+        support_pix: { key: OFFICIAL_NEXUS_PIX.key, key_type: OFFICIAL_NEXUS_PIX.key_type, merchant_name: OFFICIAL_NEXUS_PIX.merchant_name, merchant_city: OFFICIAL_NEXUS_PIX.merchant_city }
       });
+    }
+
+    if (pathname === '/api/plans/modular' && method === 'GET') {
+      const shops = parsedUrl.searchParams.get('shops') || 2;
+      const extraBarbers = parsedUrl.searchParams.get('extra_barbers') || 0;
+      return sendJson(res, 200, { ok: true, quote: calculateModularEnterprisePrice({ shopsCount: shops, extraBarbers }) });
     }
 
     // CSRF protection for mutating API routes
     if (pathname.startsWith('/api/') && !['GET', 'HEAD', 'OPTIONS'].includes(method)) {
-      if (!isSameOrigin(req)) {
-        return sendJson(res, 403, { error: 'CSRF_ORIGIN_MISMATCH' });
-      }
+      if (!isSameOrigin(req)) return sendJson(res, 403, { error: 'CSRF_ORIGIN_MISMATCH' });
     }
 
-    // --- Auth Routes ---
-    if (pathname === '/api/auth/register' && method === 'POST') {
-      const ip = req.socket.remoteAddress || 'local';
-      if (!checkAuthRateLimit(ip)) return sendJson(res, 429, { error: 'RATE_LIMIT_EXCEEDED' });
-      const body = await readJsonBody(req);
-      const email = cleanStr(body.email, 120).toLowerCase();
-      const name = cleanStr(body.name, 80);
-      const shopName = cleanStr(body.shop_name || `Barbearia ${name}`, 100);
-      const password = String(body.password || '');
-      if (!email || !email.includes('@') || !name || password.length < 6) {
-        return sendJson(res, 400, { error: 'Dados inválidos. Informe nome, e-mail válido e senha com 6+ caracteres.' });
-      }
-      const exists = db.prepare('SELECT id FROM users WHERE email = ?').get(email);
-      if (exists) return sendJson(res, 409, { error: 'E-mail já cadastrado.' });
-      const pwHash = hashPassword(password);
-      const ts = nowIso();
-      const info = db
-        .prepare('INSERT INTO users (email, name, shop_name, password_hash, plan, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-        .run(email, name, shopName, pwHash, 'free', ts);
-      const uid = Number(info.lastInsertRowid);
-      seedStarterData(uid, name, shopName);
-      const sess = createSession(uid, req);
-      return sendJson(
-        res,
-        201,
-        { ok: true, user: { id: uid, email, name, shop_name: shopName, plan: 'free' } },
-        { 'Set-Cookie': sess.cookie }
-      );
-    }
-
-    if (pathname === '/api/auth/login' && method === 'POST') {
-      const ip = req.socket.remoteAddress || 'local';
-      if (!checkAuthRateLimit(ip)) return sendJson(res, 429, { error: 'RATE_LIMIT_EXCEEDED' });
-      const body = await readJsonBody(req);
-      const email = cleanStr(body.email, 120).toLowerCase();
-      const password = String(body.password || '');
-      const user = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
-      if (!user || !verifyPassword(password, user.password_hash)) {
-        return sendJson(res, 401, { error: 'E-mail ou senha incorretos.' });
-      }
-      const sess = createSession(user.id, req);
-      return sendJson(
-        res,
-        200,
-        { ok: true, user: { id: user.id, email: user.email, name: user.name, shop_name: user.shop_name, plan: user.plan } },
-        { 'Set-Cookie': sess.cookie }
-      );
-    }
-
-    if (pathname === '/api/auth/logout' && method === 'POST') {
-      const cookies = parseCookies(req);
-      if (cookies.ub_session) {
-        db.prepare('DELETE FROM sessions WHERE token = ?').run(cookies.ub_session);
-      }
-      return sendJson(
-        res,
-        200,
-        { ok: true },
-        { 'Set-Cookie': 'ub_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0' }
-      );
-    }
-
-    if (pathname === '/api/auth/me' && method === 'GET') {
-      const user = getSessionUser(req);
-      if (!user) return sendJson(res, 200, { authenticated: false, user: null });
-      const settings = db.prepare('SELECT * FROM shop_settings WHERE uid = ?').get(user.id);
-      return sendJson(res, 200, {
-        authenticated: true,
-        user: { id: user.id, email: user.email, name: user.name, shop_name: user.shop_name, plan: user.plan },
-        settings
-      });
-    }
-
-    // Public Support Pix (works even before login so anyone can support the project!)
+    // --- Public Support Pix (with local QR SVG!) ---
     if (pathname === '/api/pix/support' && method === 'POST') {
       const body = await readJsonBody(req);
       const amountCents = toInt(body.amount_cents, 0);
-      if (amountCents < 0 || amountCents > 10000000) {
-        return sendJson(res, 400, { error: 'Valor inválido.' });
-      }
+      if (amountCents < 0 || amountCents > 10000000) return sendJson(res, 400, { error: 'Valor inválido.' });
       const label = cleanStr(body.label || 'APOIO', 15).replace(/[^A-Za-z0-9]/g, '') || 'APOIO';
       const txid = `${OFFICIAL_NEXUS_PIX.txid_prefix}${label}`.slice(0, 25);
       const brCode = buildPixBrCode({
@@ -628,230 +716,668 @@ const server = http.createServer(async (req, res) => {
         txid
       });
       return sendJson(res, 200, {
-        ok: true,
-        br_code: brCode,
-        amount_cents: amountCents,
-        recipient: OFFICIAL_NEXUS_PIX.merchant_name,
-        key: OFFICIAL_NEXUS_PIX.key,
-        key_type: OFFICIAL_NEXUS_PIX.key_type,
-        txid
+        ok: true, br_code: brCode, qr_svg: generateQrSvg(brCode, 200),
+        amount_cents: amountCents, recipient: OFFICIAL_NEXUS_PIX.merchant_name,
+        key: OFFICIAL_NEXUS_PIX.key, key_type: OFFICIAL_NEXUS_PIX.key_type, txid
       });
     }
 
-    // Public or authenticated Feedback
     if (pathname === '/api/feedback' && method === 'POST') {
       const user = getSessionUser(req);
       const body = await readJsonBody(req);
       const rating = toInt(body.rating, 0);
       if (rating < 1 || rating > 5) return sendJson(res, 400, { error: 'Nota deve ser entre 1 e 5.' });
-      const positives = cleanStr(body.positives, 600);
-      const negatives = cleanStr(body.negatives, 600);
       const ts = nowIso();
-      const info = db
-        .prepare('INSERT INTO feedback (uid, rating, positives, negatives, created_at) VALUES (?, ?, ?, ?, ?)')
-        .run(user ? user.id : null, rating, positives, negatives, ts);
+      const info = db.prepare('INSERT INTO feedback (uid, rating, positives, negatives, created_at) VALUES (?, ?, ?, ?, ?)')
+        .run(user ? user.id : null, rating, cleanStr(body.positives, 600), cleanStr(body.negatives, 600), ts);
       return sendJson(res, 201, { ok: true, id: Number(info.lastInsertRowid), rating, created_at: ts });
     }
 
-    // --- Authenticated API Routes ---
+    // --- Owner Auth ---
+    if (pathname === '/api/auth/register' && method === 'POST') {
+      if (!checkAuthRateLimit(req.socket.remoteAddress || 'local')) return sendJson(res, 429, { error: 'RATE_LIMIT_EXCEEDED' });
+      const body = await readJsonBody(req);
+      const email = cleanStr(body.email, 120).toLowerCase();
+      const name = cleanStr(body.name, 80);
+      const shopName = cleanStr(body.shop_name || `Barbearia ${name}`, 100);
+      const password = String(body.password || '');
+      if (!email || !email.includes('@') || !name || password.length < 6) {
+        return sendJson(res, 400, { error: 'Informe nome, e-mail válido e senha com 6+ caracteres.' });
+      }
+      if (db.prepare('SELECT id FROM users WHERE email = ?').get(email)) return sendJson(res, 409, { error: 'E-mail já cadastrado.' });
+      const ts = nowIso();
+      const info = db.prepare('INSERT INTO users (email, name, shop_name, password_hash, plan, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(email, name, shopName, hashSecret(password), 'free', ts);
+      const uid = Number(info.lastInsertRowid);
+      seedStarterData(uid, name, shopName);
+      return sendJson(res, 201, { ok: true, user: { id: uid, email, name, shop_name: shopName, plan: 'free' } }, { 'Set-Cookie': createOwnerSession(uid, req) });
+    }
+
+    if (pathname === '/api/auth/login' && method === 'POST') {
+      if (!checkAuthRateLimit(req.socket.remoteAddress || 'local')) return sendJson(res, 429, { error: 'RATE_LIMIT_EXCEEDED' });
+      const body = await readJsonBody(req);
+      const email = cleanStr(body.email, 120).toLowerCase();
+      const user = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
+      if (!user || !verifySecret(String(body.password || ''), user.password_hash)) {
+        return sendJson(res, 401, { error: 'E-mail ou senha incorretos.' });
+      }
+      ensureLicenseRow(user.id, user.plan);
+      return sendJson(res, 200, { ok: true, user: { id: user.id, email: user.email, name: user.name, shop_name: user.shop_name, plan: user.plan } }, { 'Set-Cookie': createOwnerSession(user.id, req) });
+    }
+
+    if (pathname === '/api/auth/logout' && method === 'POST') {
+      const token = parseCookies(req).ub_session;
+      if (token) db.prepare('DELETE FROM sessions WHERE token = ?').run(token);
+      return sendJson(res, 200, { ok: true }, { 'Set-Cookie': 'ub_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0' });
+    }
+
+    if (pathname === '/api/auth/me' && method === 'GET') {
+      const user = getSessionUser(req);
+      if (!user) return sendJson(res, 200, { authenticated: false, user: null });
+      const settings = db.prepare('SELECT * FROM shop_settings WHERE uid = ?').get(user.id);
+      const licRec = ensureLicenseRow(user.id, user.plan);
+      const license = evaluateLicense(licRec);
+      return sendJson(res, 200, {
+        authenticated: true,
+        version: APP_VERSION,
+        user: { id: user.id, email: user.email, name: user.name, shop_name: user.shop_name, plan: user.plan },
+        settings: settings ? { ...settings, has_custom_admin_pin: Boolean(settings.admin_pin_hash), admin_pin_hash: undefined } : null,
+        license,
+        update: getUpdateCache()
+      });
+    }
+
+    // --- BARBER PORTAL API (/api/barber/*) — Read-Only Sales/Commissions + 3-Min Payout QR ---
+    if (pathname === '/api/barber/login' && method === 'POST') {
+      if (!checkAuthRateLimit(req.socket.remoteAddress || 'local')) return sendJson(res, 429, { error: 'RATE_LIMIT_EXCEEDED' });
+      const body = await readJsonBody(req);
+      const portalToken = cleanStr(body.token, 80);
+      const barberCode = cleanStr(body.barber_code, 30);
+      const pin = String(body.pin || '');
+      let barber = null;
+      if (portalToken) {
+        barber = db.prepare('SELECT * FROM barbers WHERE portal_token = ?').get(portalToken);
+      } else if (barberCode) {
+        barber = db.prepare('SELECT * FROM barbers WHERE LOWER(barber_code) = LOWER(?) AND active = 1').get(barberCode);
+      }
+      if (!barber) return sendJson(res, 404, { error: 'Barbeiro não encontrado.' });
+      if (!barber.active || barber.deleted_at) {
+        return sendJson(res, 403, { error: 'Acesso desativado pela barbearia. Seu histórico de comissões permanece salvo e disponível para impressão.' });
+      }
+      if (!barber.pin_hash || !verifySecret(pin, barber.pin_hash)) {
+        return sendJson(res, 401, { error: 'Senha do barbeiro incorreta.' });
+      }
+      return sendJson(
+        res,
+        200,
+        { ok: true, barber: { id: barber.id, name: barber.name, barber_code: barber.barber_code, commission_pct: barber.commission_pct } },
+        { 'Set-Cookie': createBarberSession(barber.uid, barber.id, req) }
+      );
+    }
+
+    if (pathname === '/api/barber/logout' && method === 'POST') {
+      const token = parseCookies(req).ub_barber_session;
+      if (token) db.prepare('DELETE FROM barber_sessions WHERE token = ?').run(token);
+      return sendJson(res, 200, { ok: true }, { 'Set-Cookie': 'ub_barber_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0' });
+    }
+
+    if (pathname === '/api/barber/me' && method === 'GET') {
+      const bs = getBarberSession(req);
+      if (!bs) return sendJson(res, 200, { ok: true, authenticated: false });
+      const today = nowIso().slice(0, 10);
+      const balances = getBarberBalances(bs.uid, bs.barber_id);
+      const salesToday = db
+        .prepare("SELECT * FROM sales WHERE uid = ? AND barber_id = ? AND substr(created_at,1,10) = ? ORDER BY id DESC")
+        .all(bs.uid, bs.barber_id, today);
+      const allSales = db
+        .prepare('SELECT * FROM sales WHERE uid = ? AND barber_id = ? ORDER BY id DESC LIMIT 100')
+        .all(bs.uid, bs.barber_id);
+      const payouts = db
+        .prepare('SELECT * FROM commission_payouts WHERE uid = ? AND barber_id = ? ORDER BY id DESC LIMIT 50')
+        .all(bs.uid, bs.barber_id);
+      const activeTickets = db
+        .prepare("SELECT * FROM commission_payout_tickets WHERE uid = ? AND barber_id = ? AND status = 'pendente' AND expires_at > ? ORDER BY id DESC")
+        .all(bs.uid, bs.barber_id, Date.now());
+
+      return sendJson(res, 200, {
+        ok: true,
+        authenticated: true,
+        barber: { id: bs.barber_id, name: bs.name, barber_code: bs.barber_code, commission_pct: bs.commission_pct },
+        shop: { name: bs.shop_name, logo_data_url: bs.logo_data_url, theme: bs.theme },
+        balances,
+        sales_today: salesToday,
+        sales_history: allSales,
+        payouts,
+        active_tickets: activeTickets
+      });
+    }
+
+    if (pathname === '/api/barber/payout-ticket' && method === 'POST') {
+      const bs = getBarberSession(req);
+      if (!bs) return sendJson(res, 401, { error: 'BARBER_AUTH_REQUIRED' });
+      const body = await readJsonBody(req);
+      const barber = db.prepare('SELECT * FROM barbers WHERE id = ? AND uid = ?').get(bs.barber_id, bs.uid);
+      if (!barber || !verifySecret(String(body.pin || ''), barber.pin_hash)) {
+        return sendJson(res, 401, { error: 'Confirme com sua senha de barbeiro para gerar o QR Code de baixa.' });
+      }
+      const balances = getBarberBalances(bs.uid, bs.barber_id);
+      if (balances.commission_balance_cents <= 0) {
+        return sendJson(res, 400, { error: 'Você não possui saldo de comissão pendente para receber.' });
+      }
+      const payoutType = body.payout_type === 'parcial' ? 'parcial' : 'total';
+      const amountCents = payoutType === 'total' ? balances.commission_balance_cents : toInt(body.amount_cents, 0);
+      if (amountCents <= 0 || amountCents > balances.commission_balance_cents) {
+        return sendJson(res, 400, { error: `Valor inválido. Saldo disponível: R$ ${(balances.commission_balance_cents / 100).toFixed(2)}.` });
+      }
+
+      const ticketCode = String(crypto.randomInt(100000, 999999));
+      const token = crypto.randomBytes(16).toString('hex');
+      const expiresAt = Date.now() + PAYOUT_TICKET_TTL_MS;
+      const ts = nowIso();
+      const info = db
+        .prepare(
+          `INSERT INTO commission_payout_tickets (uid, barber_id, ticket_code, token, payout_type, amount_cents, status, expires_at, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, 'pendente', ?, ?)`
+        )
+        .run(bs.uid, bs.barber_id, ticketCode, token, payoutType, amountCents, expiresAt, ts);
+
+      const qrPayload = JSON.stringify({
+        type: 'ULTRABARBER_PAYOUT',
+        code: ticketCode,
+        token,
+        barber: barber.name,
+        payout_type: payoutType.toUpperCase(),
+        amount_cents: amountCents
+      });
+      const waMsg = `Olá! Solicitação de baixa de comissão (${payoutType.toUpperCase()}) de ${barber.name}: R$ ${(amountCents / 100).toFixed(2)}. Código válido por 3 minutos: ${ticketCode}`;
+
+      return sendJson(res, 201, {
+        ok: true,
+        ticket: {
+          id: Number(info.lastInsertRowid),
+          ticket_code: ticketCode,
+          token,
+          payout_type: payoutType,
+          amount_cents: amountCents,
+          expires_at: expiresAt,
+          ttl_seconds: 180,
+          qr_svg: generateQrSvg(qrPayload, 230),
+          whatsapp_share_url: `https://wa.me/?text=${encodeURIComponent(waMsg)}`
+        }
+      });
+    }
+
+    // --- OWNER AUTHENTICATED API ---
     if (pathname.startsWith('/api/')) {
       const user = getSessionUser(req);
       if (!user) return sendJson(res, 401, { error: 'AUTH_REQUIRED' });
       const uid = user.id;
+      const licRec = ensureLicenseRow(uid, user.plan);
+      const license = evaluateLicense(licRec);
+
+      // System Status & Subtle Update Check
+      if (pathname === '/api/system/status' && method === 'GET') {
+        const auditCount = db.prepare('SELECT COUNT(*) AS c FROM audit_log WHERE uid = ?').get(uid).c;
+        return sendJson(res, 200, { ok: true, version: APP_VERSION, license, update: getUpdateCache(), audit_count: auditCount });
+      }
+      if (pathname === '/api/system/check-update' && method === 'POST') {
+        const upd = await checkRemoteUpdate(APP_VERSION);
+        const updatedLic = touchLicenseOnlineCheck(uid, upd.online);
+        return sendJson(res, 200, { ok: true, version: APP_VERSION, update: upd, license: updatedLic });
+      }
+
+      // Block mutating operational calls if fraud_blocked
+      if (license.fraud_blocked && !['GET', 'HEAD'].includes(method) && pathname !== '/api/system/check-update') {
+        return sendJson(res, 423, { error: license.notice, incident_code: license.incident_code });
+      }
 
       // Dashboard Summary
       if (pathname === '/api/dashboard' && method === 'GET') {
         const today = nowIso().slice(0, 10);
         const monthPrefix = today.slice(0, 7);
-        const apptsToday = db
-          .prepare("SELECT COUNT(*) AS c FROM appointments WHERE uid = ? AND substr(scheduled_at,1,10) = ? AND status != 'cancelado'")
-          .get(uid, today).c;
-        const apptsCompletedToday = db
-          .prepare("SELECT COUNT(*) AS c FROM appointments WHERE uid = ? AND substr(scheduled_at,1,10) = ? AND status = 'concluido'")
-          .get(uid, today).c;
-        const cashToday = db
-          .prepare(
-            `SELECT
-               COALESCE(SUM(CASE WHEN type='entrada' THEN amount_cents ELSE 0 END), 0) AS in_cents,
-               COALESCE(SUM(CASE WHEN type='saida' THEN amount_cents ELSE 0 END), 0) AS out_cents,
-               COALESCE(SUM(commission_cents), 0) AS comm_cents
-             FROM cash_entries WHERE uid = ? AND substr(occurred_at,1,10) = ?`
-          )
-          .get(uid, today);
-        const cashMonth = db
-          .prepare(
-            `SELECT
-               COALESCE(SUM(CASE WHEN type='entrada' THEN amount_cents ELSE 0 END), 0) AS in_cents,
-               COALESCE(SUM(CASE WHEN type='saida' THEN amount_cents ELSE 0 END), 0) AS out_cents,
-               COALESCE(SUM(commission_cents), 0) AS comm_cents
-             FROM cash_entries WHERE uid = ? AND substr(occurred_at,1,7) = ?`
-          )
-          .get(uid, monthPrefix);
+        const apptsToday = db.prepare("SELECT COUNT(*) AS c FROM appointments WHERE uid = ? AND substr(scheduled_at,1,10) = ? AND status != 'cancelado'").get(uid, today).c;
+        const apptsCompletedToday = db.prepare("SELECT COUNT(*) AS c FROM appointments WHERE uid = ? AND substr(scheduled_at,1,10) = ? AND status = 'concluido'").get(uid, today).c;
+        const cashToday = db.prepare(
+          `SELECT COALESCE(SUM(CASE WHEN type='entrada' THEN amount_cents ELSE 0 END), 0) AS in_cents,
+                  COALESCE(SUM(CASE WHEN type='saida' THEN amount_cents ELSE 0 END), 0) AS out_cents,
+                  COALESCE(SUM(commission_cents), 0) AS comm_cents
+           FROM cash_entries WHERE uid = ? AND substr(occurred_at,1,10) = ?`
+        ).get(uid, today);
+        const cashMonth = db.prepare(
+          `SELECT COALESCE(SUM(CASE WHEN type='entrada' THEN amount_cents ELSE 0 END), 0) AS in_cents,
+                  COALESCE(SUM(CASE WHEN type='saida' THEN amount_cents ELSE 0 END), 0) AS out_cents,
+                  COALESCE(SUM(commission_cents), 0) AS comm_cents
+           FROM cash_entries WHERE uid = ? AND substr(occurred_at,1,7) = ?`
+        ).get(uid, monthPrefix);
         const totalClients = db.prepare('SELECT COUNT(*) AS c FROM clients WHERE uid = ?').get(uid).c;
         const lowStockCount = db.prepare('SELECT COUNT(*) AS c FROM inventory WHERE uid = ? AND qty <= min_qty').get(uid).c;
-        const commissionsByBarber = db
-          .prepare(
-            `SELECT b.id, b.name, b.commission_pct,
-               COUNT(c.id) AS services_count,
-               COALESCE(SUM(c.amount_cents), 0) AS gross_cents,
-               COALESCE(SUM(c.commission_cents), 0) AS commission_cents
-             FROM barbers b
-             LEFT JOIN cash_entries c ON c.barber_id = b.id AND c.uid = b.uid AND c.type = 'entrada' AND substr(c.occurred_at,1,7) = ?
-             WHERE b.uid = ?
-             GROUP BY b.id ORDER BY commission_cents DESC`
-          )
-          .all(monthPrefix, uid);
+        const pendingSales = db.prepare("SELECT COUNT(*) AS c, COALESCE(SUM(total_cents), 0) AS total_cents FROM sales WHERE uid = ? AND payment_status = 'pendente'").get(uid);
+
+        // Commissions per barber (INCLUDING soft-deleted barbers so nothing is ever lost!)
+        const allBarbers = db.prepare('SELECT id, barber_code, name, commission_pct, active, deleted_at FROM barbers WHERE uid = ? ORDER BY active DESC, id ASC').all(uid);
+        const commissionsByBarber = allBarbers.map((b) => ({ ...b, ...getBarberBalances(uid, b.id) }));
 
         return sendJson(res, 200, {
           ok: true,
           today,
+          license,
           appointments_today: apptsToday,
           appointments_completed_today: apptsCompletedToday,
-          cash_today: {
-            in_cents: cashToday.in_cents,
-            out_cents: cashToday.out_cents,
-            commission_cents: cashToday.comm_cents,
-            net_cents: cashToday.in_cents - cashToday.out_cents - cashToday.comm_cents
-          },
-          cash_month: {
-            in_cents: cashMonth.in_cents,
-            out_cents: cashMonth.out_cents,
-            commission_cents: cashMonth.comm_cents,
-            net_cents: cashMonth.in_cents - cashMonth.out_cents - cashMonth.comm_cents
-          },
+          cash_today: { in_cents: cashToday.in_cents, out_cents: cashToday.out_cents, commission_cents: cashToday.comm_cents, net_cents: cashToday.in_cents - cashToday.out_cents },
+          cash_month: { in_cents: cashMonth.in_cents, out_cents: cashMonth.out_cents, commission_cents: cashMonth.comm_cents, net_cents: cashMonth.in_cents - cashMonth.out_cents },
+          pending_sales: pendingSales,
           total_clients: totalClients,
           low_stock_count: lowStockCount,
           commissions_by_barber: commissionsByBarber
         });
       }
 
-      // Demo Seed (populates sample clients, appointment, and stock for 1-click evaluation)
+      // Demo Seed
       if (pathname === '/api/demo/seed' && method === 'POST') {
         const ts = nowIso();
-        const barber = db.prepare('SELECT id FROM barbers WHERE uid = ? ORDER BY id ASC LIMIT 1').get(uid);
-        const service = db.prepare('SELECT id, price_cents, duration_min FROM services WHERE uid = ? ORDER BY id ASC LIMIT 1').get(uid);
-        if (!barber || !service) return sendJson(res, 400, { error: 'Cadastre ao menos 1 barbeiro e 1 serviço.' });
-
-        const c1 = db
-          .prepare('INSERT INTO clients (uid, name, phone, notes, loyalty_points, total_visits, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        const barber = db.prepare('SELECT * FROM barbers WHERE uid = ? AND active = 1 ORDER BY id ASC LIMIT 1').get(uid);
+        const service = db.prepare('SELECT * FROM services WHERE uid = ? ORDER BY id ASC LIMIT 1').get(uid);
+        if (!barber || !service) return sendJson(res, 400, { error: 'Cadastre ao menos 1 barbeiro ativo e 1 serviço.' });
+        const c1 = db.prepare('INSERT INTO clients (uid, name, phone, notes, loyalty_points, total_visits, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
           .run(uid, 'Carlos Eduardo', '11998765432', 'Degradê navalhado + barba baixa', 9, 9, ts);
-        const c2 = db
-          .prepare('INSERT INTO clients (uid, name, phone, notes, loyalty_points, total_visits, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        db.prepare('INSERT INTO clients (uid, name, phone, notes, loyalty_points, total_visits, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
           .run(uid, 'Rafael Souza', '11991234567', 'Social na tesoura', 4, 4, ts);
-
-        const today = ts.slice(0, 10);
-        const sched = `${today}T14:00`;
-        const conflict = hasBarberConflict(uid, barber.id, parseIsoMs(sched), parseIsoMs(sched) + service.duration_min * 60000);
-        if (!conflict.conflict) {
+        const sched = `${ts.slice(0, 10)}T14:00`;
+        if (!hasBarberConflict(uid, barber.id, parseIsoMs(sched), parseIsoMs(sched) + service.duration_min * 60000).conflict) {
           db.prepare(
-            `INSERT INTO appointments (uid, barber_id, client_id, service_id, scheduled_at, duration_min, price_cents, commission_pct, status, notes, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, 50, 'agendado', 'Cliente fidelidade (9/10)', ?)`
-          ).run(uid, barber.id, Number(c1.lastInsertRowid), service.id, sched, service.duration_min, service.price_cents, ts);
+            `INSERT INTO appointments (uid, barber_id, client_id, client_label, client_phone, service_id, scheduled_at, duration_min, price_cents, commission_pct, status, notes, created_at)
+             VALUES (?, ?, ?, 'Carlos Eduardo', '11998765432', ?, ?, ?, ?, ?, 'agendado', 'Cliente fidelidade (9/10)', ?)`
+          ).run(uid, barber.id, Number(c1.lastInsertRowid), service.id, sched, service.duration_min, service.price_cents, barber.commission_pct, ts);
         }
-        db.prepare(
-          'INSERT INTO inventory (uid, name, sku, qty, min_qty, cost_cents, sale_cents, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
-        ).run(uid, 'Pomada Modeladora Matte 150g', 'POM-150', 2, 5, 1800, 4500, ts, ts);
-        db.prepare(
-          'INSERT INTO inventory (uid, name, sku, qty, min_qty, cost_cents, sale_cents, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
-        ).run(uid, 'Lâmina Barbear Caixa c/ 50', 'LAM-50', 12, 4, 2200, 0, ts, ts);
-
+        db.prepare('INSERT INTO inventory (uid, name, sku, barcode, qty, min_qty, cost_cents, sale_cents, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+          .run(uid, 'Pomada Modeladora Matte 150g', 'POM-150', '7891000100150', 4, 5, 1800, 4500, ts, ts);
+        db.prepare('INSERT INTO inventory (uid, name, sku, barcode, qty, min_qty, cost_cents, sale_cents, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+          .run(uid, 'Óleo para Barba Premium 30ml', 'OLE-030', '7891000100030', 8, 3, 1500, 3800, ts, ts);
         return sendJson(res, 200, { ok: true, clients_added: 2, stock_added: 2 });
       }
 
-      // Settings
+      // Settings & Master PIN
       if (pathname === '/api/settings' && method === 'GET') {
         const s = db.prepare('SELECT * FROM shop_settings WHERE uid = ?').get(uid);
-        return sendJson(res, 200, { ok: true, settings: s });
+        return sendJson(res, 200, { ok: true, settings: { ...s, has_custom_admin_pin: Boolean(s && s.admin_pin_hash), admin_pin_hash: undefined } });
       }
       if (pathname === '/api/settings' && method === 'PUT') {
         const body = await readJsonBody(req);
-        const shopName = cleanStr(body.shop_name || user.shop_name, 100);
-        const phone = cleanStr(body.phone, 30);
-        const address = cleanStr(body.address, 180);
-        const pixKey = cleanStr(body.pix_key, 100);
+        const cur = db.prepare('SELECT * FROM shop_settings WHERE uid = ?').get(uid);
+        const shopName = cleanStr(body.shop_name || (cur && cur.shop_name) || user.shop_name, 100);
+        const phone = cleanStr(body.phone ?? (cur && cur.phone), 30);
+        const address = cleanStr(body.address ?? (cur && cur.address), 180);
+        const pixKey = cleanStr(body.pix_key ?? (cur && cur.pix_key), 100);
         const pixMerchant = cleanStr(body.pix_merchant_name || shopName, 25);
         const pixCity = cleanStr(body.pix_city || 'BRASIL', 15);
         const loyaltyTarget = Math.max(1, Math.min(50, toInt(body.loyalty_target, 10)));
-        const theme = ['barber-gold', 'daylight'].includes(body.theme) ? body.theme : 'barber-gold';
-        const openHour = cleanStr(body.open_hour || '09:00', 5);
-        const closeHour = cleanStr(body.close_hour || '20:00', 5);
+        const theme = VALID_THEMES.includes(body.theme) ? body.theme : (cur && cur.theme) || 'barber-gold';
+        const brandColor = /^#[0-9a-fA-F]{6}$/.test(String(body.brand_highlight_color || '')) ? body.brand_highlight_color : (cur && cur.brand_highlight_color) || '#d4a64a';
+        const ownerWa = cleanStr(body.owner_whatsapp ?? (cur && cur.owner_whatsapp), 30);
+        const waWebhook = cleanStr(body.whatsapp_webhook_url ?? (cur && cur.whatsapp_webhook_url), 240);
+        let logoData = cur ? cur.logo_data_url : '';
+        if (typeof body.logo_data_url === 'string') {
+          if (body.logo_data_url === '' || /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/.test(body.logo_data_url)) {
+            if (body.logo_data_url.length <= 260000) logoData = body.logo_data_url;
+          }
+        }
         const ts = nowIso();
         db.prepare(
-          `UPDATE shop_settings SET shop_name=?, phone=?, address=?, pix_key=?, pix_merchant_name=?, pix_city=?, loyalty_target=?, theme=?, open_hour=?, close_hour=?, updated_at=? WHERE uid=?`
-        ).run(shopName, phone, address, pixKey, pixMerchant, pixCity, loyaltyTarget, theme, openHour, closeHour, ts, uid);
+          `UPDATE shop_settings SET shop_name=?, phone=?, address=?, pix_key=?, pix_merchant_name=?, pix_city=?, loyalty_target=?, theme=?, logo_data_url=?, brand_highlight_color=?, owner_whatsapp=?, whatsapp_webhook_url=?, updated_at=? WHERE uid=?`
+        ).run(shopName, phone, address, pixKey, pixMerchant, pixCity, loyaltyTarget, theme, logoData, brandColor, ownerWa, waWebhook, ts, uid);
         db.prepare('UPDATE users SET shop_name = ? WHERE id = ?').run(shopName, uid);
         const updated = db.prepare('SELECT * FROM shop_settings WHERE uid = ?').get(uid);
-        return sendJson(res, 200, { ok: true, settings: updated });
+        return sendJson(res, 200, { ok: true, settings: { ...updated, has_custom_admin_pin: Boolean(updated.admin_pin_hash), admin_pin_hash: undefined } });
       }
 
-      // Barbers CRUD
-      if (pathname === '/api/barbers' && method === 'GET') {
-        const rows = db.prepare('SELECT * FROM barbers WHERE uid = ? ORDER BY active DESC, id ASC').all(uid);
-        return sendJson(res, 200, { ok: true, barbers: rows });
-      }
-      if (pathname === '/api/barbers' && method === 'POST') {
+      if (pathname === '/api/settings/admin-pin' && method === 'PUT') {
         const body = await readJsonBody(req);
-        const name = cleanStr(body.name, 80);
-        if (!name) return sendJson(res, 400, { error: 'Nome do barbeiro é obrigatório.' });
-        const specialty = cleanStr(body.specialty || 'Corte e Barba', 100);
-        const phone = cleanStr(body.phone, 30);
-        const comm = Math.max(0, Math.min(100, toInt(body.commission_pct, 50)));
-        const ts = nowIso();
-        const info = db
-          .prepare('INSERT INTO barbers (uid, name, specialty, phone, commission_pct, active, created_at) VALUES (?, ?, ?, ?, ?, 1, ?)')
-          .run(uid, name, specialty, phone, comm, ts);
-        return sendJson(res, 201, {
-          ok: true,
-          barber: db.prepare('SELECT * FROM barbers WHERE id = ?').get(Number(info.lastInsertRowid))
-        });
-      }
-      const barberMatch = pathname.match(/^\/api\/barbers\/(\d+)$/);
-      if (barberMatch && method === 'DELETE') {
-        const id = Number(barberMatch[1]);
-        const r = db.prepare('DELETE FROM barbers WHERE id = ? AND uid = ?').run(id, uid);
-        if (!r.changes) return sendJson(res, 404, { error: 'Barbeiro não encontrado.' });
+        if (!verifyAdminPin(user, body.current_pin)) {
+          return sendJson(res, 403, { error: 'Senha atual incorreta (use sua senha de login ou PIN mestre atual).' });
+        }
+        const newPin = String(body.new_pin || '');
+        if (newPin.length < 4 || newPin.length > 32) return sendJson(res, 400, { error: 'A Senha Mestra deve ter entre 4 e 32 caracteres.' });
+        db.prepare('UPDATE shop_settings SET admin_pin_hash = ?, updated_at = ? WHERE uid = ?').run(hashSecret(newPin), nowIso(), uid);
+        logAudit(uid, user.email, 'SET_ADMIN_PIN', 'settings', uid, 'Senha Mestra atualizada');
         return sendJson(res, 200, { ok: true });
       }
 
-      // Barber Blocks (Folgas / Bloqueios de horário)
+      // --- BARBERS CRUD (Code, PIN, QR Portal, Immutable Soft-Delete, Printable Statement) ---
+      if (pathname === '/api/barbers' && method === 'GET') {
+        const rows = db.prepare('SELECT id, uid, barber_code, name, specialty, phone, pix_key, commission_pct, portal_token, active, deleted_at, created_at FROM barbers WHERE uid = ? ORDER BY active DESC, id ASC').all(uid);
+        const enriched = rows.map((b) => ({ ...b, ...getBarberBalances(uid, b.id) }));
+        return sendJson(res, 200, { ok: true, barbers: enriched });
+      }
+
+      if (pathname === '/api/barbers' && method === 'POST') {
+        const activeCount = db.prepare('SELECT COUNT(*) AS c FROM barbers WHERE uid = ? AND active = 1').get(uid).c;
+        if (activeCount >= license.limits.max_barbers) {
+          return sendJson(res, 403, { error: `Limite do plano atual atingido (${license.limits.max_barbers} barbeiro(s)). Faça upgrade para adicionar mais barbeiros.` });
+        }
+        const body = await readJsonBody(req);
+        const name = cleanStr(body.name, 80);
+        if (!name) return sendJson(res, 400, { error: 'Nome do barbeiro é obrigatório.' });
+        const nextNum = db.prepare('SELECT COUNT(*) AS c FROM barbers WHERE uid = ?').get(uid).c + 1;
+        const code = cleanStr(body.barber_code || String(nextNum).padStart(2, '0'), 20).toUpperCase();
+        if (db.prepare('SELECT id FROM barbers WHERE uid = ? AND UPPER(barber_code) = ? AND active = 1').get(uid, code)) {
+          return sendJson(res, 409, { error: `Código particular "${code}" já está em uso por outro barbeiro ativo.` });
+        }
+        const pin = String(body.pin || '1234');
+        if (pin.length < 4) return sendJson(res, 400, { error: 'A senha do barbeiro deve ter no mínimo 4 caracteres.' });
+        const comm = Math.max(0, Math.min(100, toInt(body.commission_pct, 50)));
+        const portalToken = crypto.randomBytes(16).toString('hex');
+        const info = db
+          .prepare('INSERT INTO barbers (uid, barber_code, name, specialty, phone, pix_key, commission_pct, pin_hash, portal_token, active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)')
+          .run(uid, code, name, cleanStr(body.specialty || 'Corte e Barba', 100), cleanStr(body.phone, 30), cleanStr(body.pix_key, 100), comm, hashSecret(pin), portalToken, nowIso());
+        const b = db.prepare('SELECT id, uid, barber_code, name, specialty, phone, pix_key, commission_pct, portal_token, active, deleted_at, created_at FROM barbers WHERE id = ?').get(Number(info.lastInsertRowid));
+        return sendJson(res, 201, { ok: true, barber: b });
+      }
+
+      const barberIdMatch = pathname.match(/^\/api\/barbers\/(\d+)$/);
+      if (barberIdMatch && method === 'PUT') {
+        const id = Number(barberIdMatch[1]);
+        const cur = db.prepare('SELECT * FROM barbers WHERE id = ? AND uid = ?').get(id, uid);
+        if (!cur) return sendJson(res, 404, { error: 'Barbeiro não encontrado.' });
+        const body = await readJsonBody(req);
+        const name = cleanStr(body.name || cur.name, 80);
+        const code = cleanStr(body.barber_code || cur.barber_code, 20).toUpperCase();
+        const clash = db.prepare('SELECT id FROM barbers WHERE uid = ? AND UPPER(barber_code) = ? AND active = 1 AND id != ?').get(uid, code, id);
+        if (clash) return sendJson(res, 409, { error: `Código "${code}" já usado por outro barbeiro.` });
+        const comm = Math.max(0, Math.min(100, toInt(body.commission_pct ?? cur.commission_pct, cur.commission_pct)));
+        const pinHash = body.pin && String(body.pin).length >= 4 ? hashSecret(String(body.pin)) : cur.pin_hash;
+        db.prepare('UPDATE barbers SET barber_code=?, name=?, specialty=?, phone=?, pix_key=?, commission_pct=?, pin_hash=? WHERE id=? AND uid=?')
+          .run(code, name, cleanStr(body.specialty ?? cur.specialty, 100), cleanStr(body.phone ?? cur.phone, 30), cleanStr(body.pix_key ?? cur.pix_key, 100), comm, pinHash, id, uid);
+        logAudit(uid, user.email, 'EDIT_BARBER', 'barber', id, `code=${code}, comm=${comm}%`);
+        const updated = db.prepare('SELECT id, uid, barber_code, name, specialty, phone, pix_key, commission_pct, portal_token, active, deleted_at, created_at FROM barbers WHERE id = ?').get(id);
+        return sendJson(res, 200, { ok: true, barber: updated });
+      }
+
+      // Soft-delete IMMUTABLE (requires Master PIN, preserves all history & commissions!)
+      if (barberIdMatch && method === 'DELETE') {
+        const id = Number(barberIdMatch[1]);
+        const body = await readJsonBody(req);
+        if (!verifyAdminPin(user, body.admin_pin)) {
+          return sendJson(res, 403, { error: 'Senha Mestra obrigatória para desativar/excluir barbeiro.' });
+        }
+        const cur = db.prepare('SELECT * FROM barbers WHERE id = ? AND uid = ?').get(id, uid);
+        if (!cur) return sendJson(res, 404, { error: 'Barbeiro não encontrado.' });
+        const ts = nowIso();
+        db.prepare('UPDATE barbers SET active = 0, deleted_at = ? WHERE id = ? AND uid = ?').run(ts, id, uid);
+        db.prepare('DELETE FROM barber_sessions WHERE barber_id = ? AND uid = ?').run(id, uid);
+        logAudit(uid, user.email, 'SOFT_DELETE_BARBER', 'barber', id, `${cur.name} (${cur.barber_code}) desativado; histórico preservado.`);
+        return sendJson(res, 200, { ok: true, soft_deleted: true, history_preserved: true, deleted_at: ts });
+      }
+
+      const barberQrMatch = pathname.match(/^\/api\/barbers\/(\d+)\/qr$/);
+      if (barberQrMatch && method === 'GET') {
+        const id = Number(barberQrMatch[1]);
+        const b = db.prepare('SELECT * FROM barbers WHERE id = ? AND uid = ?').get(id, uid);
+        if (!b) return sendJson(res, 404, { error: 'Barbeiro não encontrado.' });
+        let tok = b.portal_token;
+        if (!tok) {
+          tok = crypto.randomBytes(16).toString('hex');
+          db.prepare('UPDATE barbers SET portal_token = ? WHERE id = ?').run(tok, id);
+        }
+        const proto = req.headers['x-forwarded-proto'] || 'http';
+        const portalUrl = `${proto}://${req.headers.host || `127.0.0.1:${PORT}`}/barber?token=${tok}`;
+        return sendJson(res, 200, {
+          ok: true,
+          barber: { id: b.id, name: b.name, barber_code: b.barber_code, commission_pct: b.commission_pct, active: Boolean(b.active) },
+          portal_url: portalUrl,
+          portal_token: tok,
+          qr_svg: generateQrSvg(portalUrl, 230)
+        });
+      }
+
+      const barberStmtMatch = pathname.match(/^\/api\/barbers\/(\d+)\/statement$/);
+      if (barberStmtMatch && method === 'GET') {
+        const id = Number(barberStmtMatch[1]);
+        const b = db.prepare('SELECT id, barber_code, name, commission_pct, active, deleted_at, created_at FROM barbers WHERE id = ? AND uid = ?').get(id, uid);
+        if (!b) return sendJson(res, 404, { error: 'Barbeiro não encontrado.' });
+        const balances = getBarberBalances(uid, id);
+        const sales = db.prepare('SELECT * FROM sales WHERE uid = ? AND barber_id = ? ORDER BY id DESC').all(uid, id);
+        const payouts = db.prepare('SELECT * FROM commission_payouts WHERE uid = ? AND barber_id = ? ORDER BY id DESC').all(uid, id);
+        return sendJson(res, 200, { ok: true, shop_name: user.shop_name, barber: b, balances, sales, payouts });
+      }
+
+      // --- COMMISSION PAYOUT TICKET CONFIRMATION (Owner scans Barber's 3-min QR / enters 6-digit code) ---
+      if (pathname === '/api/payout-tickets/confirm' && method === 'POST') {
+        const body = await readJsonBody(req);
+        const codeOrToken = cleanStr(body.code || body.token, 80);
+        const paymentMethod = VALID_PAY_METHODS.includes(body.payment_method) ? body.payment_method : 'pix';
+        if (!codeOrToken) return sendJson(res, 400, { error: 'Informe o código de 6 dígitos ou escaneie o QR Code do barbeiro.' });
+
+        db.exec('BEGIN IMMEDIATE');
+        try {
+          const ticket = db
+            .prepare("SELECT * FROM commission_payout_tickets WHERE uid = ? AND (ticket_code = ? OR token = ?) AND status = 'pendente' ORDER BY id DESC LIMIT 1")
+            .get(uid, codeOrToken, codeOrToken);
+          if (!ticket) {
+            db.exec('ROLLBACK');
+            return sendJson(res, 404, { error: 'Ticket de baixa não encontrado ou já utilizado.' });
+          }
+          if (Date.now() > ticket.expires_at) {
+            db.prepare("UPDATE commission_payout_tickets SET status = 'expirado' WHERE id = ?").run(ticket.id);
+            db.exec('COMMIT');
+            return sendJson(res, 410, { error: 'QR Code expirado (validade de 3 minutos encerrada). Peça ao barbeiro para gerar um novo.' });
+          }
+          const barber = db.prepare('SELECT * FROM barbers WHERE id = ? AND uid = ?').get(ticket.barber_id, uid);
+          const ts = nowIso();
+          const receiptHash = crypto
+            .createHash('sha256')
+            .update(`${uid}|${ticket.barber_id}|${ticket.id}|${ticket.amount_cents}|${paymentMethod}|${ts}`)
+            .digest('hex')
+            .slice(0, 24)
+            .toUpperCase();
+
+          db.prepare("UPDATE commission_payout_tickets SET status = 'confirmado', payment_method = ?, confirmed_at = ?, receipt_hash = ? WHERE id = ?")
+            .run(paymentMethod, ts, receiptHash, ticket.id);
+
+          const payoutInfo = db
+            .prepare(
+              `INSERT INTO commission_payouts (uid, barber_id, barber_name, ticket_id, payout_type, amount_cents, payment_method, receipt_hash, paid_at, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            )
+            .run(uid, ticket.barber_id, barber ? barber.name : 'Barbeiro', ticket.id, ticket.payout_type, ticket.amount_cents, paymentMethod, receiptHash, ts, ts);
+
+          db.prepare(
+            `INSERT INTO cash_entries (uid, type, category, description, amount_cents, payment_method, barber_id, commission_cents, occurred_at, created_at)
+             VALUES (?, 'saida', 'comissao', ?, ?, ?, ?, 0, ?, ?)`
+          ).run(uid, `Pagamento Comissão (${ticket.payout_type.toUpperCase()}) — ${barber ? barber.name : ''} [Recibo ${receiptHash}]`, ticket.amount_cents, paymentMethod, ticket.barber_id, ts, ts);
+
+          db.exec('COMMIT');
+          logAudit(uid, user.email, 'CONFIRM_COMMISSION_PAYOUT', 'payout', payoutInfo.lastInsertRowid, `barber=${barber ? barber.name : ''}, amount=${ticket.amount_cents}, receipt=${receiptHash}`);
+          return sendJson(res, 200, {
+            ok: true,
+            payout: db.prepare('SELECT * FROM commission_payouts WHERE id = ?').get(Number(payoutInfo.lastInsertRowid))
+          });
+        } catch (err) {
+          try { db.exec('ROLLBACK'); } catch {}
+          throw err;
+        }
+      }
+
+      if (pathname === '/api/payouts' && method === 'GET') {
+        const rows = db.prepare('SELECT * FROM commission_payouts WHERE uid = ? ORDER BY id DESC LIMIT 100').all(uid);
+        return sendJson(res, 200, { ok: true, payouts: rows });
+      }
+
+      // --- MULTI-ITEM SALES / COMANDA (/api/sales) ---
+      if (pathname === '/api/sales' && method === 'GET') {
+        const rows = db.prepare('SELECT * FROM sales WHERE uid = ? ORDER BY id DESC LIMIT 100').all(uid);
+        const getItems = db.prepare('SELECT * FROM sale_items WHERE sale_id = ?');
+        return sendJson(res, 200, { ok: true, sales: rows.map((s) => ({ ...s, items: getItems.all(s.id) })) });
+      }
+
+      if (pathname === '/api/sales' && method === 'POST') {
+        const body = await readJsonBody(req);
+        // Resolve barber by barber_id OR barber_code
+        let barber = null;
+        if (body.barber_id) {
+          barber = db.prepare('SELECT * FROM barbers WHERE id = ? AND uid = ? AND active = 1').get(toInt(body.barber_id), uid);
+        } else if (body.barber_code) {
+          barber = db.prepare('SELECT * FROM barbers WHERE UPPER(barber_code) = UPPER(?) AND uid = ? AND active = 1').get(cleanStr(body.barber_code, 20), uid);
+        }
+        if (!barber) return sendJson(res, 404, { error: 'Barbeiro ativo não encontrado (informe o código particular ou selecione o barbeiro).' });
+
+        const rawItems = Array.isArray(body.items) ? body.items : [];
+        if (!rawItems.length) return sendJson(res, 400, { error: 'Inclua ao menos 1 serviço ou produto na comanda.' });
+
+        // Check monthly cash cap for Free plan
+        const monthPrefix = nowIso().slice(0, 7);
+        const curMonthIn = db.prepare("SELECT COALESCE(SUM(amount_cents),0) AS c FROM cash_entries WHERE uid = ? AND type='entrada' AND substr(occurred_at,1,7)=?").get(uid, monthPrefix).c;
+
+        db.exec('BEGIN IMMEDIATE');
+        try {
+          let totalCents = 0;
+          const resolvedItems = [];
+          for (const it of rawItems) {
+            const qty = Math.max(1, Math.min(50, toInt(it.qty, 1)));
+            if (it.item_type === 'product') {
+              const prod = db.prepare('SELECT * FROM inventory WHERE id = ? AND uid = ?').get(toInt(it.ref_id), uid);
+              if (!prod) { db.exec('ROLLBACK'); return sendJson(res, 404, { error: 'Produto do estoque não encontrado.' }); }
+              if (prod.qty < qty) { db.exec('ROLLBACK'); return sendJson(res, 400, { error: `Estoque insuficiente para ${prod.name} (atual: ${prod.qty}).` }); }
+              const unit = prod.sale_cents > 0 ? prod.sale_cents : toInt(it.unit_cents, 0);
+              const sub = unit * qty;
+              totalCents += sub;
+              resolvedItems.push({ item_type: 'product', ref_id: prod.id, item_code: prod.barcode || prod.sku || `P${prod.id}`, name: prod.name, qty, unit_cents: unit, subtotal_cents: sub });
+              const nextQty = prod.qty - qty;
+              const ts = nowIso();
+              db.prepare('UPDATE inventory SET qty = ?, updated_at = ? WHERE id = ?').run(nextQty, ts, prod.id);
+              db.prepare('INSERT INTO inventory_movements (uid, item_id, delta, reason, qty_after, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+                .run(uid, prod.id, -qty, `Venda comanda (Barbeiro ${barber.barber_code})`, nextQty, ts);
+            } else {
+              const svc = db.prepare('SELECT * FROM services WHERE id = ? AND uid = ?').get(toInt(it.ref_id), uid);
+              if (!svc) { db.exec('ROLLBACK'); return sendJson(res, 404, { error: 'Serviço não encontrado.' }); }
+              const sub = svc.price_cents * qty;
+              totalCents += sub;
+              resolvedItems.push({ item_type: 'service', ref_id: svc.id, item_code: String(svc.code_num), name: svc.name, qty, unit_cents: svc.price_cents, subtotal_cents: sub });
+            }
+          }
+
+          if (curMonthIn + totalCents > license.limits.monthly_cash_limit_cents) {
+            db.exec('ROLLBACK');
+            return sendJson(res, 403, { error: `Limite mensal de caixa do plano Free (R$ ${(license.limits.monthly_cash_limit_cents / 100).toFixed(2)}) atingido. Faça upgrade para continuar lançando.` });
+          }
+
+          let clientId = null;
+          let clientLabel = cleanStr(body.client_label || 'Cliente 01', 80);
+          let clientPhone = cleanStr(body.client_phone, 30);
+          if (body.client_id) {
+            const cli = db.prepare('SELECT * FROM clients WHERE id = ? AND uid = ?').get(toInt(body.client_id), uid);
+            if (cli) {
+              clientId = cli.id;
+              clientLabel = cli.name;
+              clientPhone = cli.phone;
+            }
+          }
+
+          const payStatus = body.payment_status === 'pendente' ? 'pendente' : 'pago';
+          const payMethod = VALID_PAY_METHODS.includes(body.payment_method) ? body.payment_method : 'pix';
+          const payNotes = cleanStr(body.payment_notes, 120);
+          const notes = cleanStr(body.notes, 200);
+          const commissionCents = Math.round((totalCents * barber.commission_pct) / 100);
+          const ts = nowIso();
+
+          const saleInfo = db
+            .prepare(
+              `INSERT INTO sales (uid, barber_id, barber_code, barber_name, client_id, client_label, client_phone, total_cents, commission_pct, commission_cents, payment_status, payment_method, payment_notes, notes, created_at, paid_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            )
+            .run(uid, barber.id, barber.barber_code, barber.name, clientId, clientLabel, clientPhone, totalCents, barber.commission_pct, commissionCents, payStatus, payMethod, payNotes, notes, ts, payStatus === 'pago' ? ts : null, ts);
+          const saleId = Number(saleInfo.lastInsertRowid);
+
+          const insItem = db.prepare('INSERT INTO sale_items (sale_id, item_type, ref_id, item_code, name, qty, unit_cents, subtotal_cents) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+          for (const ri of resolvedItems) insItem.run(saleId, ri.item_type, ri.ref_id, ri.item_code, ri.name, ri.qty, ri.unit_cents, ri.subtotal_cents);
+
+          if (payStatus === 'pago') {
+            const summaryDesc = `${resolvedItems.map((i) => `${i.qty}x ${i.name}`).join(' + ')} — ${clientLabel}`;
+            db.prepare(
+              `INSERT INTO cash_entries (uid, type, category, description, amount_cents, payment_method, barber_id, commission_cents, sale_id, occurred_at, created_at)
+               VALUES (?, 'entrada', 'venda', ?, ?, ?, ?, ?, ?, ?, ?)`
+            ).run(uid, summaryDesc.slice(0, 160), totalCents, payMethod, barber.id, commissionCents, saleId, ts, ts);
+          }
+
+          if (clientId) {
+            db.prepare('UPDATE clients SET loyalty_points = loyalty_points + 1, total_visits = total_visits + 1 WHERE id = ? AND uid = ?').run(clientId, uid);
+          }
+
+          db.exec('COMMIT');
+          const created = db.prepare('SELECT * FROM sales WHERE id = ?').get(saleId);
+          return sendJson(res, 201, { ok: true, sale: { ...created, items: resolvedItems } });
+        } catch (err) {
+          try { db.exec('ROLLBACK'); } catch {}
+          throw err;
+        }
+      }
+
+      const salePayMatch = pathname.match(/^\/api\/sales\/(\d+)\/pay$/);
+      if (salePayMatch && method === 'POST') {
+        const saleId = Number(salePayMatch[1]);
+        const body = await readJsonBody(req);
+        const payMethod = VALID_PAY_METHODS.includes(body.payment_method) ? body.payment_method : 'pix';
+        const payNotes = cleanStr(body.payment_notes, 120);
+        const sale = db.prepare('SELECT * FROM sales WHERE id = ? AND uid = ?').get(saleId, uid);
+        if (!sale) return sendJson(res, 404, { error: 'Venda não encontrada.' });
+        if (sale.payment_status === 'pago') return sendJson(res, 409, { error: 'Esta venda já foi paga.' });
+        const ts = nowIso();
+        db.exec('BEGIN IMMEDIATE');
+        try {
+          db.prepare("UPDATE sales SET payment_status='pago', payment_method=?, payment_notes=?, paid_at=?, updated_at=? WHERE id=? AND uid=?")
+            .run(payMethod, payNotes, ts, ts, saleId, uid);
+          db.prepare(
+            `INSERT INTO cash_entries (uid, type, category, description, amount_cents, payment_method, barber_id, commission_cents, sale_id, occurred_at, created_at)
+             VALUES (?, 'entrada', 'quitacao_pendente', ?, ?, ?, ?, ?, ?, ?, ?)`
+          ).run(uid, `Quitação pendente #${saleId} — ${sale.client_label}`, sale.total_cents, payMethod, sale.barber_id, sale.commission_cents, saleId, ts, ts);
+          db.exec('COMMIT');
+          return sendJson(res, 200, { ok: true, sale: db.prepare('SELECT * FROM sales WHERE id = ?').get(saleId) });
+        } catch (err) {
+          try { db.exec('ROLLBACK'); } catch {}
+          throw err;
+        }
+      }
+
+      const saleIdMatch = pathname.match(/^\/api\/sales\/(\d+)$/);
+      if (saleIdMatch && method === 'PUT') {
+        const saleId = Number(saleIdMatch[1]);
+        const body = await readJsonBody(req);
+        if (!verifyAdminPin(user, body.admin_pin)) return sendJson(res, 403, { error: 'Senha Mestra obrigatória para editar venda.' });
+        const sale = db.prepare('SELECT * FROM sales WHERE id = ? AND uid = ?').get(saleId, uid);
+        if (!sale) return sendJson(res, 404, { error: 'Venda não encontrada.' });
+        const nextLabel = cleanStr(body.client_label || sale.client_label, 80);
+        const nextNotes = cleanStr(body.notes ?? sale.notes, 200);
+        const nextMethod = VALID_PAY_METHODS.includes(body.payment_method) ? body.payment_method : sale.payment_method;
+        db.prepare('UPDATE sales SET client_label=?, notes=?, payment_method=?, updated_at=? WHERE id=? AND uid=?')
+          .run(nextLabel, nextNotes, nextMethod, nowIso(), saleId, uid);
+        logAudit(uid, user.email, 'EDIT_SALE', 'sale', saleId, `client=${nextLabel}, method=${nextMethod}`);
+        return sendJson(res, 200, { ok: true, sale: db.prepare('SELECT * FROM sales WHERE id = ?').get(saleId) });
+      }
+
+      // --- BLOCKS ---
       if (pathname === '/api/blocks' && method === 'GET') {
-        const rows = db
-          .prepare(
-            `SELECT bl.*, b.name AS barber_name
-             FROM barber_blocks bl JOIN barbers b ON b.id = bl.barber_id
-             WHERE bl.uid = ? ORDER BY bl.start_at ASC`
-          )
-          .all(uid);
+        const rows = db.prepare('SELECT bl.*, b.name AS barber_name FROM barber_blocks bl JOIN barbers b ON b.id = bl.barber_id WHERE bl.uid = ? ORDER BY bl.start_at ASC').all(uid);
         return sendJson(res, 200, { ok: true, blocks: rows });
       }
       if (pathname === '/api/blocks' && method === 'POST') {
         const body = await readJsonBody(req);
         const barberId = toInt(body.barber_id, 0);
-        const startAt = cleanStr(body.start_at, 30);
-        const endAt = cleanStr(body.end_at, 30);
-        const reason = cleanStr(body.reason || 'Folga / Intervalo', 120);
-        const barber = db.prepare('SELECT id FROM barbers WHERE id = ? AND uid = ?').get(barberId, uid);
-        if (!barber) return sendJson(res, 404, { error: 'Barbeiro não encontrado.' });
-        const sMs = parseIsoMs(startAt);
-        const eMs = parseIsoMs(endAt);
-        if (!Number.isFinite(sMs) || !Number.isFinite(eMs) || eMs <= sMs) {
-          return sendJson(res, 400, { error: 'Intervalo de bloqueio inválido.' });
-        }
-        const info = db
-          .prepare('INSERT INTO barber_blocks (uid, barber_id, start_at, end_at, reason, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-          .run(uid, barberId, startAt, endAt, reason, nowIso());
+        if (!db.prepare('SELECT id FROM barbers WHERE id = ? AND uid = ? AND active = 1').get(barberId, uid)) return sendJson(res, 404, { error: 'Barbeiro ativo não encontrado.' });
+        const sMs = parseIsoMs(body.start_at);
+        const eMs = parseIsoMs(body.end_at);
+        if (!Number.isFinite(sMs) || !Number.isFinite(eMs) || eMs <= sMs) return sendJson(res, 400, { error: 'Intervalo inválido.' });
+        const info = db.prepare('INSERT INTO barber_blocks (uid, barber_id, start_at, end_at, reason, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+          .run(uid, barberId, cleanStr(body.start_at, 30), cleanStr(body.end_at, 30), cleanStr(body.reason || 'Folga / Intervalo', 120), nowIso());
         return sendJson(res, 201, { ok: true, id: Number(info.lastInsertRowid) });
       }
       const blockMatch = pathname.match(/^\/api\/blocks\/(\d+)$/);
       if (blockMatch && method === 'DELETE') {
-        const id = Number(blockMatch[1]);
-        db.prepare('DELETE FROM barber_blocks WHERE id = ? AND uid = ?').run(id, uid);
+        db.prepare('DELETE FROM barber_blocks WHERE id = ? AND uid = ?').run(Number(blockMatch[1]), uid);
         return sendJson(res, 200, { ok: true });
       }
 
-      // Services CRUD
+      // --- SERVICES (with numbered code_num 1, 2, 3...) ---
       if (pathname === '/api/services' && method === 'GET') {
-        const rows = db.prepare('SELECT * FROM services WHERE uid = ? ORDER BY active DESC, id ASC').all(uid);
+        const rows = db.prepare('SELECT * FROM services WHERE uid = ? ORDER BY code_num ASC, id ASC').all(uid);
         return sendJson(res, 200, { ok: true, services: rows });
       }
       if (pathname === '/api/services' && method === 'POST') {
@@ -859,92 +1385,92 @@ const server = http.createServer(async (req, res) => {
         const name = cleanStr(body.name, 80);
         const priceCents = toInt(body.price_cents, -1);
         const durationMin = Math.max(5, Math.min(300, toInt(body.duration_min, 30)));
-        if (!name || priceCents < 0) return sendJson(res, 400, { error: 'Nome e preço (em centavos >= 0) obrigatórios.' });
-        const info = db
-          .prepare('INSERT INTO services (uid, name, price_cents, duration_min, active, created_at) VALUES (?, ?, ?, ?, 1, ?)')
-          .run(uid, name, priceCents, durationMin, nowIso());
-        return sendJson(res, 201, {
-          ok: true,
-          service: db.prepare('SELECT * FROM services WHERE id = ?').get(Number(info.lastInsertRowid))
-        });
+        if (!name || priceCents < 0) return sendJson(res, 400, { error: 'Nome e preço obrigatórios.' });
+        const maxCode = db.prepare('SELECT COALESCE(MAX(code_num), 0) AS m FROM services WHERE uid = ?').get(uid).m;
+        const codeNum = toInt(body.code_num, maxCode + 1);
+        const info = db.prepare('INSERT INTO services (uid, code_num, name, price_cents, duration_min, active, created_at) VALUES (?, ?, ?, ?, ?, 1, ?)')
+          .run(uid, codeNum, name, priceCents, durationMin, nowIso());
+        return sendJson(res, 201, { ok: true, service: db.prepare('SELECT * FROM services WHERE id = ?').get(Number(info.lastInsertRowid)) });
       }
       const svcMatch = pathname.match(/^\/api\/services\/(\d+)$/);
       if (svcMatch && method === 'DELETE') {
-        const id = Number(svcMatch[1]);
-        db.prepare('DELETE FROM services WHERE id = ? AND uid = ?').run(id, uid);
+        db.prepare('DELETE FROM services WHERE id = ? AND uid = ?').run(Number(svcMatch[1]), uid);
         return sendJson(res, 200, { ok: true });
       }
 
-      // Clients CRUD & Loyalty Redeem
+      // --- CLIENTS (with created_at, cut history, pending payments & Free limit) ---
       if (pathname === '/api/clients' && method === 'GET') {
         const q = cleanStr(parsedUrl.searchParams.get('q') || '', 80);
         const rows = q
-          ? db
-              .prepare('SELECT * FROM clients WHERE uid = ? AND (name LIKE ? OR phone LIKE ?) ORDER BY id DESC')
-              .all(uid, `%${q}%`, `%${q}%`)
+          ? db.prepare('SELECT * FROM clients WHERE uid = ? AND (name LIKE ? OR phone LIKE ?) ORDER BY id DESC').all(uid, `%${q}%`, `%${q}%`)
           : db.prepare('SELECT * FROM clients WHERE uid = ? ORDER BY id DESC').all(uid);
-        return sendJson(res, 200, { ok: true, clients: rows });
+        const pendStmt = db.prepare("SELECT COALESCE(SUM(total_cents), 0) AS c FROM sales WHERE uid = ? AND client_id = ? AND payment_status = 'pendente'");
+        return sendJson(res, 200, { ok: true, clients: rows.map((c) => ({ ...c, pending_cents: pendStmt.get(uid, c.id).c })) });
       }
       if (pathname === '/api/clients' && method === 'POST') {
+        const cliCount = db.prepare('SELECT COUNT(*) AS c FROM clients WHERE uid = ?').get(uid).c;
+        if (cliCount >= license.limits.max_clients) {
+          return sendJson(res, 403, { error: `Limite de ${license.limits.max_clients} clientes do plano Free atingido. Faça upgrade para clientes ilimitados.` });
+        }
         const body = await readJsonBody(req);
         const name = cleanStr(body.name, 80);
         if (!name) return sendJson(res, 400, { error: 'Nome do cliente é obrigatório.' });
-        const phone = cleanStr(body.phone, 30);
-        const notes = cleanStr(body.notes, 240);
-        const info = db
-          .prepare('INSERT INTO clients (uid, name, phone, notes, loyalty_points, total_visits, created_at) VALUES (?, ?, ?, ?, 0, 0, ?)')
-          .run(uid, name, phone, notes, nowIso());
-        return sendJson(res, 201, {
-          ok: true,
-          client: db.prepare('SELECT * FROM clients WHERE id = ?').get(Number(info.lastInsertRowid))
-        });
+        const info = db.prepare('INSERT INTO clients (uid, name, phone, notes, loyalty_points, total_visits, created_at) VALUES (?, ?, ?, ?, 0, 0, ?)')
+          .run(uid, name, cleanStr(body.phone, 30), cleanStr(body.notes, 240), nowIso());
+        return sendJson(res, 201, { ok: true, client: db.prepare('SELECT * FROM clients WHERE id = ?').get(Number(info.lastInsertRowid)) });
+      }
+      const cliHistMatch = pathname.match(/^\/api\/clients\/(\d+)\/history$/);
+      if (cliHistMatch && method === 'GET') {
+        const cid = Number(cliHistMatch[1]);
+        const client = db.prepare('SELECT * FROM clients WHERE id = ? AND uid = ?').get(cid, uid);
+        if (!client) return sendJson(res, 404, { error: 'Cliente não encontrado.' });
+        const sales = db.prepare('SELECT * FROM sales WHERE uid = ? AND client_id = ? ORDER BY id DESC').all(uid, cid);
+        return sendJson(res, 200, { ok: true, client, sales });
       }
       const redeemMatch = pathname.match(/^\/api\/clients\/(\d+)\/redeem$/);
       if (redeemMatch && method === 'POST') {
-        const clientId = Number(redeemMatch[1]);
-        const settings = db.prepare('SELECT loyalty_target FROM shop_settings WHERE uid = ?').get(uid);
-        const target = settings ? settings.loyalty_target : 10;
-        const client = db.prepare('SELECT * FROM clients WHERE id = ? AND uid = ?').get(clientId, uid);
+        const cid = Number(redeemMatch[1]);
+        const target = (db.prepare('SELECT loyalty_target FROM shop_settings WHERE uid = ?').get(uid) || {}).loyalty_target || 10;
+        const client = db.prepare('SELECT * FROM clients WHERE id = ? AND uid = ?').get(cid, uid);
         if (!client) return sendJson(res, 404, { error: 'Cliente não encontrado.' });
-        if (client.loyalty_points < target) {
-          return sendJson(res, 400, { error: `Pontos insuficientes (${client.loyalty_points}/${target}).` });
-        }
-        db.prepare('UPDATE clients SET loyalty_points = loyalty_points - ? WHERE id = ? AND uid = ?').run(target, clientId, uid);
-        const updated = db.prepare('SELECT * FROM clients WHERE id = ?').get(clientId);
-        return sendJson(res, 200, { ok: true, redeemed_points: target, client: updated });
+        if (client.loyalty_points < target) return sendJson(res, 400, { error: `Pontos insuficientes (${client.loyalty_points}/${target}).` });
+        db.prepare('UPDATE clients SET loyalty_points = loyalty_points - ? WHERE id = ? AND uid = ?').run(target, cid, uid);
+        return sendJson(res, 200, { ok: true, redeemed_points: target, client: db.prepare('SELECT * FROM clients WHERE id = ?').get(cid) });
       }
 
-      // Appointments CRUD + Anti-conflict + Atomic Completion
+      // --- APPOINTMENTS (supports registered OR walk-in/avulso client!) ---
       if (pathname === '/api/appointments' && method === 'GET') {
         const dateFilter = cleanStr(parsedUrl.searchParams.get('date') || '', 10);
         const barberFilter = toInt(parsedUrl.searchParams.get('barber_id'), 0);
         let sql = `
-          SELECT a.*,
-                 b.name AS barber_name,
-                 c.name AS client_name, c.phone AS client_phone, c.loyalty_points AS client_points,
+          SELECT a.*, b.name AS barber_name, b.barber_code,
+                 COALESCE(c.name, a.client_label, 'Cliente Avulso') AS client_name,
+                 COALESCE(c.phone, a.client_phone, '') AS resolved_phone,
+                 COALESCE(c.loyalty_points, 0) AS client_points,
                  s.name AS service_name
           FROM appointments a
           JOIN barbers b ON b.id = a.barber_id
-          JOIN clients c ON c.id = a.client_id
+          LEFT JOIN clients c ON c.id = a.client_id
           JOIN services s ON s.id = a.service_id
           WHERE a.uid = ?`;
         const params = [uid];
-        if (dateFilter) {
-          sql += ' AND substr(a.scheduled_at, 1, 10) = ?';
-          params.push(dateFilter);
-        }
-        if (barberFilter > 0) {
-          sql += ' AND a.barber_id = ?';
-          params.push(barberFilter);
-        }
+        if (dateFilter) { sql += ' AND substr(a.scheduled_at, 1, 10) = ?'; params.push(dateFilter); }
+        if (barberFilter > 0) { sql += ' AND a.barber_id = ?'; params.push(barberFilter); }
         sql += ' ORDER BY a.scheduled_at ASC';
         const rows = db.prepare(sql).all(...params);
-        const settings = db.prepare('SELECT shop_name FROM shop_settings WHERE uid = ?').get(uid);
-        const shopLabel = settings ? settings.shop_name : user.shop_name;
+        const settings = db.prepare('SELECT shop_name, owner_whatsapp FROM shop_settings WHERE uid = ?').get(uid);
+        const shopLabel = (settings && settings.shop_name) || user.shop_name;
         const enriched = rows.map((r) => {
           const dtHuman = r.scheduled_at.replace('T', ' às ');
           const msg = `Olá ${r.client_name}! Confirmando seu horário de ${r.service_name} com ${r.barber_name} na ${shopLabel} em ${dtHuman}. Te esperamos!`;
-          return { ...r, whatsapp_url: formatWaLink(r.client_phone, msg) };
+          return {
+            ...r,
+            client_phone: r.resolved_phone,
+            whatsapp_url: formatWaLink(r.resolved_phone, msg),
+            owner_alert_url: settings && settings.owner_whatsapp
+              ? formatWaLink(settings.owner_whatsapp, `[UltraBarber] Próximo corte: ${r.client_name} (${r.service_name}) com ${r.barber_name} em ${dtHuman}.`)
+              : ''
+          };
         });
         return sendJson(res, 200, { ok: true, appointments: enriched });
       }
@@ -952,271 +1478,244 @@ const server = http.createServer(async (req, res) => {
       if (pathname === '/api/appointments' && method === 'POST') {
         const body = await readJsonBody(req);
         const barberId = toInt(body.barber_id, 0);
-        const clientId = toInt(body.client_id, 0);
         const serviceId = toInt(body.service_id, 0);
         const scheduledAt = cleanStr(body.scheduled_at, 25);
-        const notes = cleanStr(body.notes, 200);
-
-        const barber = db.prepare('SELECT * FROM barbers WHERE id = ? AND uid = ?').get(barberId, uid);
-        const client = db.prepare('SELECT * FROM clients WHERE id = ? AND uid = ?').get(clientId, uid);
+        const barber = db.prepare('SELECT * FROM barbers WHERE id = ? AND uid = ? AND active = 1').get(barberId, uid);
         const service = db.prepare('SELECT * FROM services WHERE id = ? AND uid = ?').get(serviceId, uid);
-        if (!barber || !client || !service) {
-          return sendJson(res, 404, { error: 'Barbeiro, cliente ou serviço não encontrado.' });
+        if (!barber || !service) return sendJson(res, 404, { error: 'Barbeiro ativo ou serviço não encontrado.' });
+
+        let clientId = null;
+        let clientLabel = cleanStr(body.client_label || 'Cliente 01', 80);
+        let clientPhone = cleanStr(body.client_phone, 30);
+        if (body.client_id) {
+          const cli = db.prepare('SELECT * FROM clients WHERE id = ? AND uid = ?').get(toInt(body.client_id), uid);
+          if (cli) { clientId = cli.id; clientLabel = cli.name; clientPhone = cli.phone; }
         }
         const startMs = parseIsoMs(scheduledAt);
-        if (!Number.isFinite(startMs)) {
-          return sendJson(res, 400, { error: 'Data/hora inválida. Use formato YYYY-MM-DDTHH:MM.' });
-        }
+        if (!Number.isFinite(startMs)) return sendJson(res, 400, { error: 'Data/hora inválida.' });
         const durationMin = Math.max(5, toInt(body.duration_min, service.duration_min));
         const priceCents = body.price_cents !== undefined ? Math.max(0, toInt(body.price_cents, service.price_cents)) : service.price_cents;
-        const endMs = startMs + durationMin * 60000;
-
-        const conflict = hasBarberConflict(uid, barberId, startMs, endMs);
+        const conflict = hasBarberConflict(uid, barberId, startMs, startMs + durationMin * 60000);
         if (conflict.conflict) {
           return sendJson(res, 409, {
-            error:
-              conflict.type === 'block'
-                ? `Horário bloqueado para ${barber.name}: ${conflict.reason}.`
-                : `Conflito de horário: ${barber.name} já possui agendamento nesse intervalo.`,
+            error: conflict.type === 'block' ? `Horário bloqueado para ${barber.name}: ${conflict.reason}.` : `Conflito de horário: ${barber.name} já tem atendimento nesse intervalo.`,
             conflict
           });
         }
-
         const info = db
           .prepare(
-            `INSERT INTO appointments (uid, barber_id, client_id, service_id, scheduled_at, duration_min, price_cents, commission_pct, status, notes, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'agendado', ?, ?)`
+            `INSERT INTO appointments (uid, barber_id, client_id, client_label, client_phone, service_id, scheduled_at, duration_min, price_cents, commission_pct, status, notes, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'agendado', ?, ?)`
           )
-          .run(uid, barberId, clientId, serviceId, scheduledAt, durationMin, priceCents, barber.commission_pct, notes, nowIso());
-        return sendJson(res, 201, {
-          ok: true,
-          appointment: db.prepare('SELECT * FROM appointments WHERE id = ?').get(Number(info.lastInsertRowid))
-        });
+          .run(uid, barberId, clientId, clientLabel, clientPhone, serviceId, scheduledAt, durationMin, priceCents, barber.commission_pct, cleanStr(body.notes, 200), nowIso());
+        dispatchOptionalWhatsappWebhook(uid, 'appointment_created', { barber: barber.name, client: clientLabel, service: service.name, scheduled_at: scheduledAt });
+        return sendJson(res, 201, { ok: true, appointment: db.prepare('SELECT * FROM appointments WHERE id = ?').get(Number(info.lastInsertRowid)) });
       }
 
       const completeMatch = pathname.match(/^\/api\/appointments\/(\d+)\/complete$/);
       if (completeMatch && method === 'POST') {
         const apptId = Number(completeMatch[1]);
         const body = await readJsonBody(req);
-        const paymentMethod = ['pix', 'dinheiro', 'cartao_debito', 'cartao_credito'].includes(body.payment_method)
-          ? body.payment_method
-          : 'pix';
+        const paymentMethod = VALID_PAY_METHODS.includes(body.payment_method) ? body.payment_method : 'pix';
+        const paymentStatus = body.payment_status === 'pendente' ? 'pendente' : 'pago';
 
         db.exec('BEGIN IMMEDIATE');
         try {
           const appt = db.prepare('SELECT * FROM appointments WHERE id = ? AND uid = ?').get(apptId, uid);
-          if (!appt) {
-            db.exec('ROLLBACK');
-            return sendJson(res, 404, { error: 'Agendamento não encontrado.' });
-          }
-          if (appt.status === 'concluido') {
-            db.exec('ROLLBACK');
-            return sendJson(res, 409, { error: 'Agendamento já concluído.' });
-          }
-          if (appt.status === 'cancelado') {
-            db.exec('ROLLBACK');
-            return sendJson(res, 409, { error: 'Agendamento cancelado não pode ser concluído.' });
-          }
+          if (!appt) { db.exec('ROLLBACK'); return sendJson(res, 404, { error: 'Agendamento não encontrado.' }); }
+          if (appt.status === 'concluido') { db.exec('ROLLBACK'); return sendJson(res, 409, { error: 'Agendamento já concluído.' }); }
+          if (appt.status === 'cancelado') { db.exec('ROLLBACK'); return sendJson(res, 409, { error: 'Agendamento cancelado.' }); }
 
-          const svc = db.prepare('SELECT name FROM services WHERE id = ?').get(appt.service_id);
-          const cli = db.prepare('SELECT name FROM clients WHERE id = ?').get(appt.client_id);
+          const barber = db.prepare('SELECT * FROM barbers WHERE id = ?').get(appt.barber_id);
+          const svc = db.prepare('SELECT name, code_num FROM services WHERE id = ?').get(appt.service_id);
+          const cli = appt.client_id ? db.prepare('SELECT * FROM clients WHERE id = ?').get(appt.client_id) : null;
+          const clientName = cli ? cli.name : appt.client_label || 'Cliente Avulso';
           const commissionCents = Math.round((appt.price_cents * appt.commission_pct) / 100);
           const ts = nowIso();
 
-          db.prepare(
-            "UPDATE appointments SET status = 'concluido', commission_cents = ?, completed_at = ? WHERE id = ? AND uid = ?"
-          ).run(commissionCents, ts, apptId, uid);
+          db.prepare("UPDATE appointments SET status = 'concluido', commission_cents = ?, completed_at = ? WHERE id = ? AND uid = ?")
+            .run(commissionCents, ts, apptId, uid);
 
-          const cashInfo = db
+          // Mirror into sales so Barber Portal & Commission Balances stay 100% unified!
+          const saleInfo = db
             .prepare(
-              `INSERT INTO cash_entries (uid, type, category, description, amount_cents, payment_method, barber_id, commission_cents, appointment_id, occurred_at, created_at)
-               VALUES (?, 'entrada', 'servico', ?, ?, ?, ?, ?, ?, ?, ?)`
+              `INSERT INTO sales (uid, barber_id, barber_code, barber_name, client_id, client_label, client_phone, total_cents, commission_pct, commission_cents, payment_status, payment_method, notes, appointment_id, created_at, paid_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
             )
-            .run(
-              uid,
-              `${svc ? svc.name : 'Serviço'} — ${cli ? cli.name : 'Cliente'}`,
-              appt.price_cents,
-              paymentMethod,
-              appt.barber_id,
-              commissionCents,
-              apptId,
-              ts,
-              ts
-            );
+            .run(uid, appt.barber_id, barber ? barber.barber_code : '', barber ? barber.name : '', appt.client_id, clientName, cli ? cli.phone : appt.client_phone, appt.price_cents, appt.commission_pct, commissionCents, paymentStatus, paymentMethod, appt.notes, apptId, ts, paymentStatus === 'pago' ? ts : null, ts);
+          const saleId = Number(saleInfo.lastInsertRowid);
+          db.prepare('INSERT INTO sale_items (sale_id, item_type, ref_id, item_code, name, qty, unit_cents, subtotal_cents) VALUES (?, ?, ?, ?, ?, 1, ?, ?)')
+            .run(saleId, 'service', appt.service_id, String(svc ? svc.code_num : 1), svc ? svc.name : 'Serviço', appt.price_cents, appt.price_cents);
 
-          db.prepare(
-            'UPDATE clients SET loyalty_points = loyalty_points + 1, total_visits = total_visits + 1 WHERE id = ? AND uid = ?'
-          ).run(appt.client_id, uid);
+          let cashEntryId = null;
+          if (paymentStatus === 'pago') {
+            const cInfo = db.prepare(
+              `INSERT INTO cash_entries (uid, type, category, description, amount_cents, payment_method, barber_id, commission_cents, appointment_id, sale_id, occurred_at, created_at)
+               VALUES (?, 'entrada', 'servico', ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            ).run(uid, `${svc ? svc.name : 'Serviço'} — ${clientName}`, appt.price_cents, paymentMethod, appt.barber_id, commissionCents, apptId, saleId, ts, ts);
+            cashEntryId = Number(cInfo.lastInsertRowid);
+          }
 
+          let updatedClient = null;
+          if (appt.client_id) {
+            db.prepare('UPDATE clients SET loyalty_points = loyalty_points + 1, total_visits = total_visits + 1 WHERE id = ? AND uid = ?').run(appt.client_id, uid);
+            updatedClient = db.prepare('SELECT * FROM clients WHERE id = ?').get(appt.client_id);
+          }
           db.exec('COMMIT');
 
-          const updatedClient = db.prepare('SELECT * FROM clients WHERE id = ?').get(appt.client_id);
-          const settings = db.prepare('SELECT loyalty_target FROM shop_settings WHERE uid = ?').get(uid);
-          const target = settings ? settings.loyalty_target : 10;
-
+          const target = (db.prepare('SELECT loyalty_target FROM shop_settings WHERE uid = ?').get(uid) || {}).loyalty_target || 10;
           return sendJson(res, 200, {
-            ok: true,
-            appointment_id: apptId,
-            cash_entry_id: Number(cashInfo.lastInsertRowid),
-            price_cents: appt.price_cents,
-            commission_cents: commissionCents,
-            net_shop_cents: appt.price_cents - commissionCents,
-            client: updatedClient,
-            free_cut_ready: updatedClient.loyalty_points >= target
+            ok: true, appointment_id: apptId, sale_id: saleId, cash_entry_id: cashEntryId,
+            price_cents: appt.price_cents, commission_cents: commissionCents, net_shop_cents: appt.price_cents - commissionCents,
+            client: updatedClient, free_cut_ready: Boolean(updatedClient && updatedClient.loyalty_points >= target)
           });
         } catch (err) {
-          try {
-            db.exec('ROLLBACK');
-          } catch {}
+          try { db.exec('ROLLBACK'); } catch {}
           throw err;
         }
       }
 
       const cancelMatch = pathname.match(/^\/api\/appointments\/(\d+)\/cancel$/);
       if (cancelMatch && method === 'POST') {
-        const apptId = Number(cancelMatch[1]);
-        const r = db
-          .prepare("UPDATE appointments SET status = 'cancelado' WHERE id = ? AND uid = ? AND status != 'concluido'")
-          .run(apptId, uid);
+        const r = db.prepare("UPDATE appointments SET status = 'cancelado' WHERE id = ? AND uid = ? AND status != 'concluido'").run(Number(cancelMatch[1]), uid);
         if (!r.changes) return sendJson(res, 404, { error: 'Agendamento não encontrado ou já concluído.' });
         return sendJson(res, 200, { ok: true });
       }
 
-      // Cash Entries
+      // --- CASH ---
       if (pathname === '/api/cash' && method === 'GET') {
-        const rows = db
-          .prepare(
-            `SELECT c.*, b.name AS barber_name
-             FROM cash_entries c LEFT JOIN barbers b ON b.id = c.barber_id
-             WHERE c.uid = ? ORDER BY c.occurred_at DESC, c.id DESC LIMIT 100`
-          )
-          .all(uid);
+        const rows = db.prepare('SELECT c.*, b.name AS barber_name FROM cash_entries c LEFT JOIN barbers b ON b.id = c.barber_id WHERE c.uid = ? ORDER BY c.occurred_at DESC, c.id DESC LIMIT 120').all(uid);
         return sendJson(res, 200, { ok: true, entries: rows });
       }
       if (pathname === '/api/cash' && method === 'POST') {
         const body = await readJsonBody(req);
         const type = body.type === 'saida' ? 'saida' : 'entrada';
-        const category = cleanStr(body.category || (type === 'saida' ? 'despesa' : 'avulso'), 40);
         const description = cleanStr(body.description, 160);
         const amountCents = toInt(body.amount_cents, -1);
-        const paymentMethod = ['pix', 'dinheiro', 'cartao_debito', 'cartao_credito'].includes(body.payment_method)
-          ? body.payment_method
-          : 'pix';
-        if (!description || amountCents <= 0) {
-          return sendJson(res, 400, { error: 'Descrição e valor em centavos (> 0) são obrigatórios.' });
-        }
+        const payMethod = VALID_PAY_METHODS.includes(body.payment_method) ? body.payment_method : 'pix';
+        if (!description || amountCents <= 0) return sendJson(res, 400, { error: 'Descrição e valor (> 0) obrigatórios.' });
         const ts = nowIso();
-        const info = db
-          .prepare(
-            `INSERT INTO cash_entries (uid, type, category, description, amount_cents, payment_method, occurred_at, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-          )
-          .run(uid, type, category, description, amountCents, paymentMethod, ts, ts);
+        const info = db.prepare('INSERT INTO cash_entries (uid, type, category, description, amount_cents, payment_method, occurred_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+          .run(uid, type, cleanStr(body.category || (type === 'saida' ? 'despesa' : 'avulso'), 40), description, amountCents, payMethod, ts, ts);
         return sendJson(res, 201, { ok: true, id: Number(info.lastInsertRowid) });
       }
+      const cashDelMatch = pathname.match(/^\/api\/cash\/(\d+)$/);
+      if (cashDelMatch && method === 'DELETE') {
+        const body = await readJsonBody(req);
+        if (!verifyAdminPin(user, body.admin_pin)) return sendJson(res, 403, { error: 'Senha Mestra obrigatória para excluir lançamento de caixa.' });
+        const id = Number(cashDelMatch[1]);
+        const row = db.prepare('SELECT * FROM cash_entries WHERE id = ? AND uid = ?').get(id, uid);
+        if (!row) return sendJson(res, 404, { error: 'Lançamento não encontrado.' });
+        db.prepare('DELETE FROM cash_entries WHERE id = ? AND uid = ?').run(id, uid);
+        logAudit(uid, user.email, 'DELETE_CASH', 'cash', id, `${row.description} (${row.amount_cents}c)`);
+        return sendJson(res, 200, { ok: true });
+      }
 
-      // Inventory + Atomic Adjust (prevents negative stock)
+      // --- INVENTORY (Barcode/QR, Edit, Protected Delete, Non-negative Adjust) ---
       if (pathname === '/api/inventory' && method === 'GET') {
         const rows = db.prepare('SELECT * FROM inventory WHERE uid = ? ORDER BY (qty <= min_qty) DESC, name ASC').all(uid);
         return sendJson(res, 200, { ok: true, items: rows });
+      }
+      if (pathname === '/api/inventory/by-code' && method === 'GET') {
+        const code = cleanStr(parsedUrl.searchParams.get('code') || '', 80);
+        if (!code) return sendJson(res, 400, { error: 'Código obrigatório.' });
+        const item = db.prepare('SELECT * FROM inventory WHERE uid = ? AND (barcode = ? OR UPPER(sku) = UPPER(?)) LIMIT 1').get(uid, code, code);
+        return sendJson(res, 200, { ok: true, found: Boolean(item), item: item || null });
       }
       if (pathname === '/api/inventory' && method === 'POST') {
         const body = await readJsonBody(req);
         const name = cleanStr(body.name, 100);
         if (!name) return sendJson(res, 400, { error: 'Nome do produto é obrigatório.' });
-        const sku = cleanStr(body.sku, 40);
-        const qty = Math.max(0, toInt(body.qty, 0));
-        const minQty = Math.max(0, toInt(body.min_qty, 3));
-        const costCents = Math.max(0, toInt(body.cost_cents, 0));
-        const saleCents = Math.max(0, toInt(body.sale_cents, 0));
         const ts = nowIso();
         const info = db
-          .prepare(
-            'INSERT INTO inventory (uid, name, sku, qty, min_qty, cost_cents, sale_cents, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
-          )
-          .run(uid, name, sku, qty, minQty, costCents, saleCents, ts, ts);
-        return sendJson(res, 201, {
-          ok: true,
-          item: db.prepare('SELECT * FROM inventory WHERE id = ?').get(Number(info.lastInsertRowid))
-        });
+          .prepare('INSERT INTO inventory (uid, name, sku, barcode, qty, min_qty, cost_cents, sale_cents, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+          .run(uid, name, cleanStr(body.sku, 40), cleanStr(body.barcode, 80), Math.max(0, toInt(body.qty, 0)), Math.max(0, toInt(body.min_qty, 3)), Math.max(0, toInt(body.cost_cents, 0)), Math.max(0, toInt(body.sale_cents, 0)), ts, ts);
+        return sendJson(res, 201, { ok: true, item: db.prepare('SELECT * FROM inventory WHERE id = ?').get(Number(info.lastInsertRowid)) });
+      }
+      const invIdMatch = pathname.match(/^\/api\/inventory\/(\d+)$/);
+      if (invIdMatch && method === 'PUT') {
+        const id = Number(invIdMatch[1]);
+        const cur = db.prepare('SELECT * FROM inventory WHERE id = ? AND uid = ?').get(id, uid);
+        if (!cur) return sendJson(res, 404, { error: 'Produto não encontrado.' });
+        const body = await readJsonBody(req);
+        db.prepare('UPDATE inventory SET name=?, sku=?, barcode=?, min_qty=?, cost_cents=?, sale_cents=?, updated_at=? WHERE id=? AND uid=?')
+          .run(cleanStr(body.name || cur.name, 100), cleanStr(body.sku ?? cur.sku, 40), cleanStr(body.barcode ?? cur.barcode, 80), Math.max(0, toInt(body.min_qty ?? cur.min_qty, cur.min_qty)), Math.max(0, toInt(body.cost_cents ?? cur.cost_cents, cur.cost_cents)), Math.max(0, toInt(body.sale_cents ?? cur.sale_cents, cur.sale_cents)), nowIso(), id, uid);
+        return sendJson(res, 200, { ok: true, item: db.prepare('SELECT * FROM inventory WHERE id = ?').get(id) });
+      }
+      if (invIdMatch && method === 'DELETE') {
+        const id = Number(invIdMatch[1]);
+        const body = await readJsonBody(req);
+        if (!verifyAdminPin(user, body.admin_pin)) return sendJson(res, 403, { error: 'Senha Mestra obrigatória para excluir produto.' });
+        const cur = db.prepare('SELECT * FROM inventory WHERE id = ? AND uid = ?').get(id, uid);
+        if (!cur) return sendJson(res, 404, { error: 'Produto não encontrado.' });
+        db.prepare('DELETE FROM inventory WHERE id = ? AND uid = ?').run(id, uid);
+        logAudit(uid, user.email, 'DELETE_PRODUCT', 'inventory', id, cur.name);
+        return sendJson(res, 200, { ok: true });
       }
       const invAdjMatch = pathname.match(/^\/api\/inventory\/(\d+)\/adjust$/);
       if (invAdjMatch && method === 'POST') {
         const itemId = Number(invAdjMatch[1]);
         const body = await readJsonBody(req);
         const delta = toInt(body.delta, 0);
-        const reason = cleanStr(body.reason || 'Movimentação de estoque', 120);
-        if (delta === 0) return sendJson(res, 400, { error: 'Informe delta diferente de 0.' });
-
+        if (delta === 0) return sendJson(res, 400, { error: 'Informe delta != 0.' });
         db.exec('BEGIN IMMEDIATE');
         try {
           const item = db.prepare('SELECT * FROM inventory WHERE id = ? AND uid = ?').get(itemId, uid);
-          if (!item) {
-            db.exec('ROLLBACK');
-            return sendJson(res, 404, { error: 'Item não encontrado.' });
-          }
+          if (!item) { db.exec('ROLLBACK'); return sendJson(res, 404, { error: 'Item não encontrado.' }); }
           const nextQty = item.qty + delta;
-          if (nextQty < 0) {
-            db.exec('ROLLBACK');
-            return sendJson(res, 400, { error: 'STOCK_NEGATIVE_NOT_ALLOWED', current_qty: item.qty });
-          }
+          if (nextQty < 0) { db.exec('ROLLBACK'); return sendJson(res, 400, { error: 'STOCK_NEGATIVE_NOT_ALLOWED', current_qty: item.qty }); }
           const ts = nowIso();
           db.prepare('UPDATE inventory SET qty = ?, updated_at = ? WHERE id = ? AND uid = ?').run(nextQty, ts, itemId, uid);
-          db.prepare(
-            'INSERT INTO inventory_movements (uid, item_id, delta, reason, qty_after, created_at) VALUES (?, ?, ?, ?, ?, ?)'
-          ).run(uid, itemId, delta, reason, nextQty, ts);
+          db.prepare('INSERT INTO inventory_movements (uid, item_id, delta, reason, qty_after, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+            .run(uid, itemId, delta, cleanStr(body.reason || 'Ajuste', 120), nextQty, ts);
           db.exec('COMMIT');
           return sendJson(res, 200, { ok: true, item: db.prepare('SELECT * FROM inventory WHERE id = ?').get(itemId) });
         } catch (err) {
-          try {
-            db.exec('ROLLBACK');
-          } catch {}
+          try { db.exec('ROLLBACK'); } catch {}
           throw err;
         }
       }
 
-      // Chair Pix Charge (uses barbershop's own configured Pix key)
+      // --- CHAIR PIX CHARGE (with local QR SVG!) ---
       if (pathname === '/api/pix/charge' && method === 'POST') {
         const body = await readJsonBody(req);
         const settings = db.prepare('SELECT * FROM shop_settings WHERE uid = ?').get(uid);
         const key = cleanStr(body.key || (settings && settings.pix_key) || '', 100);
-        if (!key) {
-          return sendJson(res, 400, { error: 'Configure a chave Pix da sua barbearia em Configurações antes de cobrar clientes.' });
-        }
+        if (!key) return sendJson(res, 400, { error: 'Configure a chave Pix da sua barbearia em Planos & Config antes de cobrar clientes.' });
         const merchantName = cleanStr(body.merchant_name || (settings && settings.pix_merchant_name) || user.shop_name, 25);
         const merchantCity = cleanStr(body.merchant_city || (settings && settings.pix_city) || 'BRASIL', 15);
         const amountCents = Math.max(0, toInt(body.amount_cents, 0));
         const txid = cleanStr(body.txid || `BARBER${Date.now().toString().slice(-6)}`, 25);
         const brCode = buildPixBrCode({ key, merchantName, merchantCity, amountCents, txid });
-        return sendJson(res, 200, { ok: true, br_code: brCode, key, merchant_name: merchantName, amount_cents: amountCents, txid });
+        return sendJson(res, 200, { ok: true, br_code: brCode, qr_svg: generateQrSvg(brCode, 200), key, merchant_name: merchantName, amount_cents: amountCents, txid });
       }
 
-      // LGPD Full JSON Export
+      // --- AUDIT LOG & LGPD EXPORT ---
+      if (pathname === '/api/audit' && method === 'GET') {
+        const rows = db.prepare('SELECT * FROM audit_log WHERE uid = ? ORDER BY id DESC LIMIT 80').all(uid);
+        return sendJson(res, 200, { ok: true, logs: rows });
+      }
+
       if (pathname === '/api/export/json' && method === 'GET') {
-        const dump = {
-          exported_at: nowIso(),
-          app: 'UltraBarber',
-          version: APP_VERSION,
+        return sendJson(res, 200, {
+          exported_at: nowIso(), app: 'UltraBarber', version: APP_VERSION,
           user: { id: user.id, email: user.email, name: user.name, shop_name: user.shop_name, plan: user.plan },
-          settings: db.prepare('SELECT * FROM shop_settings WHERE uid = ?').get(uid),
-          barbers: db.prepare('SELECT * FROM barbers WHERE uid = ?').all(uid),
+          barbers: db.prepare('SELECT id, barber_code, name, specialty, commission_pct, active, deleted_at, created_at FROM barbers WHERE uid = ?').all(uid),
           services: db.prepare('SELECT * FROM services WHERE uid = ?').all(uid),
           clients: db.prepare('SELECT * FROM clients WHERE uid = ?').all(uid),
           appointments: db.prepare('SELECT * FROM appointments WHERE uid = ?').all(uid),
+          sales: db.prepare('SELECT * FROM sales WHERE uid = ?').all(uid),
+          commission_payouts: db.prepare('SELECT * FROM commission_payouts WHERE uid = ?').all(uid),
           cash_entries: db.prepare('SELECT * FROM cash_entries WHERE uid = ?').all(uid),
-          inventory: db.prepare('SELECT * FROM inventory WHERE uid = ?').all(uid)
-        };
-        return sendJson(res, 200, dump);
+          inventory: db.prepare('SELECT * FROM inventory WHERE uid = ?').all(uid),
+          audit_log: db.prepare('SELECT * FROM audit_log WHERE uid = ?').all(uid)
+        });
       }
 
       return sendJson(res, 404, { error: 'API_ENDPOINT_NOT_FOUND' });
     }
 
-    // Static assets / PWA
-    if (method === 'GET' || method === 'HEAD') {
-      return serveStatic(req, res, pathname);
-    }
-
+    if (method === 'GET' || method === 'HEAD') return serveStatic(req, res, pathname);
     return sendJson(res, 405, { error: 'METHOD_NOT_ALLOWED' });
   } catch (err) {
     const status = err && err.status ? err.status : 500;
@@ -1227,6 +1726,8 @@ const server = http.createServer(async (req, res) => {
 if (require.main === module) {
   server.listen(PORT, HOST, () => {
     console.log(`UltraBarber v${APP_VERSION} online em http://${HOST}:${PORT} (DB: ${DB_PATH})`);
+    // Background subtle update check (non-blocking)
+    checkRemoteUpdate(APP_VERSION).catch(() => {});
   });
 }
 

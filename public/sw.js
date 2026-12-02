@@ -1,10 +1,12 @@
 'use strict';
-const CACHE_NAME = 'ultrabarber-shell-v1.0.0';
+const CACHE_NAME = 'ultrabarber-shell-v2.0.0';
 const SHELL_ASSETS = [
   '/',
   '/index.html',
+  '/barber.html',
   '/style.css',
   '/app.js',
+  '/barber.js',
   '/manifest.webmanifest',
   '/icon-192.png',
   '/icon-512.png',
@@ -28,9 +30,7 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
-  if (event.request.method !== 'GET' || url.pathname.startsWith('/api/') || url.pathname === '/health') {
-    return;
-  }
+  if (event.request.method !== 'GET' || url.pathname.startsWith('/api/') || url.pathname === '/health') return;
   event.respondWith(
     fetch(event.request)
       .then((res) => {

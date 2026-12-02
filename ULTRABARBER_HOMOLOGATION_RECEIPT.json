@@ -1,0 +1,24 @@
+{
+  "app": "UltraBarber",
+  "version": "1.0.0",
+  "verified_at": "2026-12-02T10:03:01.851Z",
+  "e2e_status": "PASS",
+  "desktop_1280x800_overflow": false,
+  "mobile_390x844_overflow": false,
+  "console_errors": 0,
+  "page_errors": 0,
+  "official_pix_verified": {
+    "key": "08909025697",
+    "recipient": "ISAIAS MARIANO",
+    "emv_prefix": "000201"
+  },
+  "artifacts_sha256": {
+    "server.cjs": "390816dd9ba5d5b77a4fc7008bd8bd4cd2c62e39041e296174c77e986c05f008",
+    "pix-emv.cjs": "555f1f08145ea465beb5425a8b375b91bb4a67df00caba48ec587d73212ecb04",
+    "public/index.html": "a65b5a6e682017f7a2f5a415430fc0c305955f7f7a2cd1126399f57ed61fb0a1",
+    "public/app.js": "d283335659cce080fb463d52ed940e70d30288920cc17fdf328495cb24fba2db",
+    "public/style.css": "e4f22c82fd3d2332d390d8bf8ce6a3d6192f1ac375e2e3af6482f43cdff2f359",
+    "screenshots/desktop-agenda.png": "b67a4c7e9345ca7b957e55167519279ddc3aa565a8c94cfc9fdf49602a415eb3",
+    "screenshots/mobile-agenda.png": "d2aa8d646a940cc1bd9e43e5ab0ea2843863f66f1b36566eed031b55c903097a"
+  }
+}

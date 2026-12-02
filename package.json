@@ -1,0 +1,16 @@
+{
+  "name": "ultrabarber",
+  "version": "1.0.0",
+  "description": "UltraBarber — Gestão Profissional de Barbearia (Agenda anti-conflito, comissões, caixa, fidelidade, estoque e Pix EMV)",
+  "main": "server.cjs",
+  "scripts": {
+    "start": "node server.cjs",
+    "test": "node test-ultrabarber.cjs",
+    "test:e2e": "node test-ultrabarber-e2e.mjs"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "author": "Isaias Mariano (Nexus IA by BeFree)",
+  "license": "MIT"
+}

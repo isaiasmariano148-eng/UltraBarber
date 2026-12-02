@@ -1,0 +1,27 @@
+{
+  "name": "UltraBarber — Gestão de Barbearia",
+  "short_name": "UltraBarber",
+  "description": "Agenda anti-conflito, comissões por barbeiro, caixa diário, fidelidade e Pix Copia e Cola para barbearias.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0d0f14",
+  "theme_color": "#d4a64a",
+  "lang": "pt-BR",
+  "categories": ["business", "productivity", "lifestyle"],
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

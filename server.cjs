@@ -317,7 +317,6 @@ CREATE INDEX IF NOT EXISTS idx_appointments_uid_sched ON appointments(uid, sched
 CREATE INDEX IF NOT EXISTS idx_sales_uid_barber ON sales(uid, barber_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_cash_uid_date ON cash_entries(uid, occurred_at);
 CREATE INDEX IF NOT EXISTS idx_clients_uid ON clients(uid);
-CREATE INDEX IF NOT EXISTS idx_inventory_uid_barcode ON inventory(uid, barcode);
 CREATE INDEX IF NOT EXISTS idx_payouts_uid_barber ON commission_payouts(uid, barber_id);
 `);
 
@@ -343,6 +342,7 @@ ensureColumn('inventory', 'barcode', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('appointments', 'client_label', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('appointments', 'client_phone', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('cash_entries', 'sale_id', 'INTEGER');
+db.exec('CREATE INDEX IF NOT EXISTS idx_inventory_uid_barcode ON inventory(uid, barcode);');
 
 // --- Helpers ---
 function nowIso() { return new Date().toISOString(); }

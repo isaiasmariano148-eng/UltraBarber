@@ -950,7 +950,7 @@ const server = http.createServer(async (req, res) => {
 
     // --- Owner Auth ---
     if (pathname === '/api/auth/register' && method === 'POST') {
-      if (!checkAuthRateLimit(req.socket.remoteAddress || 'local')) return sendJson(res, 429, { error: 'RATE_LIMIT_EXCEEDED' });
+      if (!checkAuthRateLimit(getClientIp(req))) return sendJson(res, 429, { error: 'RATE_LIMIT_EXCEEDED' });
       const body = await readJsonBody(req);
       const email = cleanStr(body.email, 120).toLowerCase();
       const name = cleanStr(body.name, 80);
@@ -2030,6 +2030,7 @@ const server = http.createServer(async (req, res) => {
         }
         db.prepare('DELETE FROM sessions WHERE uid = ?').run(uid);
         db.prepare('DELETE FROM barber_sessions WHERE uid = ?').run(uid);
+        db.prepare('DELETE FROM audit_log WHERE uid = ?').run(uid);
         db.prepare('DELETE FROM users WHERE id = ?').run(uid);
         return sendJson(res, 200, { ok: true, deleted: true }, { 'Set-Cookie': 'ub_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0' });
       }
@@ -2086,7 +2087,7 @@ const server = http.createServer(async (req, res) => {
         const pid = toInt(pathname.split('/')[3], 0);
         if (pid > 0) {
           db.prepare('UPDATE partners SET active = 0 WHERE id = ? AND uid = ?').run(pid, uid);
-          db.prepare('DELETE FROM sessions WHERE partner_id = ?').run(pid);
+          db.prepare('DELETE FROM sessions WHERE partner_id = ? AND uid = ?').run(pid, uid);
         }
         return sendJson(res, 200, { ok: true });
       }

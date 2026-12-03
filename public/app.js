@@ -3515,6 +3515,7 @@
     }
     const isTwa = localStorage.getItem('ub_twa_mode') === '1' && !v21OwnerDesktopBypass;
     if (!isTwa) return;
+    document.body.classList.add('is-twa-mode');
     $('homePlanPromoBanner')?.classList.add('hidden');
     $('btnSupport')?.classList.add('hidden');
     $('modularSimulatorCard')?.classList.add('hidden');

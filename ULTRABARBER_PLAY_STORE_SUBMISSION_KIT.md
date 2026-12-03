@@ -1,8 +1,13 @@
-# UltraBarber v2.9.0 — Kit Completo de Publicação Google Play Console (Copiar & Colar)
+# UltraBarber v3.0.0 — Kit Completo de Publicação Google Play Console (Copiar & Colar)
 
 - **Conta Google Play:** `isaiasmariano148@gmail.com` (Console ID `8371407236281221288`)
 - **URL HTTPS de Produção (LIVE):** `https://ultrabarber-oficial.vercel.app`
-- **Pacote `.aab` Assinado Pronto para Upload:** `D:\RadarNexus\Products\ultra-barber\android-twa\UltraBarber-v2.8.0-playstore-signed.aab` *(Nota: por ser TWA, o `.aab` carrega automaticamente a `v2.9.0` e todas as atualizações futuras publicadas na URL HTTPS sem precisar recompilar!)*
+- **Pacote `.aab` Assinado Pronto para Upload (v3.0.0, versionCode 2, `startUrl: /?twa=1`):** `D:\RadarNexus\Products\ultra-barber\android-twa\UltraBarber-v3.0.0-playstore-signed.aab`
+- **Artes Oficiais da Loja (100% no padrão Google Play):**
+  - Ícone 512×512: `D:\RadarNexus\Products\ultra-barber\playstore-assets\store-icon-512x512.png`
+  - Gráfico de Recurso 1024×500: `D:\RadarNexus\Products\ultra-barber\playstore-assets\feature-graphic-1024x500.png`
+  - Captura Mobile 1 (1080×1920): `D:\RadarNexus\Products\ultra-barber\playstore-assets\phone-screenshot-1-1080x1920.png`
+  - Captura Mobile 2 (1080×1920): `D:\RadarNexus\Products\ultra-barber\playstore-assets\phone-screenshot-2-1080x1920.png`
 - **Keystore Oficial (Backup obrigatório):** `D:\RadarNexus\ops\secrets\android\ultrabarber-upload.keystore`
 - **SHA-256 Upload Key:** `48:D6:B8:DD:D9:85:2E:5A:B4:E2:26:C4:5E:37:0A:8A:83:A3:7A:FC:DC:7B:BC:1A:E6:B4:7D:2E:B9:EC:43:5D`
 

@@ -2188,3 +2188,122 @@ body.is-twa-mode [data-open-support-only] {
   overflow-x: hidden;
   padding-right: 4px;
 }
+
+/* === UltraBarber v3.2.5: Impressão com Marca d'Água + Selo UltraBarber + Fiado Highlight === */
+.print-doc-wrap {
+  position: relative;
+  overflow: hidden;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(15, 23, 42, 0.35);
+}
+.print-watermark-bg {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.055;
+}
+.print-watermark-bg img {
+  width: 220px;
+  height: 220px;
+  object-fit: contain;
+  filter: grayscale(20%);
+}
+.print-doc-inner {
+  position: relative;
+  z-index: 1;
+}
+.print-doc-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+  border-bottom: 1px dashed rgba(255, 255, 255, 0.16);
+}
+.print-shop-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.print-shop-logo {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  object-fit: cover;
+  border: 1px solid rgba(212, 168, 83, 0.45);
+}
+.print-ub-corner-icon {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.68rem;
+  color: var(--muted);
+  opacity: 0.85;
+}
+.print-ub-corner-icon img {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  object-fit: contain;
+}
+.stmt-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 12px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.fiado-outros-highlight {
+  border-color: #f59e0b !important;
+  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.25) !important;
+}
+@media print {
+  .no-print, .stmt-filter-bar, .modal-head .btn, .topbar, .tabs, .status-banner, main {
+    display: none !important;
+  }
+  #modalDetail {
+    position: static !important;
+    display: block !important;
+    background: #fff !important;
+    padding: 0 !important;
+  }
+  #modalDetail .modal-box {
+    max-width: 100% !important;
+    width: 100% !important;
+    border: none !important;
+    box-shadow: none !important;
+    background: #fff !important;
+    color: #111 !important;
+    padding: 8px !important;
+  }
+  .print-doc-wrap {
+    background: #fff !important;
+    color: #111 !important;
+    border: 1px solid #cbd5e1 !important;
+  }
+  .print-doc-header {
+    border-bottom-color: #94a3b8 !important;
+  }
+  .print-watermark-bg {
+    opacity: 0.08 !important;
+  }
+  .print-doc-wrap .muted, .print-doc-wrap .item-meta {
+    color: #475569 !important;
+  }
+  .print-doc-wrap .list-item {
+    background: #f8fafc !important;
+    border-color: #e2e8f0 !important;
+    color: #111 !important;
+  }
+}

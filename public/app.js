@@ -284,6 +284,12 @@
     if (!state.cart.length) return showToast('Inclua ao menos 1 serviço ou produto na comanda.');
     try {
       const { discCents } = typeof computeCartDiscountedTotal === 'function' ? computeCartDiscountedTotal() : { discCents: 0 };
+      const isFiado = $('salePayStatus').value === 'pendente';
+      let dueDate = '';
+      if (isFiado) {
+        const sched = ($('fiadoAutoRemind')?.value === 'yes' && $('fiadoRemindAt')?.value) ? $('fiadoRemindAt').value.slice(0, 10) : '';
+        dueDate = sched || new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+      }
       const payload = {
         barber_id: Number($('saleBarberSelect').value) || undefined,
         barber_code: $('saleBarberCode').value.trim() || undefined,
@@ -295,6 +301,7 @@
         payment_method: $('salePayMethod').value,
         payment_notes: $('salePayNotes').value,
         notes: $('saleNotes').value,
+        due_date: dueDate || undefined,
         items: state.cart
       };
       const res = await api('/api/sales', { method: 'POST', body: JSON.stringify(payload) });
@@ -334,6 +341,7 @@
     $('apptBarber').innerHTML = barberOpts || '<option value="">Cadastre um barbeiro</option>';
     $('blockBarber').innerHTML = barberOpts || '<option value="">Cadastre um barbeiro</option>';
     $('filterBarber').innerHTML = `<option value="">Todos barbeiros</option>${barberOpts}`;
+    if (typeof syncMultiShopFilterV325 === 'function') syncMultiShopFilterV325();
     if (activeBarbers[0] && !$('saleBarberCode').value) $('saleBarberCode').value = activeBarbers[0].barber_code;
 
     const cliOpts = `<option value="">— Cliente Avulso (sem cadastro) —</option>` + state.clients.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
@@ -467,6 +475,7 @@
             </div>
           </div>`).join('')
       : '<div class="muted">Sem lançamentos no caixa.</div>';
+    if (typeof renderReceivablesV325 === 'function') renderReceivablesV325();
   }
 
   function renderTeamAndServices() {
@@ -1002,19 +1011,64 @@
     if (stmtBtn) {
       try {
         const res = await api(`/api/barbers/${stmtBtn.getAttribute('data-barber-stmt')}/statement`);
-        const b = res.barber; const bal = res.balances;
+        const b = res.barber;
+        const nowD = new Date();
+        const curY = nowD.getFullYear();
+        const curM = String(nowD.getMonth() + 1).padStart(2, '0');
+        const monthsPt = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+        const yearsSet = new Set([curY]);
+        (res.sales || []).forEach((s) => { const y = Number(String(s.created_at || '').slice(0, 4)); if (y >= 2020) yearsSet.add(y); });
+        (res.payouts || []).forEach((p) => { const y = Number(String(p.paid_at || '').slice(0, 4)); if (y >= 2020) yearsSet.add(y); });
+        const years = Array.from(yearsSet).sort((a, c) => c - a);
+
         $('detailModalTitle').textContent = `Extrato de Comissões — [${b.barber_code}] ${b.name}`;
-        $('detailModalBody').innerHTML = `
-          <p class="muted">${esc(res.shop_name)} · Status: ${b.active ? 'ATIVO' : 'DESATIVADO (Histórico Preservado)'} · Comissão: ${b.commission_pct}%</p>
-          <div class="list" style="margin-bottom:10px;">
-            <div class="list-item"><strong>Total Comissões Acumuladas</strong><span>${fmtMoney(bal.commission_earned_cents)}</span></div>
-            <div class="list-item"><strong>Total Pago (Comprovado)</strong><span>${fmtMoney(bal.commission_paid_cents)}</span></div>
-            <div class="list-item"><strong>Saldo a Receber</strong><strong style="color:var(--gold);">${fmtMoney(bal.commission_balance_cents)}</strong></div>
-          </div>
-          <h4>Comprovantes Pagos</h4>
-          <div class="list" style="margin-bottom:10px;">${res.payouts.length ? res.payouts.map((p) => `<div class="list-item"><span>${esc(p.paid_at.slice(0, 16))} · ${esc(p.payout_type.toUpperCase())} · ${esc(p.receipt_hash)}</span><strong>${fmtMoney(p.amount_cents)}</strong></div>`).join('') : '<div class="muted">Nenhum.</div>'}</div>
-          <h4>Vendas Registradas (${res.sales.length})</h4>
-          <div class="list">${res.sales.slice(0, 30).map((s) => `<div class="list-item"><span>#${s.id} · ${esc(s.created_at.slice(0, 16))} · ${esc(s.client_label)}</span><strong>Comissão ${fmtMoney(s.commission_cents)}</strong></div>`).join('')}</div>`;
+        let mode = 'full';
+        let selMonth = curM;
+        let selYear = String(curY);
+
+        function renderStatementV325() {
+          const prefix = `${selYear}-${selMonth}`;
+          const fSales = mode === 'month' ? (res.sales || []).filter((s) => String(s.created_at || '').startsWith(prefix)) : (res.sales || []);
+          const fPayouts = mode === 'month' ? (res.payouts || []).filter((p) => String(p.paid_at || '').startsWith(prefix)) : (res.payouts || []);
+          const earnedCents = mode === 'month' ? fSales.reduce((a, s) => a + Number(s.commission_cents || 0), 0) : Number(res.balances?.commission_earned_cents || 0);
+          const paidCents = mode === 'month' ? fPayouts.reduce((a, p) => a + Number(p.amount_cents || 0), 0) : Number(res.balances?.commission_paid_cents || 0);
+          const balCents = mode === 'month' ? Math.max(0, earnedCents - paidCents) : Number(res.balances?.commission_balance_cents || 0);
+          const periodLabel = mode === 'month' ? `${monthsPt[Number(selMonth) - 1]}/${selYear}` : 'Extrato Completo (Todo o Histórico)';
+
+          const innerHtml = `
+            <p class="muted" style="margin:0 0 10px;">Período: <strong>${esc(periodLabel)}</strong> · Barbeiro: <strong>[${esc(b.barber_code)}] ${esc(b.name)}</strong> · Status: ${b.active ? 'ATIVO' : 'DESATIVADO (Histórico Preservado)'} · Comissão: ${b.commission_pct}%</p>
+            <div class="list" style="margin-bottom:10px;">
+              <div class="list-item"><strong>Total Comissões Acumuladas</strong><span>${fmtMoney(earnedCents)}</span></div>
+              <div class="list-item"><strong>Total Pago (Comprovado)</strong><span>${fmtMoney(paidCents)}</span></div>
+              <div class="list-item"><strong>Saldo a Receber</strong><strong style="color:var(--gold);">${fmtMoney(balCents)}</strong></div>
+            </div>
+            <h4>Comprovantes Pagos (${fPayouts.length})</h4>
+            <div class="list" style="margin-bottom:10px;">${fPayouts.length ? fPayouts.map((p) => `<div class="list-item"><span>${esc(String(p.paid_at || '').slice(0, 16).replace('T', ' '))} · ${esc(String(p.payout_type || '').toUpperCase())} · ${esc(p.receipt_hash || '')}</span><strong>${fmtMoney(p.amount_cents)}</strong></div>`).join('') : '<div class="muted">Nenhum comprovante neste período.</div>'}</div>
+            <h4>Vendas Registradas (${fSales.length})</h4>
+            <div class="list">${fSales.length ? fSales.slice(0, 60).map((s) => `<div class="list-item"><span>#${s.id} · ${esc(String(s.created_at || '').slice(0, 16).replace('T', ' '))} · ${esc(s.client_label)}</span><strong>Comissão ${fmtMoney(s.commission_cents)}</strong></div>`).join('') : '<div class="muted">Nenhuma venda neste período.</div>'}</div>`;
+
+          $('detailModalBody').innerHTML = `
+            <div class="stmt-filter-bar no-print">
+              <select id="stmtModeSel" style="width:auto;">
+                <option value="full" ${mode === 'full' ? 'selected' : ''}>📄 Extrato Completo</option>
+                <option value="month" ${mode === 'month' ? 'selected' : ''}>📅 Filtrar por Mês e Ano</option>
+              </select>
+              <select id="stmtMonthSel" class="${mode === 'month' ? '' : 'hidden'}" style="width:auto;">
+                ${monthsPt.map((m, i) => `<option value="${String(i + 1).padStart(2, '0')}" ${selMonth === String(i + 1).padStart(2, '0') ? 'selected' : ''}>${m}</option>`).join('')}
+              </select>
+              <select id="stmtYearSel" class="${mode === 'month' ? '' : 'hidden'}" style="width:auto;">
+                ${years.map((y) => `<option value="${y}" ${selYear === String(y) ? 'selected' : ''}>${y}</option>`).join('')}
+              </select>
+              <button id="btnPrintBarberStmt" type="button" class="btn btn-sm btn-primary" style="margin-left:auto;">🖨 Imprimir Extrato</button>
+            </div>
+            ${buildBrandedPrintShellV325(`Extrato de Comissões — ${b.name}`, res.shop_name || state.user?.shop_name || 'Barbearia', innerHtml)}`;
+
+          $('stmtModeSel')?.addEventListener('change', (ev) => { mode = ev.target.value; renderStatementV325(); });
+          $('stmtMonthSel')?.addEventListener('change', (ev) => { selMonth = ev.target.value; renderStatementV325(); });
+          $('stmtYearSel')?.addEventListener('change', (ev) => { selYear = ev.target.value; renderStatementV325(); });
+          $('btnPrintBarberStmt')?.addEventListener('click', () => window.print());
+        }
+        renderStatementV325();
         openModal('modalDetail');
       } catch (err) { showToast(err.message); }
       return;
@@ -1821,16 +1875,51 @@
     $('splitPayRow')?.classList.add('hidden');
   });
 
-  // Fiado Automatic Billing Box
+  // Fiado Automatic Billing Box + Clean Fiado Mode (v3.2.5)
   function syncFiadoBox() {
     const isFiado = $('salePayStatus')?.value === 'pendente';
     $('fiadoBillingBox')?.classList.toggle('hidden', !isFiado);
     const isAuto = $('fiadoAutoRemind')?.value === 'yes';
     $('fiadoChannelWrap')?.classList.toggle('hidden', !isAuto);
     $('fiadoScheduleWrap')?.classList.toggle('hidden', !isAuto);
+
+    // 1) In Fiado mode: hide split payment & uncheck it; hide Gerar Pix da Comanda
+    const splitToggleRow = document.querySelector('.split-toggle-row');
+    if (splitToggleRow) splitToggleRow.classList.toggle('hidden', isFiado);
+    if (isFiado) {
+      if ($('chkSplitPay')) $('chkSplitPay').checked = false;
+      $('splitPayRow')?.classList.add('hidden');
+      $('cartPixBox')?.classList.add('hidden');
+    }
+    $('btnCartPix')?.classList.toggle('hidden', isFiado);
+
+    // 2) In Fiado mode: restrict Forma de Pagamento to Pix, Dinheiro, Outros (no Debit/Credit Card)
+    const methodSel = $('salePayMethod');
+    if (methodSel) {
+      Array.from(methodSel.options).forEach((opt) => {
+        if (opt.value === 'cartao_debito' || opt.value === 'cartao_credito') {
+          opt.hidden = isFiado;
+          opt.disabled = isFiado;
+        }
+      });
+      if (isFiado && (methodSel.value === 'cartao_debito' || methodSel.value === 'cartao_credito')) {
+        methodSel.value = 'pix';
+      }
+    }
+
+    // 3) Highlight Detalhe Pagamento when Outros is selected
+    const payNotes = $('salePayNotes');
+    if (payNotes) {
+      const isOutros = methodSel?.value === 'outros';
+      payNotes.classList.toggle('fiado-outros-highlight', isFiado && isOutros);
+      payNotes.placeholder = (isFiado && isOutros)
+        ? 'Descreva como será pago (ex: vale, permuta, combinado)...'
+        : 'Ex: Vale, permuta...';
+    }
   }
   $('salePayStatus')?.addEventListener('change', syncFiadoBox);
   $('fiadoAutoRemind')?.addEventListener('change', syncFiadoBox);
+  $('salePayMethod')?.addEventListener('change', syncFiadoBox);
 
   // Format exact Date/Time (DD/MM/AAAA HH:mm) on Sales List items
   const salesListObs = new MutationObserver(() => {
@@ -4087,7 +4176,9 @@
         ${_daySvcTab === 'active' ? `<div class="nx-svc-actions">
           <button type="button" class="btn btn-sm btn-primary" data-act-finish="${listPrefix}:${idx}" style="flex:1;">✅ Finalizar Serviço</button>
           <button type="button" class="btn btn-sm btn-danger" data-act-cancel="${listPrefix}:${idx}">❌ Cancelar</button>
-        </div>` : ''}
+        </div>` : (_daySvcTab === 'done' ? `<div class="nx-svc-actions">
+          <button type="button" class="btn btn-sm" data-act-print="${listPrefix}:${idx}" style="flex:1;">🖨 Imprimir Comprovante</button>
+        </div>` : '')}
       </div>`;
     };
 
@@ -4137,6 +4228,15 @@
           const [which, rawIdx] = String(b.dataset.actCancel).split(':');
           const item = which === 'over' ? overdueList[Number(rawIdx)] : mainList[Number(rawIdx)];
           if (item) openCancelDayServiceModalV32(item.a);
+        });
+      });
+      container.querySelectorAll('[data-act-print]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const [which, rawIdx] = String(b.dataset.actPrint).split(':');
+          const item = which === 'over' ? overdueList[Number(rawIdx)] : mainList[Number(rawIdx)];
+          if (item && typeof openPrintCompletedServiceModalV325 === 'function') {
+            openPrintCompletedServiceModalV325(item.a, item.slot);
+          }
         });
       });
     };
@@ -4317,6 +4417,133 @@
     });
   });
   if ($('barbersList')) barberCardObs.observe($('barbersList'), { childList: true });
+
+  // === UltraBarber v3.2.5: Branded Print Shell (Watermark + Corner Badge), Receivables (Fiado), Completed Service Print & Smart Multi-Shop Filter ===
+  function buildBrandedPrintShellV325(docTitle, shopName, innerHtml) {
+    const logoUrl = state.user?.logo_data_url || localStorage.getItem('ub_shop_logo') || '/icon-192.png';
+    const safeShop = esc(shopName || state.user?.shop_name || 'Minha Barbearia');
+    const nowBr = new Date().toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+    return `
+      <div class="print-doc-wrap">
+        <div class="print-watermark-bg"><img src="${esc(logoUrl)}" alt="" onerror="this.src='/icon-192.png'"></div>
+        <div class="print-doc-inner">
+          <div class="print-doc-header">
+            <div class="print-shop-brand">
+              <img class="print-shop-logo" src="${esc(logoUrl)}" alt="" onerror="this.src='/icon-192.png'">
+              <div>
+                <div style="font-weight:800;font-size:0.95rem;">${safeShop}</div>
+                <div class="muted" style="font-size:0.74rem;">${esc(docTitle)} · Emitido em ${esc(nowBr)}</div>
+              </div>
+            </div>
+            <div class="print-ub-corner-icon" title="UltraBarber Oficial">
+              <span>UltraBarber</span>
+              <img src="/icon-192.png" alt="UltraBarber">
+            </div>
+          </div>
+          ${innerHtml}
+        </div>
+      </div>`;
+  }
+
+  function openPrintCompletedServiceModalV325(ap, slot) {
+    if (!$('detailModalTitle') || !$('detailModalBody')) return;
+    const priceCents = Number(ap.price_cents || 0);
+    const innerHtml = `
+      <div class="list" style="margin-bottom:10px;">
+        <div class="list-item"><strong>Cliente</strong><span>${esc(ap.client_name || 'Cliente')}</span></div>
+        <div class="list-item"><strong>Serviço Realizado</strong><span>${esc(ap.service_name || 'Serviço')}</span></div>
+        <div class="list-item"><strong>Barbeiro Responsável</strong><span>${esc(ap.barber_name || 'Barbeiro')}</span></div>
+        <div class="list-item"><strong>Data / Horário</strong><span>${esc(slot?.dateBr || '')} · ${esc(slot?.hm || '')}–${esc(slot?.endHm || '')}</span></div>
+        <div class="list-item"><strong>Status</strong><span class="badge badge-ok">FINALIZADO</span></div>
+        ${priceCents > 0 ? `<div class="list-item"><strong>Valor Base</strong><strong style="color:var(--gold);">${fmtMoney(priceCents)}</strong></div>` : ''}
+      </div>
+      <p class="muted" style="font-size:0.74rem;text-align:center;margin:8px 0 0;">Comprovante de atendimento gerado pelo sistema da barbearia.</p>`;
+    $('detailModalTitle').textContent = `🖨 Comprovante — ${ap.client_name || 'Atendimento'}`;
+    $('detailModalBody').innerHTML = `
+      <div class="no-print" style="display:flex;justify-content:flex-end;gap:8px;margin-bottom:10px;">
+        <button id="btnPrintSvcNow" type="button" class="btn btn-sm btn-primary">🖨 Imprimir Agora</button>
+        <button type="button" class="btn btn-sm" data-close="modalDetail">Fechar</button>
+      </div>
+      ${buildBrandedPrintShellV325('Comprovante de Atendimento Finalizado', state.user?.shop_name, innerHtml)}`;
+    $('btnPrintSvcNow')?.addEventListener('click', () => window.print());
+    openModal('modalDetail');
+  }
+
+  function renderReceivablesV325() {
+    const overBox = $('receivablesOverdueList');
+    const upBox = $('receivablesUpcomingList');
+    if (!overBox || !upBox) return;
+    const pending = (state.sales || []).filter((s) => String(s.payment_status || '').toLowerCase() === 'pendente');
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const overdue = [];
+    const upcoming = [];
+
+    pending.forEach((s) => {
+      let due = String(s.due_date || '').slice(0, 10);
+      if (!due && s.created_at) {
+        const dt = new Date(s.created_at);
+        if (!Number.isNaN(dt.getTime())) {
+          dt.setDate(dt.getDate() + 30);
+          due = dt.toISOString().slice(0, 10);
+        }
+      }
+      const isOverdue = Boolean(due && due < todayIso);
+      const entry = { s, due };
+      if (isOverdue) overdue.push(entry);
+      else upcoming.push(entry);
+    });
+
+    if ($('recOverdueBadge')) $('recOverdueBadge').textContent = `🔴 Vencidos: ${overdue.length}`;
+    if ($('recUpcomingBadge')) $('recUpcomingBadge').textContent = `🟡 A Vencer: ${upcoming.length}`;
+
+    const renderRow = ({ s, due }, isOver) => {
+      const dueBr = due && due.length === 10 ? `${due.slice(8, 10)}/${due.slice(5, 7)}/${due.slice(0, 4)}` : '30 dias';
+      const cli = state.clients.find((c) => Number(c.id) === Number(s.client_id));
+      const phone = String(s.client_phone || cli?.phone || '').replace(/\D/g, '');
+      const shop = state.user?.shop_name || 'Barbearia';
+      const waMsg = encodeURIComponent(`Olá ${s.client_label}! Passando para lembrar do saldo pendente #${s.id} no valor de ${fmtMoney(s.total_cents)} na ${shop} (vencimento: ${dueBr}).`);
+      const waHref = phone.length >= 10 ? `https://wa.me/55${phone}?text=${waMsg}` : `https://wa.me/?text=${waMsg}`;
+      return `<div class="list-item" style="${isOver ? 'border-color:rgba(239,68,68,0.45);' : ''}">
+        <div class="item-main">
+          <div class="item-title">#${s.id} · ${esc(s.client_label)} · <strong style="color:${isOver ? '#fca5a5' : '#fde047'};">${fmtMoney(s.total_cents)}</strong></div>
+          <div class="item-meta">Vencimento: <strong>${esc(dueBr)}</strong> · ${esc(String(s.payment_method || 'pix').toUpperCase())}${s.payment_notes ? ` · ${esc(s.payment_notes)}` : ''}</div>
+        </div>
+        <div class="item-actions">
+          <button class="btn btn-sm btn-primary" data-pay-sale="${s.id}" type="button">✓ Quitar</button>
+          <a class="btn btn-sm" href="${waHref}" target="_blank" rel="noopener">📲 Cobrar</a>
+        </div>
+      </div>`;
+    };
+
+    overBox.innerHTML = overdue.length ? overdue.map((x) => renderRow(x, true)).join('') : '<div class="muted" style="font-size:0.8rem;">Nenhum débito vencido. 🎉</div>';
+    upBox.innerHTML = upcoming.length ? upcoming.map((x) => renderRow(x, false)).join('') : '<div class="muted" style="font-size:0.8rem;">Nenhum débito a vencer.</div>';
+  }
+
+  function syncMultiShopFilterV325() {
+    const sel = $('agendaShopFilter');
+    if (!sel) return;
+    const units = Array.isArray(state.user?.units) ? state.user.units.filter((u) => u && u.name) : [];
+    const barberShops = Array.from(new Set((state.barbers || []).map((b) => String(b.unit_name || b.shop_name || '').trim()).filter(Boolean)));
+    const shopNames = units.length >= 2 ? units.map((u) => u.name) : (barberShops.length >= 2 ? barberShops : []);
+    if (shopNames.length < 2) {
+      sel.classList.add('hidden');
+      sel.innerHTML = '';
+      return;
+    }
+    const prev = sel.value;
+    sel.classList.remove('hidden');
+    sel.innerHTML = `<option value="">Todas as Barbearias (${shopNames.length})</option>` + shopNames.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
+    if (prev && shopNames.includes(prev)) sel.value = prev;
+    if (!sel.dataset.v325Bound) {
+      sel.dataset.v325Bound = '1';
+      sel.addEventListener('change', () => {
+        const chosen = sel.value;
+        const activeBarbers = state.barbers.filter((b) => b.active && (!chosen || (b.unit_name || b.shop_name || '') === chosen));
+        $('filterBarber').innerHTML = `<option value="">Todos barbeiros</option>` + activeBarbers.map((b) => `<option value="${b.id}">[${esc(b.barber_code)}] ${esc(b.name)} (${b.commission_pct}%)</option>`).join('');
+        refreshAll();
+      });
+    }
+  }
 
   // Wrap boot so Owner Desktop Mode auto-enters PRO MASTER without password prompt + Auto-Update without Ctrl+F5!
   const _origBoot = boot;

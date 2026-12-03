@@ -19,7 +19,7 @@ const {
 } = require('./license-guard.cjs');
 const os = require('node:os');
 
-const APP_VERSION = '3.2.4';
+const APP_VERSION = '3.2.5';
 const OWNER_FULL_MODE = process.env.UB_OWNER_FULL === '1';
 const SERVER_FINGERPRINT = crypto
   .createHash('sha256')
@@ -1752,13 +1752,17 @@ const server = http.createServer(async (req, res) => {
           const notes = cleanStr(body.notes, 200);
           const commissionCents = Math.round((totalCents * barber.commission_pct) / 100);
           const ts = nowIso();
+          let dueDate = cleanStr(body.due_date || '', 40);
+          if (payStatus === 'pendente' && !dueDate) {
+            dueDate = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+          }
 
           const saleInfo = db
             .prepare(
-              `INSERT INTO sales (uid, barber_id, barber_code, barber_name, client_id, client_label, client_phone, total_cents, commission_pct, commission_cents, payment_status, payment_method, payment_notes, notes, created_at, paid_at, updated_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+              `INSERT INTO sales (uid, barber_id, barber_code, barber_name, client_id, client_label, client_phone, total_cents, commission_pct, commission_cents, payment_status, payment_method, payment_notes, notes, due_date, created_at, paid_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
             )
-            .run(uid, barber.id, barber.barber_code, barber.name, clientId, clientLabel, clientPhone, totalCents, barber.commission_pct, commissionCents, payStatus, payMethod, payNotes, notes, ts, payStatus === 'pago' ? ts : null, ts);
+            .run(uid, barber.id, barber.barber_code, barber.name, clientId, clientLabel, clientPhone, totalCents, barber.commission_pct, commissionCents, payStatus, payMethod, payNotes, notes, dueDate, ts, payStatus === 'pago' ? ts : null, ts);
           const saleId = Number(saleInfo.lastInsertRowid);
 
           const insItem = db.prepare('INSERT INTO sale_items (sale_id, item_type, ref_id, item_code, name, qty, unit_cents, subtotal_cents) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');

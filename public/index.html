@@ -589,6 +589,7 @@
         <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
           <h2 style="margin:0;">Agenda de Atendimentos</h2>
           <div style="display:flex;flex-wrap:wrap;gap:7px;align-items:center;">
+            <select id="agendaShopFilter" class="hidden" style="width:auto;"></select>
             <input id="filterDate" type="date" min="2020-01-01" max="2099-12-31" style="width:auto;">
             <select id="filterBarber" style="width:auto;"><option value="">Todos barbeiros</option></select>
             <button id="btnClearFilter" class="btn btn-sm" type="button">Todos</button>
@@ -751,6 +752,29 @@
             </div>
             <button class="btn btn-primary" type="submit">Registrar no Caixa</button>
           </form>
+        </div>
+      </div>
+
+      <div class="card" id="receivablesCard">
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+          <div>
+            <h2 style="margin:0;">💳 Débitos a Receber (Fiado / Saldo Devedor)</h2>
+            <p class="muted" style="margin:2px 0 0;font-size:0.8rem;">Prazo padrão automático de 30 dias. Quite com 1 clique ou envie cobrança pronta no WhatsApp.</p>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <span id="recOverdueBadge" class="badge badge-danger">🔴 Vencidos: 0</span>
+            <span id="recUpcomingBadge" class="badge badge-warn">🟡 A Vencer: 0</span>
+          </div>
+        </div>
+        <div class="grid-2" style="margin-bottom:0;">
+          <div>
+            <h4 style="margin:0 0 6px;color:#fca5a5;">🔴 Vencidos (Atrasados)</h4>
+            <div id="receivablesOverdueList" class="list"></div>
+          </div>
+          <div>
+            <h4 style="margin:0 0 6px;color:#fde047;">🟡 A Vencer (Dentro do Prazo)</h4>
+            <div id="receivablesUpcomingList" class="list"></div>
+          </div>
         </div>
       </div>
 

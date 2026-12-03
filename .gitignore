@@ -1,6 +1,9 @@
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm
+*.bak
+*.keystore
+*.jks
 dist/UltraBarber-v1.0.0-win-portable/
 node_modules/
 .env

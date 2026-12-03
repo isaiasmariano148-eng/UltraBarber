@@ -17,30 +17,81 @@
     <a id="statusBannerAction" class="btn btn-sm btn-primary hidden" target="_blank" rel="noopener">Atualizar Agora</a>
   </div>
 
-  <header class="topbar">
+  <header class="topbar topbar-v21" id="mainTopbar">
+    <div class="topbar-bg-photo" id="topbarBgPhoto" aria-hidden="true"></div>
+    <div class="topbar-winter-scene" id="topbarWinterScene" aria-hidden="true">
+      <svg viewBox="0 0 1200 90" preserveAspectRatio="xMidYMax slice" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <linearGradient id="mntSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#0b1830" stop-opacity="0.92"/><stop offset="100%" stop-color="#172c4e" stop-opacity="0.72"/></linearGradient>
+          <linearGradient id="snowPeak" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#f8fafc"/><stop offset="100%" stop-color="#cbd5e1"/></linearGradient>
+        </defs>
+        <rect width="1200" height="90" fill="url(#mntSky)"/>
+        <!-- Snowy Mountain Peaks -->
+        <polygon points="0,90 140,22 280,90" fill="#1e3a5f"/><polygon points="140,22 104,44 130,40 145,48 164,38 178,44" fill="url(#snowPeak)"/>
+        <polygon points="190,90 360,12 530,90" fill="#162e4d"/><polygon points="360,12 315,38 345,33 365,42 390,32 408,38" fill="url(#snowPeak)"/>
+        <polygon points="680,90 860,16 1040,90" fill="#1a3457"/><polygon points="860,16 815,40 848,35 868,44 892,34 908,41" fill="url(#snowPeak)"/>
+        <polygon points="940,90 1100,26 1200,74 1200,90" fill="#142947"/><polygon points="1100,26 1066,46 1096,42 1114,49 1134,42" fill="url(#snowPeak)"/>
+        <!-- Snow-covered Pine Trees -->
+        <g fill="#0f2d2e">
+          <polygon points="485,88 500,52 515,88"/><polygon points="492,66 500,52 508,66" fill="#e2e8f0"/>
+          <polygon points="518,88 530,60 542,88"/><polygon points="524,71 530,60 536,71" fill="#e2e8f0"/>
+          <polygon points="665,88 680,54 695,88"/><polygon points="673,67 680,54 687,67" fill="#e2e8f0"/>
+        </g>
+        <!-- Cozy Wooden Mountain Cabin with Glowing Windows & Snow Roof -->
+        <g transform="translate(565,44)">
+          <rect x="44" y="-4" width="8" height="16" fill="#7c2d12"/>
+          <circle cx="48" cy="-9" r="3" fill="rgba(226,232,240,0.45)"/><circle cx="52" cy="-15" r="4" fill="rgba(226,232,240,0.3)"/>
+          <rect x="8" y="18" width="54" height="26" rx="2" fill="#5c341d" stroke="#3b1f0f" stroke-width="1.2"/>
+          <polygon points="0,20 35,0 70,20" fill="#b91c1c"/>
+          <path d="M-2,20 L35,-2 L72,20 L66,22 L35,4 L4,22 Z" fill="#f8fafc"/>
+          <rect x="16" y="25" width="11" height="10" rx="1.5" fill="#fde047" stroke="#78350f" stroke-width="1.2"/>
+          <rect x="43" y="25" width="11" height="10" rx="1.5" fill="#fde047" stroke="#78350f" stroke-width="1.2"/>
+          <rect x="30" y="28" width="10" height="16" rx="1" fill="#3b1f0f"/>
+        </g>
+        <!-- Soft Snow Drift Ground -->
+        <path d="M0,84 Q200,76 420,84 T840,82 T1200,85 L1200,90 L0,90 Z" fill="rgba(241,245,249,0.75)"/>
+      </svg>
+    </div>
     <div class="brand">
       <div class="brand-logo-wrap">
         <img id="shopLogoHeader" class="shop-logo hidden" alt="Logo da Barbearia">
         <img src="/icon-192.png" class="ub-logo" alt="UltraBarber Logo">
       </div>
-      <div style="min-width:0;">
-        <div id="shopTitleHeader" class="brand-shop-title">UltraBarber</div>
-        <div id="shopSubtitle" class="brand-sub">UltraBarber v2.0 · Nexus IA by BeFree</div>
+      <div class="ub-wordmark-wrap">
+        <div class="ub-brand-row">
+          <span class="ub-barber-title" id="ubBarberWordmark">
+            <span class="ub-b-wrap"><span class="ub-santa-hat hidden" id="ubSantaHat" aria-hidden="true"></span>B</span>arber
+            <canvas id="ubSnowCanvas" class="ub-snow-canvas hidden" width="150" height="46" aria-hidden="true"></canvas>
+          </span>
+          <span id="ubPlanBadge" class="ub-plan-badge is-free">FREE</span>
+        </div>
+        <div id="shopSubtitle" class="brand-sub">UltraBarber v2.2 · Nexus IA</div>
       </div>
     </div>
+
+    <div class="topbar-shop-center">
+      <span id="shopHeaderIcon" class="shop-header-icon" aria-hidden="true">
+        <svg viewBox="0 0 32 18" width="24" height="14" fill="currentColor"><path d="M16 7.5C13.5 3.2 8.2 1.8 4.2 5.2 2.2 6.9 1.2 9.2 1 11.4c3.4.9 7.2-.2 9.8-2.2 1.7-1.3 3.4-1.3 5.2.8 1.8-2.1 3.5-2.1 5.2-.8 2.6 2 6.4 3.1 9.8 2.2-.2-2.2-1.2-4.5-3.2-6.2-4-3.4-9.3-2-11.8 2.3z"/></svg>
+      </span>
+      <div id="shopTitleHeader" class="brand-shop-title is-neon-nexus">Barbearia Império Real</div>
+    </div>
+
     <div class="topbar-actions">
-      <button id="btnInstallPwa" class="btn btn-sm btn-primary hidden" type="button">⬇ Instalar</button>
-      <a href="/barber" class="btn btn-sm" title="Portal do Barbeiro">✂ Portal Barbeiro</a>
-      <button id="btnSupport" class="btn btn-sm btn-support" type="button">♥ Apoiar</button>
-      <button id="btnRate" class="btn btn-sm" type="button">★ Avaliar</button>
-      <button id="btnTour" class="btn btn-sm" type="button" title="Tour Guiado">🧭</button>
-      <select id="themeSelect" class="theme-select" title="Tema de Cores">
-        <option value="barber-gold">🏆 Barbearia Gold</option>
-        <option value="esmeralda-fosca">💚 Esmeralda Fosca</option>
-        <option value="noite-nexus">🌌 Noite Nexus</option>
-        <option value="mogno-classico">🪵 Mogno Clássico</option>
-        <option value="daylight">☀ Claro Daylight</option>
-      </select>
+      <a href="/barber" class="btn btn-sm" title="Portal do Barbeiro">Portal Barbeiro</a>
+      <button id="btnSupport" class="btn btn-sm btn-support" type="button">Apoiar</button>
+      <button id="btnRate" class="btn btn-sm" type="button">Avaliar</button>
+      <button id="btnTour" class="btn btn-sm" type="button" title="Tour Guiado">Tour</button>
+      <div class="notif-wrap">
+        <button id="btnNotifications" class="btn btn-sm notif-btn" type="button" title="Notificações e Mensagens">
+          <svg class="ub-ico" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          <span class="notif-label">Notificações</span>
+          <span id="notifBadge" class="notif-count">3</span>
+        </button>
+        <div id="notifDropdown" class="notif-dropdown hidden" role="dialog" aria-label="Notificações">
+          <div class="notif-head"><strong>Mensagens &amp; Notificações</strong><button id="btnClearNotifs" class="btn btn-sm btn-ghost" type="button">Limpar</button></div>
+          <div id="notifList" class="notif-list"></div>
+        </div>
+      </div>
       <button id="btnLogout" class="btn btn-sm btn-danger hidden" type="button">Sair</button>
     </div>
   </header>
@@ -65,10 +116,39 @@
         <label class="field" style="margin-bottom:10px;">E-mail
           <input id="loginEmail" type="email" required autocomplete="email" placeholder="dono@barbearia.com">
         </label>
-        <label class="field" style="margin-bottom:14px;">Senha
-          <input id="loginPassword" type="password" required autocomplete="current-password" placeholder="••••••">
+        <label class="field" style="margin-bottom:8px;">Senha
+          <div class="pwd-wrap">
+            <input id="loginPassword" type="password" required autocomplete="current-password" placeholder="Digite sua senha">
+            <button type="button" class="pwd-eye-btn" data-toggle-pwd="loginPassword" aria-label="Visualizar senha" title="Mostrar/Ocultar senha"></button>
+          </div>
         </label>
+        <div style="display:flex;justify-content:flex-end;margin-bottom:12px;">
+          <button id="btnOpenRecover" type="button" class="link-btn">Esqueci minha senha (recuperar por e-mail ou telefone)</button>
+        </div>
         <button class="btn btn-primary" type="submit" style="width:100%;">Entrar na Barbearia</button>
+        <div class="sso-divider"><span>ou acesse com segurança</span></div>
+        <div class="sso-row">
+          <button type="button" class="btn sso-btn" data-sso="google">
+            <svg viewBox="0 0 24 24" width="16" height="16"><path fill="#EA4335" d="M12 10.2v3.9h5.5c-.2 1.3-1.5 3.9-5.5 3.9-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.9 1.5l2.6-2.5C16.9 3.4 14.7 2.5 12 2.5 6.8 2.5 2.5 6.8 2.5 12s4.3 9.5 9.5 9.5c5.5 0 9.1-3.8 9.1-9.2 0-.6-.1-1.1-.2-1.6H12z"/></svg>
+            Continuar com Google / Gmail
+          </button>
+          <button type="button" class="btn sso-btn" data-sso="play">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+            Google Play / Passkey
+          </button>
+        </div>
+      </form>
+
+      <form id="recoverForm" class="hidden">
+        <p class="muted" style="margin-bottom:10px;">Informe o <strong>e-mail</strong> ou <strong>telefone/WhatsApp</strong> cadastrado para receber a recuperação:</p>
+        <label class="field" style="margin-bottom:12px;">E-mail ou Telefone cadastrado
+          <input id="recoverIdentifier" type="text" required placeholder="dono@barbearia.com ou 11999998888">
+        </label>
+        <div style="display:flex;gap:8px;">
+          <button class="btn btn-primary" type="submit" style="flex:1;">Enviar Recuperação</button>
+          <button id="btnCancelRecover" class="btn" type="button">Voltar</button>
+        </div>
+        <div id="recoverResult" class="muted" style="margin-top:10px;font-size:0.82rem;"></div>
       </form>
 
       <form id="registerForm" class="hidden">
@@ -82,7 +162,10 @@
           <input id="regEmail" type="email" required autocomplete="email" placeholder="dono@barbearia.com">
         </label>
         <label class="field" style="margin-bottom:14px;">Senha (mín. 6 caracteres)
-          <input id="regPassword" type="password" required minlength="6" autocomplete="new-password" placeholder="Crie uma senha forte">
+          <div class="pwd-wrap">
+            <input id="regPassword" type="password" required minlength="6" autocomplete="new-password" placeholder="Crie uma senha forte">
+            <button type="button" class="pwd-eye-btn" data-toggle-pwd="regPassword" aria-label="Visualizar senha" title="Mostrar/Ocultar senha"></button>
+          </div>
         </label>
         <button class="btn btn-primary" type="submit" style="width:100%;">Iniciar 15 Dias Grátis Completos</button>
       </form>
@@ -95,28 +178,30 @@
 
   <!-- Main App View -->
   <main id="appView" class="container hidden">
-    <!-- KPIs -->
-    <section class="kpi-grid">
+    <!-- KPIs (Início enxuto: apenas Agendamentos Hoje + Caixa Hoje com olho de privacidade) -->
+    <section class="kpi-grid kpi-grid-home-v21">
       <div class="kpi">
         <div class="kpi-label">Agendamentos Hoje</div>
         <div id="kpiAppts" class="kpi-value">0</div>
         <div id="kpiApptsSub" class="kpi-sub">0 concluídos</div>
       </div>
-      <div class="kpi">
-        <div class="kpi-label">Caixa Hoje (Entradas)</div>
+      <div class="kpi kpi-cash-eye">
+        <div class="kpi-label-row">
+          <span class="kpi-label">Caixa Hoje (Entradas)</span>
+          <button id="btnToggleCashEye" class="btn-eye" type="button" title="Ocultar ou exibir valor do caixa" aria-pressed="false">👁</button>
+        </div>
         <div id="kpiCashToday" class="kpi-value">R$ 0,00</div>
         <div id="kpiCashTodaySub" class="kpi-sub">Líquido: R$ 0,00</div>
       </div>
-      <div class="kpi">
-        <div class="kpi-label">Faturamento Mês</div>
-        <div id="kpiCashMonth" class="kpi-value">R$ 0,00</div>
-        <div id="kpiPendingSales" class="kpi-sub">Pendentes (Fiado): R$ 0,00</div>
+    </section>
+
+    <!-- Banner de Upgrade / Desconto no Início (visível para contas Free ou como atalho rápido de planos) -->
+    <section id="homeUpgradeCta" class="home-upgrade-cta hidden">
+      <div>
+        <strong>✦ Evolua sua Barbearia — Planos Pro &amp; Master com até 18% OFF no Anual</strong>
+        <span class="muted">Libere barbeiros ilimitados, estoque completo, relatórios e ativação automática via Pix. Semestral 10% OFF · Anual 18% OFF!</span>
       </div>
-      <div class="kpi">
-        <div class="kpi-label">Clientes &amp; Estoque</div>
-        <div id="kpiClients" class="kpi-value">0</div>
-        <div id="kpiStockAlert" class="kpi-sub">Estoque OK</div>
-      </div>
+      <button id="btnHomeGoPlans" class="btn btn-sm btn-primary" type="button">Ver Planos &amp; Descontos →</button>
     </section>
 
     <!-- Navigation Tabs -->
@@ -134,48 +219,121 @@
     <section id="panel-comanda" class="tab-panel">
       <div class="grid-2">
         <div class="card">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
             <h2 style="margin:0;">Nova Venda / Comanda na Cadeira</h2>
-            <button id="btnDemoSeed" class="btn btn-sm" type="button">⚡ Popular Demo</button>
+            <button id="btnDemoSeed" class="btn btn-sm" type="button">Popular Demo</button>
           </div>
+          <!-- 1. Profissional (Barbeiro) — Combobox escuro próprio sem balão branco -->
           <div class="form-row">
-            <label class="field">Código do Barbeiro (fale ou digite)
-              <input id="saleBarberCode" type="text" placeholder="Ex: 01">
+            <label class="field">Profissional (Barbeiro)
+              <div class="ub-combo" data-combo="barber">
+                <input id="saleBarberSearch" type="text" autocomplete="off" placeholder="Clique ou digite nº / iniciais...">
+                <button type="button" class="ub-combo-arrow" data-combo-toggle="barber" aria-label="Abrir lista de barbeiros">▾</button>
+                <div class="ub-combo-menu hidden" id="comboMenuBarber"></div>
+              </div>
+              <select id="saleBarberSelect" class="hidden"></select>
             </label>
-            <label class="field">Ou selecione o Barbeiro
-              <select id="saleBarberSelect"></select>
+            <label class="field">Barbeiro Avulso (só em "Outros")
+              <input id="saleBarberCode" type="text" placeholder="Destrava ao escolher Outros" disabled>
             </label>
           </div>
+          <!-- 2. Cliente — Combobox escuro próprio -->
           <div class="form-row">
-            <label class="field">Cliente Cadastrado (opcional)
-              <select id="saleClientSelect"><option value="">— Cliente Avulso (sem cadastro) —</option></select>
+            <label class="field">Cliente
+              <div class="ub-combo" data-combo="client">
+                <input id="saleClientSearch" type="text" autocomplete="off" placeholder="Pesquisar cliente ou Avulso...">
+                <button type="button" class="ub-combo-arrow" data-combo-toggle="client" aria-label="Abrir lista de clientes">▾</button>
+                <div class="ub-combo-menu hidden" id="comboMenuClient"></div>
+              </div>
+              <select id="saleClientSelect" class="hidden"><option value="">Cliente Avulso</option></select>
             </label>
-            <label class="field">Nome / Código Avulso
-              <input id="saleClientLabel" type="text" placeholder="Ex: Cliente 01 ou nome">
+            <label class="field">Nome do Cliente Avulso (opcional)
+              <input id="saleClientLabel" type="text" placeholder="Destrava em Cliente Avulso" disabled>
             </label>
           </div>
 
-          <div style="font-size:0.82rem;font-weight:700;color:var(--gold);margin-top:6px;">Clique para incluir Serviços (1, 2, 3...):</div>
-          <div id="quickServicesChips" class="quick-grid"></div>
+          <!-- 3. Serviços e Produtos (Comboboxes escuros próprios) -->
+          <div class="comanda-split-lists">
+            <div>
+              <div class="comanda-list-title">Serviços</div>
+              <div class="comanda-quick-pick">
+                <div class="ub-combo" data-combo="service" style="flex:1;">
+                  <input id="serviceComboInput" type="text" autocomplete="off" placeholder="Pesquisar serviço ou Outros...">
+                  <button type="button" class="ub-combo-arrow" data-combo-toggle="service" aria-label="Abrir serviços">▾</button>
+                  <div class="ub-combo-menu hidden" id="comboMenuService"></div>
+                </div>
+              </div>
+              <div id="customServiceRow" class="custom-item-row hidden">
+                <input id="customSvcName" type="text" placeholder="Serviço personalizado">
+                <input id="customSvcPrice" type="text" inputmode="decimal" placeholder="Valor R$" style="width:92px;">
+                <button id="btnConfirmCustomSvc" class="btn btn-sm btn-primary" type="button">OK</button>
+              </div>
+            </div>
 
-          <div style="font-size:0.82rem;font-weight:700;color:var(--muted);">Clique para incluir Produtos do Estoque:</div>
-          <div id="quickProductsChips" class="quick-grid"></div>
+            <div>
+              <div class="comanda-list-title">Produtos</div>
+              <div class="comanda-quick-pick">
+                <div class="ub-combo" data-combo="product" style="flex:1;">
+                  <input id="productComboInput" type="text" autocomplete="off" placeholder="Pesquisar produto ou Outros...">
+                  <button type="button" class="ub-combo-arrow" data-combo-toggle="product" aria-label="Abrir produtos">▾</button>
+                  <div class="ub-combo-menu hidden" id="comboMenuProduct"></div>
+                </div>
+              </div>
+              <div id="customProductRow" class="custom-item-row hidden">
+                <input id="customProdName" type="text" placeholder="Produto personalizado">
+                <input id="customProdPrice" type="text" inputmode="decimal" placeholder="Valor R$" style="width:92px;">
+                <button id="btnConfirmCustomProd" class="btn btn-sm btn-primary" type="button">OK</button>
+              </div>
+            </div>
+          </div>
+          <div id="quickServicesChips" class="hidden"></div>
+          <div id="quickProductsChips" class="hidden"></div>
         </div>
 
         <div class="card">
           <h2>Itens da Comanda &amp; Pagamento</h2>
           <div id="cartItemsList" class="list" style="margin-bottom:10px;">
-            <div class="muted">Clique nos serviços ou produtos ao lado para montar a comanda.</div>
+            <div class="muted">Escolha serviços ou produtos ao lado para adicionar diretamente à comanda.</div>
           </div>
-          <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:10px;background:var(--surface-2);border:1px solid var(--gold);margin-bottom:10px;">
-            <strong>TOTAL DA COMANDA:</strong>
-            <span id="cartTotalDisplay" style="font-size:1.35rem;font-weight:900;color:var(--gold);">R$ 0,00</span>
+
+          <!-- Desconto (oculta o campo quando Sem desconto; trava % em 0-100 e R$ no total) -->
+          <div class="discount-box">
+            <div class="discount-head">
+              <strong>Desconto</strong>
+              <select id="discountScope" class="hidden" style="width:auto;padding:4px 8px;font-size:0.78rem;">
+                <option value="total">Na comanda inteira</option>
+              </select>
+            </div>
+            <div class="form-row" style="margin-bottom:0;">
+              <label class="field">Aplicação
+                <select id="discountType">
+                  <option value="none">Sem desconto</option>
+                  <option value="percent">Porcentagem (0% a 100%)</option>
+                  <option value="fixed">Valor fixo (R$)</option>
+                </select>
+              </label>
+              <label id="discountValWrap" class="field hidden">Valor do Desconto
+                <div style="display:flex;gap:6px;">
+                  <input id="discountValue" type="text" inputmode="decimal" value="" placeholder="Ex: 10" style="flex:1;min-width:0;">
+                  <button id="btnConfirmDiscount" class="btn btn-sm btn-primary" type="button">✓ Aplicar</button>
+                </div>
+              </label>
+            </div>
           </div>
+
+          <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:10px;background:var(--surface-2);border:1px solid var(--gold);margin:10px 0;">
+            <div>
+              <strong>TOTAL DA COMANDA:</strong>
+              <div id="cartDiscountLine" class="muted" style="font-size:0.75rem;"></div>
+            </div>
+            <span id="cartTotalDisplay" style="font-size:1.38rem;font-weight:900;color:var(--gold);">R$ 0,00</span>
+          </div>
+
           <div class="form-row">
             <label class="field">Situação do Pagamento
               <select id="salePayStatus">
                 <option value="pago">✓ Pago Agora</option>
-                <option value="pendente">⏳ Pendente (Fiado / Pagar Depois)</option>
+                <option value="pendente">⏳ Pendente (Fiado / Saldo Devedor)</option>
               </select>
             </label>
             <label class="field">Forma de Pagamento
@@ -188,23 +346,85 @@
               </select>
             </label>
           </div>
+
+          <!-- Cobrança Automática via WhatsApp para Venda Pendente -->
+          <div id="fiadoBillingBox" class="fiado-box hidden">
+            <div class="form-row" style="margin-bottom:6px;">
+              <label class="field">Cobrança Automática (enviar mensagem no WhatsApp)?
+                <select id="fiadoAutoRemind">
+                  <option value="no">Não (vence em 30 dias automaticamente)</option>
+                  <option value="yes">Sim — enviar mensagem na data e horário escolhidos</option>
+                </select>
+              </label>
+              <label id="fiadoChannelWrap" class="field hidden">Canal da Mensagem
+                <select id="fiadoChannel">
+                  <option value="whatsapp">WhatsApp (enviar mensagem)</option>
+                  <option value="email">E-mail</option>
+                  <option value="sms">Mensagem SMS</option>
+                </select>
+              </label>
+            </div>
+            <div id="fiadoScheduleWrap" class="form-row hidden" style="margin-bottom:0;">
+              <label class="field">Data e Horário do Envio
+                <input id="fiadoRemindAt" type="datetime-local" min="2020-01-01T00:00" max="2099-12-31T23:59">
+              </label>
+              <label id="fiadoPhoneWrap" class="field hidden">WhatsApp do Cliente (não cadastrado)
+                <input id="fiadoExtraPhone" type="tel" placeholder="DDD + Número (ex: 11999998888)">
+              </label>
+            </div>
+          </div>
+
+          <!-- Checkbox limpa com bolinha verde para 2ª Forma de Pagamento + X para fechar -->
+          <div class="split-toggle-row">
+            <label class="split-check-label">
+              <input id="chkSplitPay" type="checkbox">
+              <span class="split-dot"></span>
+              <span>Dividir em 2 formas de pagamento</span>
+            </label>
+          </div>
+          <div id="splitPayRow" class="split-pay-panel hidden">
+            <div class="split-pay-head">
+              <strong>Pagamento Dividido (2 Formas)</strong>
+              <button id="btnCloseSplitPay" class="btn-x-close" type="button" title="Fechar pagamento dividido">✕</button>
+            </div>
+            <div class="form-row" style="margin-bottom:6px;">
+              <label class="field"><span id="splitPay1Label">Valor em Pix (1ª forma · R$)</span>
+                <input id="splitPay1Amt" type="text" inputmode="decimal" placeholder="Ex: 20 ou 25,50">
+              </label>
+              <label class="field">2ª Forma de Pagamento
+                <select id="splitPay2Method">
+                  <option value="dinheiro">Dinheiro</option>
+                  <option value="cartao_credito">Cartão Crédito</option>
+                  <option value="cartao_debito">Cartão Débito</option>
+                  <option value="pix">Pix</option>
+                  <option value="outros">Outros</option>
+                </select>
+              </label>
+            </div>
+            <div id="splitPayRemainderBadge" class="split-rem-pill">Restante na 2ª forma: R$ 0,00</div>
+          </div>
+
           <div class="form-row">
             <label class="field">Detalhe Pagamento / Outros (opcional)
-              <input id="salePayNotes" type="text" placeholder="Ex: Vale, permuta, metade Pix...">
+              <input id="salePayNotes" type="text" placeholder="Ex: Vale, permuta...">
             </label>
             <label class="field">Observações do Corte
               <input id="saleNotes" type="text" placeholder="Ex: Degradê navalhado">
             </label>
           </div>
           <div style="display:flex;flex-wrap:wrap;gap:8px;">
-            <button id="btnFinishSale" class="btn btn-primary" type="button" style="flex:1;">✓ Concluir Venda</button>
-            <button id="btnCartPix" class="btn" type="button">📱 Gerar Pix da Comanda</button>
+            <button id="btnFinishSale" class="btn btn-primary" type="button" style="flex:1;">✓ Concluir Pagamento</button>
+            <button id="btnCartPix" class="btn" type="button">Gerar Pix da Comanda</button>
           </div>
           <div id="cartPixBox" class="qr-wrap hidden">
-            <div style="font-weight:700;">Pix da Cadeira (Comanda):</div>
+            <div style="font-weight:700;color:#fde047;">⏳ Aguardando Pagamento Pix (Saldo Devedor)</div>
+            <div class="muted" style="font-size:0.74rem;">Fica salvo como pendente com data até confirmação do recebimento.</div>
             <div id="cartPixQr" class="qr-svg-holder"></div>
             <div id="cartPixCode" class="mono" style="font-size:0.74rem;"></div>
-            <button id="btnCopyCartPix" class="btn btn-sm btn-primary" type="button">Copiar Pix Copia e Cola</button>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-top:6px;">
+              <button id="btnCopyCartPix" class="btn btn-sm btn-primary" type="button">Copiar Pix</button>
+              <button id="btnPrintCartPix" class="btn btn-sm" type="button">Imprimir</button>
+            </div>
           </div>
         </div>
       </div>
@@ -212,6 +432,17 @@
       <div class="card">
         <h2>Últimas Vendas / Comandas</h2>
         <div id="salesList" class="list"></div>
+      </div>
+
+      <!-- Faixa de Avaliações Verificadas (4★ e 5★ — rolagem suave direita → esquerda) -->
+      <div id="verifiedReviewsCard" class="card reviews-strip-card hidden">
+        <div class="reviews-strip-head">
+          <strong>★ Avaliações Verificadas (4★ e 5★)</strong>
+          <small class="muted">Relatos reais registrados na plataforma</small>
+        </div>
+        <div class="reviews-marquee-wrap">
+          <div id="verifiedReviewsTrack" class="reviews-track is-marquee"></div>
+        </div>
       </div>
     </section>
 
@@ -225,10 +456,14 @@
               <label class="field">Barbeiro
                 <select id="apptBarber" required></select>
               </label>
-              <label class="field">Serviço
-                <select id="apptService" required></select>
+              <label class="field">Serviço Principal
+                <div style="display:flex;gap:6px;">
+                  <select id="apptService" required style="flex:1;min-width:0;"></select>
+                  <button id="btnAddApptExtraSvc" class="btn btn-sm" type="button" title="Somar outro serviço ao agendamento">+ Somar</button>
+                </div>
               </label>
             </div>
+            <div id="apptExtraServicesBox" class="appt-extra-svcs hidden"></div>
             <div class="form-row">
               <label class="field">Cliente Cadastrado (opcional)
                 <select id="apptClient"><option value="">— Cliente Avulso —</option></select>
@@ -242,7 +477,7 @@
                 <input id="apptClientPhone" type="tel" placeholder="11999998888">
               </label>
               <label class="field">Data e Hora
-                <input id="apptDateTime" type="datetime-local" required>
+                <input id="apptDateTime" type="datetime-local" min="2020-01-01T00:00" max="2099-12-31T23:59" required>
               </label>
             </div>
             <label class="field" style="margin-bottom:10px;">Observações para o Barbeiro
@@ -259,16 +494,16 @@
               <label class="field">Barbeiro
                 <select id="blockBarber" required></select>
               </label>
-              <label class="field">Motivo
+              <label class="field">Motivo (texto)
                 <input id="blockReason" type="text" value="Almoço / Folga" required>
               </label>
             </div>
             <div class="form-row">
               <label class="field">Início
-                <input id="blockStart" type="datetime-local" required>
+                <input id="blockStart" type="datetime-local" min="2020-01-01T00:00" max="2099-12-31T23:59" required>
               </label>
               <label class="field">Fim
-                <input id="blockEnd" type="datetime-local" required>
+                <input id="blockEnd" type="datetime-local" min="2020-01-01T00:00" max="2099-12-31T23:59" required>
               </label>
             </div>
             <button class="btn" type="submit" style="width:100%;">Bloquear Intervalo</button>
@@ -277,11 +512,35 @@
         </div>
       </div>
 
+      <!-- Calendário Mensal Interativo + Horários Disponíveis -->
+      <div class="card" id="agendaCalendarCard">
+        <div class="cal-head">
+          <div>
+            <h2 style="margin:0;">Calendário Mensal &amp; Horários Disponíveis</h2>
+            <small class="muted"><span class="cal-leg is-free">● Livre</span> <span class="cal-leg is-full">● Lotado / Fechado</span> <span class="cal-leg is-off">● Folga</span></small>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <button id="btnCalPrev" class="btn btn-sm" type="button">‹</button>
+            <strong id="calMonthTitle" style="min-width:130px;text-align:center;"></strong>
+            <button id="btnCalNext" class="btn btn-sm" type="button">›</button>
+          </div>
+        </div>
+        <div id="calGrid" class="cal-grid"></div>
+        <div id="calDayPanel" class="cal-day-panel hidden">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+            <strong id="calSelectedDayTitle">Horários Disponíveis</strong>
+            <button id="btnToggleDayClosed" class="btn btn-sm" type="button">Fechar / Liberar Agenda do Dia</button>
+          </div>
+          <div id="calSlotsGrid" class="cal-slots-grid"></div>
+          <div id="calDayEventsList" class="cal-day-events"></div>
+        </div>
+      </div>
+
       <div class="card">
         <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
           <h2 style="margin:0;">Agenda de Atendimentos</h2>
           <div style="display:flex;flex-wrap:wrap;gap:7px;align-items:center;">
-            <input id="filterDate" type="date" style="width:auto;">
+            <input id="filterDate" type="date" min="2020-01-01" max="2099-12-31" style="width:auto;">
             <select id="filterBarber" style="width:auto;"><option value="">Todos barbeiros</option></select>
             <button id="btnClearFilter" class="btn btn-sm" type="button">Todos</button>
           </div>
@@ -292,6 +551,13 @@
 
     <!-- TAB: CLIENTES -->
     <section id="panel-clientes" class="tab-panel hidden">
+      <div class="tab-kpi-strip">
+        <div class="kpi">
+          <div class="kpi-label">Total de Clientes Cadastrados</div>
+          <div id="kpiClients" class="kpi-value">0</div>
+          <div class="kpi-sub">Base ativa de clientes &amp; fidelidade</div>
+        </div>
+      </div>
       <div class="card">
         <h2>Cadastrar Cliente</h2>
         <form id="clientForm">
@@ -299,27 +565,69 @@
             <label class="field">Nome Completo
               <input id="clientName" type="text" required placeholder="Ex: Lucas Pereira">
             </label>
-            <label class="field">WhatsApp / Telefone
-              <input id="clientPhone" type="tel" placeholder="11999998888">
+            <label class="field">WhatsApp / Telefone (máx. 11 dígitos)
+              <input id="clientPhone" type="tel" maxlength="15" placeholder="(32) 99999-8888">
             </label>
+            <label class="field">Data de Nascimento (DD/MM)
+              <input id="clientBirthday" type="text" maxlength="5" placeholder="Ex: 03/12">
+            </label>
+          </div>
+          <div class="form-row">
             <label class="field">Preferência de Corte
               <input id="clientNotes" type="text" placeholder="Social na 2, barba quadrada">
             </label>
+            <label class="field">Foto / Avatar do Cliente (opcional)
+              <input id="clientAvatarFile" type="file" accept="image/png,image/jpeg,image/webp">
+            </label>
+            <div style="display:flex;align-items:flex-end;">
+              <label class="split-check-label" style="margin-bottom:8px;">
+                <input id="clientAutoBday" type="checkbox" checked>
+                <span class="split-dot"></span>
+                <span>Mensagem automática de aniversário</span>
+              </label>
+            </div>
           </div>
           <button class="btn btn-primary" type="submit">Salvar Cliente</button>
         </form>
       </div>
       <div class="card">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;">
-          <h2 style="margin:0;">Clientes, Histórico &amp; Fidelidade</h2>
-          <input id="clientSearch" type="search" placeholder="Buscar cliente..." style="max-width:220px;">
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;">
+          <h2 style="margin:0;">Clientes, Insígnias &amp; Fidelidade</h2>
+          <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
+            <select id="clientSortSelect" style="width:auto;font-size:0.8rem;">
+              <option value="recent">Ordem: Data de Cadastro</option>
+              <option value="name">Ordem: Nome (A–Z)</option>
+              <option value="loyalty">Ordem: Mais Cortes / VIP</option>
+            </select>
+            <input id="clientSearch" type="search" placeholder="Buscar cliente..." style="max-width:190px;">
+            <button id="btnBdayTemplates" class="btn btn-sm" type="button">Mensagens de Aniversário</button>
+          </div>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;font-size:0.78rem;">
+          <div class="muted">Insígnias: ★ Novo · ✦ Fiel 10+ · ◆ Super Fiel 20+ · ♛ VIP 30+ · ⚡ Master 40+</div>
+          <label class="split-check-label" style="font-size:0.76rem;">
+            <input id="chkPrintBadges" type="checkbox" checked>
+            <span class="split-dot"></span>
+            <span>Imprimir insígnias nos comprovantes</span>
+          </label>
         </div>
         <div id="clientsList" class="list"></div>
+        <div id="clientsPager" class="clients-pager"></div>
       </div>
     </section>
 
     <!-- TAB: CAIXA & COMISSOES -->
     <section id="panel-caixa" class="tab-panel hidden">
+      <div class="tab-kpi-strip">
+        <div class="kpi kpi-finance-restricted">
+          <div class="kpi-label-row">
+            <span class="kpi-label">🔒 Faturamento do Mês (Área Restrita — Caixa &amp; Comissões)</span>
+            <span id="financeLockBadge" class="lock-pill">🔓 Modo Dono (Desktop Liberado)</span>
+          </div>
+          <div id="kpiCashMonth" class="kpi-value">R$ 0,00</div>
+          <div id="kpiPendingSales" class="kpi-sub">Pendentes (Fiado): R$ 0,00</div>
+        </div>
+      </div>
       <div class="grid-2">
         <div class="card">
           <h2>💸 Confirmar Baixa de Comissão (QR / Código 3 min)</h2>
@@ -327,7 +635,10 @@
           <form id="confirmPayoutForm">
             <div class="form-row">
               <label class="field">Código de 6 dígitos (ou token QR)
-                <input id="payoutConfirmCode" type="text" required placeholder="Ex: 482910">
+                <div style="display:flex;gap:6px;">
+                  <input id="payoutConfirmCode" type="text" required placeholder="Ex: 482910" style="flex:1;min-width:0;">
+                  <button id="btnScanPayoutQr" class="btn btn-sm" type="button" title="Ler QR Code com a câmera">📷 Ler QR</button>
+                </div>
               </label>
               <label class="field">Pago via
                 <select id="payoutConfirmMethod">
@@ -336,6 +647,11 @@
                   <option value="cartao_debito">Transferência / Débito</option>
                   <option value="outros">Outros</option>
                 </select>
+              </label>
+            </div>
+            <div id="payoutOtherDescWrap" class="hidden" style="margin-bottom:10px;">
+              <label class="field">Descrição (Outros — opcional)
+                <input id="payoutOtherDesc" type="text" placeholder="Ex: Vale, permuta, depósito...">
               </label>
             </div>
             <button class="btn btn-primary" type="submit" style="width:100%;">✓ Confirmar Pagamento &amp; Salvar Comprovante</button>
@@ -362,12 +678,24 @@
                 </select>
               </label>
             </div>
-            <div class="form-row">
-              <label class="field">Descrição
-                <input id="cashDesc" type="text" required placeholder="Ex: Conta de luz">
+            <div id="cashOutOriginWrap" class="form-row hidden">
+              <label class="field">Origem da Saída
+                <select id="cashOutOrigin">
+                  <option value="geral">Despesa Geral</option>
+                  <option value="produto">Baixa de Produto do Estoque</option>
+                  <option value="servico">Serviço Interno (ex: corte equipe)</option>
+                </select>
               </label>
-              <label class="field">Valor (R$)
-                <input id="cashAmount" type="number" step="0.01" min="0.01" required placeholder="50.00">
+              <label id="cashOutItemWrap" class="field hidden">Selecionar Item (dá baixa automática)
+                <select id="cashOutItemSelect"></select>
+              </label>
+            </div>
+            <div class="form-row">
+              <label class="field">Descrição (quem / motivo)
+                <input id="cashDesc" type="text" required placeholder="Ex: Conta de luz ou retirada de pomada">
+              </label>
+              <label class="field">Valor (R$ — digitação automática em centavos)
+                <input id="cashAmount" type="text" inputmode="numeric" required placeholder="0,00">
               </label>
             </div>
             <button class="btn btn-primary" type="submit">Registrar no Caixa</button>
@@ -408,19 +736,35 @@
               </label>
             </div>
             <div class="form-row">
-              <label class="field">Comissão (%)
-                <input id="barberComm" type="number" min="0" max="100" value="50" required>
+              <label class="field">Comissão Inteira (0% a 100%)
+                <input id="barberComm" type="text" inputmode="numeric" maxlength="3" value="50" required placeholder="Ex: 50">
               </label>
-              <label class="field">Senha Pessoal do Barbeiro (PIN)
-                <input id="barberPin" type="password" placeholder="Mín. 4 dígitos (ex: 1234)">
+              <label class="field">Senha Pessoal do Barbeiro (mín. 4 dígitos)
+                <div class="pwd-wrap">
+                  <input id="barberPin" type="password" placeholder="Mín. 4 dígitos (ex: 1234)">
+                  <button type="button" class="pwd-eye-btn" data-toggle-pwd="barberPin" aria-label="Visualizar senha do barbeiro"></button>
+                </div>
               </label>
             </div>
             <div class="form-row">
               <label class="field">Especialidade
                 <input id="barberSpec" type="text" placeholder="Degradê, Barba, Navalha">
               </label>
-              <label class="field">Chave Pix do Barbeiro (opcional)
-                <input id="barberPix" type="text" placeholder="Para repasse de comissão">
+              <label class="field">Aniversário (DD/MM)
+                <input id="barberBirthday" type="text" maxlength="5" placeholder="Ex: 02/12">
+              </label>
+            </div>
+            <div class="form-row" style="margin-bottom:10px;">
+              <label class="field">Tipo da Chave Pix
+                <select id="barberPixType">
+                  <option value="cpf">CPF (11 dígitos)</option>
+                  <option value="phone">Telefone / WhatsApp</option>
+                  <option value="email">E-mail</option>
+                  <option value="random">Chave Aleatória</option>
+                </select>
+              </label>
+              <label class="field" style="flex:2;">Chave Pix do Barbeiro (opcional)
+                <input id="barberPix" type="text" maxlength="77" placeholder="000.000.000-00">
               </label>
             </div>
             <div style="display:flex;gap:8px;">
@@ -428,42 +772,70 @@
               <button id="btnCancelBarberEdit" class="btn hidden" type="button">Cancelar</button>
             </div>
           </form>
-          <div id="barbersList" class="list"></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+            <strong style="font-size:0.84rem;">Equipe Cadastrada</strong>
+            <input id="barberSearchInput" type="search" placeholder="Pesquisar barbeiro..." style="max-width:190px;padding:5px 9px;font-size:0.8rem;">
+          </div>
+          <div id="barbersList" class="list compact-scroll-list"></div>
         </div>
 
         <div class="card">
-          <h2>Catálogo Numerado de Serviços (1, 2, 3...)</h2>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+            <h2 style="margin:0;">Catálogo de Serviços (Numeração Automática)</h2>
+            <button id="btnUndoService" class="btn btn-sm hidden" type="button">↩ Desfazer Exclusão</button>
+          </div>
           <form id="serviceForm" style="margin-bottom:14px;">
+            <input id="serviceCodeNum" type="hidden">
             <div class="form-row">
-              <label class="field">Nº
-                <input id="serviceCodeNum" type="number" min="1" placeholder="Auto">
-              </label>
-              <label class="field">Serviço
+              <label class="field" style="flex:2;">Nome do Serviço
                 <input id="serviceName" type="text" required placeholder="Ex: Platinado + Corte">
               </label>
             </div>
             <div class="form-row">
-              <label class="field">Preço (R$)
-                <input id="servicePrice" type="number" step="0.01" min="0" required placeholder="45.00">
+              <label class="field">Preço (R$ — digitação em centavos)
+                <input id="servicePrice" type="text" inputmode="numeric" required placeholder="45,00">
               </label>
-              <label class="field">Duração (min)
-                <input id="serviceDuration" type="number" min="5" max="300" value="30" required>
+              <label class="field">Duração Média (até 24h)
+                <select id="serviceDuration" required>
+                  <option value="15">15 minutos</option>
+                  <option value="20">20 minutos</option>
+                  <option value="30" selected>30 minutos</option>
+                  <option value="40">40 minutos</option>
+                  <option value="45">45 minutos</option>
+                  <option value="60">1 hora (60 min)</option>
+                  <option value="90">1 hora e 30 min</option>
+                  <option value="120">2 horas</option>
+                  <option value="180">3 horas</option>
+                  <option value="240">4 horas</option>
+                  <option value="480">8 horas</option>
+                  <option value="1440">24 horas (máx.)</option>
+                </select>
               </label>
             </div>
             <button class="btn btn-primary" type="submit">Adicionar Serviço</button>
           </form>
-          <div id="servicesList" class="list"></div>
+          <div id="servicesList" class="list compact-scroll-list"></div>
         </div>
       </div>
     </section>
 
-    <!-- TAB: ESTOQUE (COM CODIGO DE BARRAS / QR) -->
+    <!-- TAB: ESTOQUE (COM PESQUISA, CAIXAS X UNIDADES, SEM SETINHAS & HISTORICO) -->
     <section id="panel-estoque" class="tab-panel hidden">
+      <div class="tab-kpi-strip">
+        <div class="kpi">
+          <div class="kpi-label">Produtos Cadastrados &amp; Status do Estoque</div>
+          <div id="kpiStockCount" class="kpi-value">0</div>
+          <div id="kpiStockAlert" class="kpi-sub">Estoque OK</div>
+        </div>
+      </div>
       <div class="card">
-        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
-          <h2 id="stockFormTitle" style="margin:0;">Cadastrar / Editar Produto no Estoque</h2>
-          <div style="display:flex;gap:6px;">
-            <input id="barcodeQuickFind" type="text" placeholder="Bipar código de barras / QR..." style="max-width:210px;">
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+          <h2 id="stockFormTitle" style="margin:0;">Cadastrar / Editar ou Acrescentar Produto</h2>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <select id="stockQuickPick" style="max-width:220px;font-size:0.8rem;">
+              <option value="">+ Cadastrar Novo Produto</option>
+            </select>
+            <input id="barcodeQuickFind" type="text" maxlength="64" placeholder="Bipar código de barras / QR..." style="max-width:190px;">
             <button id="btnScanBarcode" class="btn btn-sm" type="button">📷 Câmera</button>
           </div>
         </div>
@@ -473,33 +845,66 @@
             <label class="field">Produto
               <input id="stockName" type="text" required placeholder="Ex: Pomada Matte 150g">
             </label>
-            <label class="field">Código de Barras / QR Code
-              <input id="stockBarcode" type="text" placeholder="7891000...">
+            <label class="field">Código de Barras / QR Code (máx. 64)
+              <input id="stockBarcode" type="text" maxlength="64" placeholder="7891000...">
             </label>
             <label class="field">SKU
-              <input id="stockSku" type="text" placeholder="POM-01">
+              <input id="stockSku" type="text" maxlength="24" placeholder="POM-01">
             </label>
           </div>
           <div class="form-row">
-            <label class="field">Qtd Atual
-              <input id="stockQty" type="number" min="0" value="5" required>
+            <label class="field">Modo de Entrada
+              <select id="stockEntryMode">
+                <option value="unit">Por Unidade</option>
+                <option value="box">Por Caixa Fechada (Caixas × Un.)</option>
+              </select>
             </label>
-            <label class="field">Alerta Mínimo
-              <input id="stockMin" type="number" min="0" value="3" required>
+            <label id="stockBoxWrap" class="field hidden">Unidades por Caixa
+              <input id="stockUnitsPerBox" type="text" inputmode="numeric" maxlength="4" value="12" placeholder="Ex: 12">
             </label>
-            <label class="field">Preço de Venda (R$)
-              <input id="stockSalePrice" type="number" step="0.01" min="0" value="45.00">
+            <label class="field"><span id="stockQtyLabel">Quantidade Atual (unidades)</span>
+              <input id="stockQty" type="text" inputmode="numeric" maxlength="6" value="5" required>
             </label>
           </div>
-          <div style="display:flex;gap:8px;">
+          <div class="form-row">
+            <label class="field">Preço de Custo (R$)
+              <input id="stockCostPrice" type="text" inputmode="numeric" placeholder="0,00">
+            </label>
+            <label class="field">Margem de Lucro (%)
+              <input id="stockProfitMargin" type="text" inputmode="numeric" maxlength="3" placeholder="Ex: 50">
+            </label>
+            <label class="field">Preço de Venda (R$ — auto ou manual)
+              <input id="stockSalePrice" type="text" inputmode="numeric" value="45,00">
+            </label>
+          </div>
+          <div class="form-row" style="align-items:center;">
+            <label class="field">Alerta Mínimo (unidades)
+              <input id="stockMin" type="text" inputmode="numeric" maxlength="5" value="3" required>
+            </label>
+            <div style="display:flex;align-items:center;gap:8px;flex:2;flex-wrap:wrap;">
+              <label class="split-check-label" style="font-size:0.78rem;">
+                <input id="chkGlobalMargin" type="checkbox">
+                <span class="split-dot"></span>
+                <span>Aplicar margem padrão (%) em todos os novos produtos</span>
+              </label>
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button class="btn btn-primary" type="submit">Salvar Produto</button>
+            <button id="btnAddStockQty" class="btn btn-ok hidden" type="button">+ Acrescentar ao Estoque Atual</button>
             <button id="btnCancelStockEdit" class="btn hidden" type="button">Cancelar Edição</button>
           </div>
         </form>
       </div>
-      <div class="card">
-        <h2>Itens em Estoque</h2>
-        <div id="stockList" class="list"></div>
+      <div class="grid-2">
+        <div class="card">
+          <h2>Itens em Estoque</h2>
+          <div id="stockList" class="list compact-scroll-list"></div>
+        </div>
+        <div class="card">
+          <h2>Histórico de Entradas &amp; Saídas</h2>
+          <div id="stockHistoryList" class="list compact-scroll-list"><div class="muted">As movimentações de estoque aparecem aqui automaticamente.</div></div>
+        </div>
       </div>
     </section>
 
@@ -526,34 +931,107 @@
               </label>
             </div>
             <div class="form-row">
-              <label class="field">Chave Pix da SUA Barbearia
-                <input id="setPixKey" type="text" placeholder="CPF, CNPJ, E-mail ou Aleatória">
+              <label class="field">Tipo Chave Pix
+                <select id="setPixType">
+                  <option value="cpf">CPF</option>
+                  <option value="cnpj">CNPJ</option>
+                  <option value="phone">Telefone</option>
+                  <option value="email">E-mail</option>
+                  <option value="random">Aleatória</option>
+                </select>
+              </label>
+              <label class="field">Chave Pix Principal (ou extras separadas por ;)
+                <input id="setPixKey" type="text" placeholder="000.000.000-00">
               </label>
               <label class="field">Titular Pix (máx 25)
                 <input id="setPixName" type="text" maxlength="25">
               </label>
-              <label class="field">Cidade Pix (máx 15)
+              <label class="field">Cidade Pix¹ (máx 15)
                 <input id="setPixCity" type="text" maxlength="15" value="BRASIL">
               </label>
             </div>
             <div class="form-row">
-              <label class="field">WhatsApp do Dono (alertas 1-clique)
-                <input id="setOwnerWa" type="tel" placeholder="11999998888">
+              <label class="field">WhatsApp do Dono² (ou 2º dono separado por ;)
+                <input id="setOwnerWa" type="tel" maxlength="34" placeholder="(32) 99999-8888">
               </label>
-              <label class="field">Webhook WhatsApp API (opcional)
-                <input id="setWaWebhook" type="url" placeholder="https://seu-webhook-whatsapp...">
+              <label class="field">Aniversário do Dono (DD/MM)
+                <input id="setOwnerBirthday" type="text" maxlength="5" placeholder="Ex: 02/12">
+              </label>
+              <label class="field">Webhook WhatsApp API³
+                <input id="setWaWebhook" type="url" placeholder="Opcional (pode deixar em branco)">
               </label>
             </div>
             <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;">
               <button class="btn btn-primary" type="submit">Salvar Configurações</button>
-              <button id="btnExportLgpd" class="btn" type="button">⬇ Backup LGPD (JSON)</button>
+              <button id="btnExportLgpd" class="btn" type="button">⬇ Backup JSON⁴</button>
+              <button id="btnGoogleBackup" class="btn" type="button">☁ Backup Conta Google⁴</button>
+            </div>
+            <div class="config-footnotes">
+              <div><strong>¹ Cidade Pix:</strong> nome da sua cidade exigido pelo padrão Pix do Banco Central para gerar QR Code válido.</div>
+              <div><strong>² WhatsApp do Dono:</strong> número que recebe alertas de agendamento e resumos em 1 clique.</div>
+              <div><strong>³ Webhook WhatsApp API:</strong> integração técnica opcional para disparo automático 100% em servidor (pode deixar vazio).</div>
+              <div><strong>⁴ Backup LGPD / Google:</strong> baixe seu arquivo de segurança local ou conecte sua conta Google em produção para backup automático na nuvem.</div>
             </div>
           </form>
         </div>
 
         <div class="card">
-          <h2>🔐 Senha Mestra de Segurança &amp; Atualização Automática</h2>
-          <p class="muted">Exigida para excluir/desativar barbeiros, excluir produtos ou alterar caixa/vendas (padrão inicial: sua senha de login).</p>
+          <h2>🎨 Layouts &amp; Estilo Visual</h2>
+          <p class="muted">Escolha o tema visual da sua barbearia (aplicado na hora em todas as telas):</p>
+          <select id="themeSelect" class="hidden" title="Tema de Cores">
+            <option value="barber-gold">Barbearia Gold</option>
+            <option value="esmeralda-fosca">Esmeralda Fosca</option>
+            <option value="noite-nexus">Noite Nexus</option>
+            <option value="mogno-classico">Mogno Clássico</option>
+            <option value="daylight">Claro Daylight</option>
+          </select>
+          <div class="layout-chips" id="layoutChips">
+            <button type="button" class="layout-chip" data-layout-theme="barber-gold">Barbearia Gold</button>
+            <button type="button" class="layout-chip" data-layout-theme="esmeralda-fosca">Esmeralda Fosca</button>
+            <button type="button" class="layout-chip" data-layout-theme="noite-nexus">Noite Nexus</button>
+            <button type="button" class="layout-chip" data-layout-theme="mogno-classico">Mogno Clássico</button>
+            <button type="button" class="layout-chip" data-layout-theme="daylight">Claro Daylight</button>
+          </div>
+          <div class="form-row" style="margin-top:12px;">
+            <label class="field">Estilo do Nome no Topo
+              <select id="shopNameGradientSelect">
+                <option value="is-neon-nexus">Nexus Neon (Ciano &amp; Ouro)</option>
+                <option value="is-neon-gold">Ouro Metálico Imperial</option>
+                <option value="is-neon-silver">Prata &amp; Ciano Elétrico</option>
+                <option value="is-neon-emerald">Esmeralda Neon</option>
+                <option value="is-neon-clean">Branco Puro Clássico</option>
+              </select>
+            </label>
+            <label class="field">Símbolo ao lado do Nome
+              <select id="shopIconSelect">
+                <option value="mustache">Bigode Clássico</option>
+                <option value="crown">Coroa Real</option>
+                <option value="scissors">Tesoura &amp; Navalha</option>
+                <option value="star">Estrela VIP</option>
+                <option value="razor">Navalha Imperial</option>
+                <option value="none">Sem símbolo</option>
+              </select>
+            </label>
+          </div>
+          <div id="shopPreviewBox" class="shop-preview-box">
+            <small class="muted">Prévia ao vivo do topo:</small>
+            <div class="shop-preview-live"><span id="shopPreviewIcon"></span><span id="shopPreviewText" class="brand-shop-title is-neon-nexus">Barbearia Império Real</span></div>
+          </div>
+          <hr style="border:0;border-top:1px solid var(--border);margin:14px 0;">
+          <h2>🔐 Senhas Separadas &amp; Senha Mestra (#)</h2>
+          <p class="muted"><strong># Senha Mestra:</strong> usada para autorizar alterações de senhas/PINs, exclusões críticas e edições de vendas. Na distribuição final, Caixa e Cadastro de Barbeiro exigem PINs separados.</p>
+          <div class="form-row" style="margin-bottom:10px;">
+            <label class="field">Senha Caixa &amp; Comissões
+              <input id="pinFinanceInput" type="password" placeholder="PIN financeiro (4+)">
+            </label>
+            <label class="field">Senha Cadastro de Barbeiro
+              <input id="pinBarberAdminInput" type="password" placeholder="PIN equipe (4+)">
+            </label>
+            <div style="display:flex;align-items:flex-end;">
+              <button id="btnSaveAreaPins" class="btn btn-sm btn-primary" type="button" style="width:100%;">Salvar PINs</button>
+            </div>
+          </div>
+          <div id="pinValidationMsg" class="field-error-msg hidden">Preencha os campos indicados em vermelho (mín. 4 dígitos).</div>
           <form id="adminPinForm" style="margin-bottom:14px;">
             <div class="form-row">
               <label class="field">Senha Atual (ou senha de login)
@@ -577,7 +1055,17 @@
       </div>
 
       <div class="card">
-        <h2>Planos Transparentes — 15 Dias Grátis + Empresas Modular</h2>
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;">
+          <div>
+            <h2 style="margin:0;">Planos Transparentes — 15 Dias Grátis + Semestral &amp; Anual</h2>
+            <small class="muted">Escolha o ciclo abaixo para ver o desconto progressivo. Ativação automática vinculada à sua conta após confirmação do pagamento.</small>
+          </div>
+          <div class="plan-cycle-pills" id="planCyclePills">
+            <button type="button" class="layout-chip is-active" data-plan-cycle="monthly">Mensal</button>
+            <button type="button" class="layout-chip" data-plan-cycle="semiannual">Semestral (10% OFF)</button>
+            <button type="button" class="layout-chip" data-plan-cycle="annual">Anual (18% OFF)</button>
+          </div>
+        </div>
         <div id="plansGrid" class="grid-4" style="margin-bottom:14px;"></div>
 
         <div style="padding:14px;border-radius:12px;background:var(--surface-2);border:1px solid var(--gold);">
@@ -599,6 +1087,7 @@
               <button id="btnActivateModular" class="btn btn-sm btn-primary" type="button">Ativar Rede via Pix Oficial</button>
             </div>
           </div>
+          <p class="muted" style="font-size:0.75rem;margin:8px 0 0;">✓ Todos os planos incluem <strong>atualizações gratuitas e automáticas</strong> (sem custo adicional, sempre na versão mais recente) e suporte integrado Nexus IA.</p>
         </div>
       </div>
     </section>
@@ -707,6 +1196,120 @@
       <button class="btn btn-primary" data-close="modalTour" type="button" style="width:100%;">Começar!</button>
     </div>
   </div>
+
+  <!-- Rodapé Profissional: Direitos Reservados, Selos Verificados Reais & Instalar Aplicativo -->
+  <footer class="ub-trust-footer">
+    <div class="ub-footer-inner">
+      <div class="ub-footer-badges">
+        <span class="trust-pill">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#34d399" stroke-width="2.2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          Dados Locais Criptografados · Privacidade LGPD
+        </span>
+        <span class="trust-pill">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#38bdf8" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>
+          Pix EMV Bacen CRC16 Validado
+        </span>
+        <span class="trust-pill">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#facc15" stroke-width="2.2"><circle cx="12" cy="12" r="10"/><path d="M9 12l2 2 4-4"/></svg>
+          Backup JSON Local · Cofre Pós-Cancelamento
+        </span>
+      </div>
+      <div class="ub-footer-actions">
+        <button id="btnOpenInstallModal" class="btn btn-sm btn-primary" type="button">⬇ Instalar Aplicativo (Desktop / Celular)</button>
+        <button id="btnOpenSupportTicket" class="btn btn-sm" type="button">💬 Suporte &amp; Atendimento Nexus IA</button>
+        <button id="btnInstallPwa" class="hidden" type="button"></button>
+      </div>
+      <div class="ub-footer-copy">
+        © 2026 <strong>UltraBarber · Nexus IA</strong> — Todos os direitos reservados.
+        <a href="/privacidade.html">Privacidade</a> · <a href="/termos.html">Termos</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- MODAL: ATENDIMENTO AO CLIENTE -> ENCAMINHA DIRETO PARA NEXUS COLLAB HUB (MULTI-IA) -->
+  <div id="modalSupportChat" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3>💬 Atendimento &amp; Suporte Nexus IA</h3>
+        <button class="btn btn-sm btn-ghost" data-close="modalSupportChat" type="button">✕</button>
+      </div>
+      <p class="muted">Sua dúvida, sugestão ou relato de erro vai direto para a nossa fila inteligente Nexus Multi-IA.</p>
+      <form id="supportTicketForm">
+        <label class="field" style="margin-bottom:8px;">Seu Nome
+          <input id="supTickName" type="text" required placeholder="Seu nome">
+        </label>
+        <div class="form-row" style="margin-bottom:8px;">
+          <label class="field">WhatsApp (máx. 11 dígitos)
+            <input id="supTickWa" type="tel" maxlength="15" placeholder="(32) 99999-8888">
+          </label>
+          <label class="field">E-mail (informe WhatsApp ou E-mail)
+            <input id="supTickEmail" type="email" placeholder="voce@email.com">
+          </label>
+        </div>
+        <label class="field" style="margin-bottom:8px;">Assunto / Dúvida Frequente
+          <select id="supTickSubject" required>
+            <option value="Dúvida sobre Agenda e Horários">Dúvida sobre Agenda e Horários</option>
+            <option value="Dúvida sobre Caixa e Comissões">Dúvida sobre Caixa e Comissões</option>
+            <option value="Dúvida sobre Pix e Planos">Dúvida sobre Pix e Planos</option>
+            <option value="Relatar Erro ou Bug">Relatar Erro ou Bug</option>
+            <option value="Reclamação">Reclamação</option>
+            <option value="Sugestão de Melhoria">Sugestão de Melhoria</option>
+          </select>
+        </label>
+        <div id="supFaqHint" class="sup-faq-hint"></div>
+        <label class="field" style="margin-bottom:10px;">Mensagem
+          <textarea id="supTickMsg" rows="3" required placeholder="Descreva sua dúvida ou problema..."></textarea>
+        </label>
+        <button class="btn btn-primary" type="submit" style="width:100%;">Enviar para Atendimento Nexus IA</button>
+      </form>
+      <div id="supTickStatus" class="muted" style="margin-top:8px;font-size:0.82rem;"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: INSTALAR APLICATIVO (DESKTOP / CELULAR / PLAY STORE) -->
+  <div id="modalInstallApp" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3>⬇ Instalar UltraBarber (Desktop &amp; Celular)</h3>
+        <button class="btn btn-sm btn-ghost" data-close="modalInstallApp" type="button">✕</button>
+      </div>
+      <p class="muted">Escolha como prefere instalar o UltraBarber no seu computador ou celular:</p>
+      <div class="install-grid">
+        <div class="install-card">
+          <strong>💻 Computador (Windows / Mac)</strong>
+          <small class="muted">Instalação direta como aplicativo nativo na área de trabalho.</small>
+          <button id="btnModalInstallDesktop" class="btn btn-sm btn-primary" type="button" style="margin-top:8px;width:100%;">Instalar no Desktop</button>
+        </div>
+        <div class="install-card">
+          <strong>📱 Celular (Android / iOS)</strong>
+          <small class="muted">Envie o link seguro para o seu WhatsApp ou acesse pela Play Store (em breve).</small>
+          <div style="display:flex;gap:6px;margin-top:8px;">
+            <input id="installWaPhone" type="tel" placeholder="WhatsApp (DDD+Nº)" style="flex:1;min-width:0;">
+            <button id="btnSendInstallWa" class="btn btn-sm btn-ok" type="button">Enviar</button>
+          </div>
+          <a href="https://play.google.com/store" target="_blank" rel="noopener" class="btn btn-sm" style="margin-top:6px;width:100%;text-align:center;">Google Play Store (Em breve)</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Widget Festivo de Aniversário (Canto inferior ESQUERDO — nunca sobrepõe pagamento!) -->
+  <aside id="birthdayWidget" class="birthday-widget hidden" aria-live="polite">
+    <div class="bday-balloons" aria-hidden="true">
+      <span class="b-bal b1"></span>
+      <span class="b-bal b2"></span>
+      <span class="b-bal b3"></span>
+      <span class="b-bal b4"></span>
+    </div>
+    <div class="bday-card">
+      <img src="/birthday-cake-3d.jpg" alt="Bolo de Aniversário" class="bday-cake-img">
+      <div class="bday-copy">
+        <strong>Aniversário hoje!</strong>
+        <span id="bdayNames">Isaías</span>
+      </div>
+      <button id="btnCloseBday" class="bday-close" type="button" aria-label="Fechar aviso de aniversário">✕</button>
+    </div>
+  </aside>
 
   <div id="toast" class="toast hidden" role="status"></div>
   <script src="/app.js"></script>

@@ -1,5 +1,5 @@
 'use strict';
-const CACHE_NAME = 'ultrabarber-shell-v2.0.0';
+const CACHE_NAME = 'ultrabarber-shell-v2.8.0';
 const SHELL_ASSETS = [
   '/',
   '/index.html',
@@ -10,6 +10,8 @@ const SHELL_ASSETS = [
   '/manifest.webmanifest',
   '/icon-192.png',
   '/icon-512.png',
+  '/demo-barbershop-bg.jpg',
+  '/birthday-cake-3d.jpg',
   '/privacidade.html',
   '/termos.html'
 ];

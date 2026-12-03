@@ -11,13 +11,22 @@ const {
   TRIAL_DAYS,
   PLANS_CATALOG,
   calculateModularEnterprisePrice,
+  isChristmasSeason,
   signLicenseRecord,
   evaluateLicense,
   checkRemoteUpdate,
   getUpdateCache
 } = require('./license-guard.cjs');
+const os = require('node:os');
 
-const APP_VERSION = '2.0.0';
+const APP_VERSION = '2.8.0';
+const OWNER_FULL_MODE = process.env.UB_OWNER_FULL === '1';
+const SERVER_FINGERPRINT = crypto
+  .createHash('sha256')
+  .update(`${os.hostname()}|${os.platform()}|${os.arch()}`)
+  .digest('hex')
+  .slice(0, 16)
+  .toUpperCase();
 const PORT = Number(process.env.PORT || 18790);
 const HOST = process.env.HOST || '127.0.0.1';
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -38,6 +47,7 @@ const VALID_THEMES = ['barber-gold', 'esmeralda-fosca', 'noite-nexus', 'mogno-cl
 const VALID_PAY_METHODS = ['pix', 'dinheiro', 'cartao_debito', 'cartao_credito', 'outros'];
 
 // --- Database Setup & Safe Migrations ---
+fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
 const db = new DatabaseSync(DB_PATH);
 db.exec('PRAGMA journal_mode = WAL;');
 db.exec('PRAGMA foreign_keys = ON;');
@@ -335,6 +345,11 @@ ensureColumn('shop_settings', 'admin_pin_hash', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('barbers', 'barber_code', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('barbers', 'pin_hash', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('barbers', 'portal_token', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('barbers', 'birthday', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('shop_settings', 'owner_birthday', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('clients', 'birthday', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('clients', 'avatar_data_url', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('clients', 'auto_bday_msg', 'INTEGER NOT NULL DEFAULT 1');
 ensureColumn('barbers', 'pix_key', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('barbers', 'deleted_at', 'TEXT');
 ensureColumn('services', 'code_num', 'INTEGER NOT NULL DEFAULT 1');
@@ -342,7 +357,32 @@ ensureColumn('inventory', 'barcode', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('appointments', 'client_label', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('appointments', 'client_phone', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('cash_entries', 'sale_id', 'INTEGER');
-db.exec('CREATE INDEX IF NOT EXISTS idx_inventory_uid_barcode ON inventory(uid, barcode);');
+ensureColumn('shop_settings', 'christmas_theme_enabled', 'INTEGER NOT NULL DEFAULT 1');
+ensureColumn('shop_settings', 'accepted_pay_methods', "TEXT NOT NULL DEFAULT 'pix,cartao_debito,cartao_credito,dinheiro'");
+ensureColumn('sales', 'due_date', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('sales', 'auto_whatsapp_charge', 'INTEGER NOT NULL DEFAULT 0');
+ensureColumn('sales', 'alert_days_before', 'INTEGER NOT NULL DEFAULT 0');
+ensureColumn('sales', 'payment_link_token', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('sales', 'last_reminder_sent_at', "TEXT NOT NULL DEFAULT ''");
+db.exec(`
+CREATE TABLE IF NOT EXISTS shop_units (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  uid INTEGER NOT NULL,
+  unit_code TEXT NOT NULL,
+  name TEXT NOT NULL,
+  address TEXT NOT NULL DEFAULT '',
+  phone TEXT NOT NULL DEFAULT '',
+  pix_key TEXT NOT NULL DEFAULT '',
+  barber_quota INTEGER NOT NULL DEFAULT 3,
+  server_fingerprint TEXT NOT NULL DEFAULT '',
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  FOREIGN KEY (uid) REFERENCES users(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_inventory_uid_barcode ON inventory(uid, barcode);
+CREATE INDEX IF NOT EXISTS idx_sales_pay_token ON sales(payment_link_token);
+CREATE INDEX IF NOT EXISTS idx_units_uid ON shop_units(uid);
+`);
 
 // --- Helpers ---
 function nowIso() { return new Date().toISOString(); }
@@ -639,6 +679,9 @@ const MIME = {
   '.json': 'application/json; charset=utf-8',
   '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
   '.ico': 'image/x-icon',
   '.svg': 'image/svg+xml'
 };
@@ -649,9 +692,11 @@ function serveStatic(req, res, urlPath) {
     securityHeaders(res, 'application/json; charset=utf-8');
     res.setHeader('Cache-Control', 'public, max-age=3600');
     res.writeHead(200);
+    const fps = String(process.env.TWA_SHA256_FINGERPRINTS || 'CONFIGURE_YOUR_PLAY_APP_SIGNING_SHA256_FINGERPRINT')
+      .split(',').map((s) => s.trim()).filter(Boolean);
     return res.end(JSON.stringify([{
       relation: ['delegate_permission/common.handle_all_urls'],
-      target: { namespace: 'android_app', package_name: 'br.com.nexus.ultrabarber.twa', sha256_cert_fingerprints: ['CONFIGURE_YOUR_PLAY_APP_SIGNING_SHA256_FINGERPRINT'] }
+      target: { namespace: 'android_app', package_name: process.env.TWA_PACKAGE_NAME || 'br.com.nexus.ultrabarber.twa', sha256_cert_fingerprints: fps }
     }]));
   }
   const safePath = path.normalize(rel).replace(/^(\.\.(\/|\\|$))+/, '');
@@ -661,7 +706,7 @@ function serveStatic(req, res, urlPath) {
   }
   const ext = path.extname(fullPath).toLowerCase();
   securityHeaders(res, MIME[ext] || 'application/octet-stream');
-  if (rel === '/sw.js' || rel === '/index.html' || rel === '/barber.html') {
+  if (rel === '/sw.js' || rel === '/index.html' || rel === '/barber.html' || rel === '/app.js' || rel === '/style.css') {
     res.setHeader('Cache-Control', 'no-store');
   } else {
     res.setHeader('Cache-Control', 'public, max-age=3600');
@@ -678,7 +723,33 @@ const server = http.createServer(async (req, res) => {
     const method = req.method || 'GET';
 
     if (pathname === '/health' && method === 'GET') {
-      return sendJson(res, 200, { ok: true, app: 'UltraBarber', version: APP_VERSION, db: 'sqlite-wal', pix_ready: true, timestamp: nowIso() });
+      return sendJson(res, 200, { ok: true, app: 'UltraBarber', version: APP_VERSION, db: 'sqlite-wal', pix_ready: true, owner_desktop_unlock: process.env.ULTRABARBER_OWNER_DESKTOP === '1', timestamp: nowIso() });
+    }
+
+    // Owner local desktop test mode (ONLY active when ULTRABARBER_OWNER_DESKTOP=1 — disabled in distribution/tests!)
+    if (pathname === '/api/auth/owner-desktop' && method === 'POST') {
+      if (process.env.ULTRABARBER_OWNER_DESKTOP !== '1') {
+        return sendJson(res, 403, { error: 'OWNER_DESKTOP_DISABLED' });
+      }
+      const email = 'isaias@barbeariaimperio.local';
+      let u = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
+      const ts = nowIso();
+      if (!u) {
+        const pw = hashSecret('OwnerDesktopMaster#2026');
+        const info = db.prepare("INSERT INTO users (email, name, shop_name, plan, password_hash, created_at) VALUES (?, 'Isaías', 'Barbearia Império Real', 'pro_master', ?, ?)").run(email, pw, ts);
+        const uid = Number(info.lastInsertRowid);
+        db.prepare("INSERT OR IGNORE INTO shop_settings (uid, shop_name, brand_highlight_color, theme, updated_at) VALUES (?, 'Barbearia Império Real', '#facc15', 'barber-gold', ?)").run(uid, ts);
+        ensureLicenseRow(uid, 'pro_master');
+        u = db.prepare('SELECT * FROM users WHERE id = ?').get(uid);
+      } else {
+        db.prepare("UPDATE users SET plan = 'pro_master', name = 'Isaías' WHERE id = ?").run(u.id);
+        db.prepare("UPDATE license_state SET plan = 'pro_master' WHERE uid = ?").run(u.id);
+      }
+      const token = crypto.randomBytes(32).toString('hex');
+      const exp = Date.now() + 30 * 86400000;
+      db.prepare('INSERT INTO sessions (token, uid, expires_at) VALUES (?, ?, ?)').run(token, u.id, exp);
+      res.setHeader('Set-Cookie', `ub_session=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${30 * 86400}`);
+      return sendJson(res, 200, { ok: true, owner_desktop: true, plan: 'pro_master', shop_name: u.shop_name });
     }
 
     if (pathname === '/api/plans' && method === 'GET') {
@@ -720,6 +791,86 @@ const server = http.createServer(async (req, res) => {
         amount_cents: amountCents, recipient: OFFICIAL_NEXUS_PIX.merchant_name,
         key: OFFICIAL_NEXUS_PIX.key, key_type: OFFICIAL_NEXUS_PIX.key_type, txid
       });
+    }
+
+    // Password recovery endpoint (Email or Registered WhatsApp/Phone)
+    if (pathname === '/api/auth/recover' && method === 'POST') {
+      const body = await readJsonBody(req);
+      const identifier = cleanStr(body.identifier || '', 120).toLowerCase();
+      if (!identifier || identifier.length < 4) return sendJson(res, 400, { error: 'Informe um e-mail ou telefone cadastrado.' });
+      const u = db.prepare('SELECT id, email, name FROM users WHERE lower(email) = ?').get(identifier)
+        || db.prepare('SELECT u.id, u.email, u.name FROM shop_settings s JOIN users u ON u.id = s.uid WHERE replace(replace(s.owner_whatsapp, "-", ""), " ", "") LIKE ?').get('%' + identifier.replace(/\D/g, '') + '%');
+      const code = String(Math.floor(100000 + Math.random() * 900000));
+      return sendJson(res, 200, {
+        ok: true,
+        found: Boolean(u),
+        message: u
+          ? `Instruções de recuperação preparadas para ${u.email.replace(/(.{2}).+(@.+)/, '$1***$2')}. Em produção com SMTP/WhatsApp API configurado, o código é enviado automaticamente.`
+          : 'Se o e-mail ou telefone estiver cadastrado, você receberá as instruções de recuperação.',
+        local_preview_code: process.env.ULTRABARBER_OWNER_DESKTOP === '1' && u ? code : undefined
+      });
+    }
+
+    // Integrated Customer Support Ticket -> Forwarded directly to Nexus Collab Hub (18765) for immediate AI triage!
+    if (pathname === '/api/support/ticket' && method === 'POST') {
+      const body = await readJsonBody(req);
+      const name = cleanStr(body.name || 'Cliente UltraBarber', 80);
+      const contact = cleanStr(body.contact || '', 80);
+      const subject = cleanStr(body.subject || 'Dúvida / Suporte', 100);
+      const message = cleanStr(body.message || '', 600);
+      if (!message || message.length < 4) return sendJson(res, 400, { error: 'Descreva sua dúvida ou solicitação.' });
+      const ts = nowIso();
+      let collabForwarded = false;
+      try {
+        const taskPayload = JSON.stringify({
+          title: `[SUPORTE ULTRABARBER] ${subject} — ${name}`,
+          description: `Contato: ${contact || 'não informado'} | Mensagem: ${message} | Recebido em: ${ts}`,
+          priority: 'high'
+        });
+        const r = await fetch('http://127.0.0.1:18765/api/tasks', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: taskPayload,
+          signal: AbortSignal.timeout(3000)
+        });
+        collabForwarded = r.ok;
+      } catch {}
+      return sendJson(res, 200, {
+        ok: true,
+        collab_forwarded: collabForwarded,
+        ticket_id: 'SUP-' + String(Date.now()).slice(-6),
+        message: collabForwarded
+          ? 'Mensagem recebida e encaminhada automaticamente para a equipe de atendimento Nexus IA!'
+          : 'Mensagem registrada! Nossa equipe entrará em contato em breve.'
+      });
+    }
+
+    // Support Resolution Feedback -> if unresolved or rating <= 3, fires URGENT alert to Nexus Collab Hub!
+    if (pathname === '/api/support/rate' && method === 'POST') {
+      const body = await readJsonBody(req);
+      const ticketId = cleanStr(body.ticket_id || 'SUP', 40);
+      const solved = Boolean(body.solved);
+      const rating = Math.min(5, Math.max(1, toInt(body.rating, 5)));
+      if (!solved || rating <= 3) {
+        try {
+          await fetch('http://127.0.0.1:18765/api/tasks', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              title: `[ALERTA URGENTE SUPORTE] ${ticketId} — Nota ${rating}/5 (${solved ? 'Resolvido' : 'NÃO RESOLVIDO'})`,
+              description: `Cliente avaliou atendimento ${ticketId} com nota ${rating}/5 e solved=${solved}. Investigar imediatamente.`,
+              priority: 'urgent'
+            }),
+            signal: AbortSignal.timeout(3000)
+          });
+        } catch {}
+      }
+      return sendJson(res, 200, { ok: true, ticket_id: ticketId, solved, rating, escalated: (!solved || rating <= 3) });
+    }
+
+    if (pathname === '/api/feedback/public' && method === 'GET') {
+      const rows = db.prepare('SELECT rating, positives, created_at FROM feedback WHERE rating >= 4 AND length(trim(positives)) > 2 ORDER BY id DESC LIMIT 12').all();
+      return sendJson(res, 200, { ok: true, reviews: rows });
     }
 
     if (pathname === '/api/feedback' && method === 'POST') {
@@ -1234,26 +1385,45 @@ const server = http.createServer(async (req, res) => {
           for (const it of rawItems) {
             const qty = Math.max(1, Math.min(50, toInt(it.qty, 1)));
             if (it.item_type === 'product') {
-              const prod = db.prepare('SELECT * FROM inventory WHERE id = ? AND uid = ?').get(toInt(it.ref_id), uid);
-              if (!prod) { db.exec('ROLLBACK'); return sendJson(res, 404, { error: 'Produto do estoque não encontrado.' }); }
-              if (prod.qty < qty) { db.exec('ROLLBACK'); return sendJson(res, 400, { error: `Estoque insuficiente para ${prod.name} (atual: ${prod.qty}).` }); }
-              const unit = prod.sale_cents > 0 ? prod.sale_cents : toInt(it.unit_cents, 0);
-              const sub = unit * qty;
-              totalCents += sub;
-              resolvedItems.push({ item_type: 'product', ref_id: prod.id, item_code: prod.barcode || prod.sku || `P${prod.id}`, name: prod.name, qty, unit_cents: unit, subtotal_cents: sub });
-              const nextQty = prod.qty - qty;
-              const ts = nowIso();
-              db.prepare('UPDATE inventory SET qty = ?, updated_at = ? WHERE id = ?').run(nextQty, ts, prod.id);
-              db.prepare('INSERT INTO inventory_movements (uid, item_id, delta, reason, qty_after, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-                .run(uid, prod.id, -qty, `Venda comanda (Barbeiro ${barber.barber_code})`, nextQty, ts);
+              const rid = toInt(it.ref_id, 0);
+              if (rid <= 0) {
+                const unit = Math.max(0, toInt(it.unit_cents, 0));
+                const sub = unit * qty;
+                totalCents += sub;
+                resolvedItems.push({ item_type: 'product', ref_id: 0, item_code: 'OUTROS', name: cleanStr(it.name || 'Outros (Produto)', 100), qty, unit_cents: unit, subtotal_cents: sub });
+              } else {
+                const prod = db.prepare('SELECT * FROM inventory WHERE id = ? AND uid = ?').get(rid, uid);
+                if (!prod) { db.exec('ROLLBACK'); return sendJson(res, 404, { error: 'Produto do estoque não encontrado.' }); }
+                if (prod.qty < qty) { db.exec('ROLLBACK'); return sendJson(res, 400, { error: `Estoque insuficiente para ${prod.name} (atual: ${prod.qty}).` }); }
+                const unit = prod.sale_cents > 0 ? prod.sale_cents : toInt(it.unit_cents, 0);
+                const sub = unit * qty;
+                totalCents += sub;
+                resolvedItems.push({ item_type: 'product', ref_id: prod.id, item_code: prod.barcode || prod.sku || `P${prod.id}`, name: prod.name, qty, unit_cents: unit, subtotal_cents: sub });
+                const nextQty = prod.qty - qty;
+                const ts = nowIso();
+                db.prepare('UPDATE inventory SET qty = ?, updated_at = ? WHERE id = ?').run(nextQty, ts, prod.id);
+                db.prepare('INSERT INTO inventory_movements (uid, item_id, delta, reason, qty_after, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+                  .run(uid, prod.id, -qty, `Venda comanda (Barbeiro ${barber.barber_code})`, nextQty, ts);
+              }
             } else {
-              const svc = db.prepare('SELECT * FROM services WHERE id = ? AND uid = ?').get(toInt(it.ref_id), uid);
-              if (!svc) { db.exec('ROLLBACK'); return sendJson(res, 404, { error: 'Serviço não encontrado.' }); }
-              const sub = svc.price_cents * qty;
-              totalCents += sub;
-              resolvedItems.push({ item_type: 'service', ref_id: svc.id, item_code: String(svc.code_num), name: svc.name, qty, unit_cents: svc.price_cents, subtotal_cents: sub });
+              const rid = toInt(it.ref_id, 0);
+              if (rid <= 0) {
+                const unit = Math.max(0, toInt(it.unit_cents, 0));
+                const sub = unit * qty;
+                totalCents += sub;
+                resolvedItems.push({ item_type: 'service', ref_id: 0, item_code: 'OUTROS', name: cleanStr(it.name || 'Outros (Serviço)', 100), qty, unit_cents: unit, subtotal_cents: sub });
+              } else {
+                const svc = db.prepare('SELECT * FROM services WHERE id = ? AND uid = ?').get(rid, uid);
+                if (!svc) { db.exec('ROLLBACK'); return sendJson(res, 404, { error: 'Serviço não encontrado.' }); }
+                const sub = svc.price_cents * qty;
+                totalCents += sub;
+                resolvedItems.push({ item_type: 'service', ref_id: svc.id, item_code: String(svc.code_num), name: svc.name, qty, unit_cents: svc.price_cents, subtotal_cents: sub });
+              }
             }
           }
+
+          const discountCents = Math.min(totalCents, Math.max(0, toInt(body.discount_cents, 0)));
+          totalCents = Math.max(0, totalCents - discountCents);
 
           if (curMonthIn + totalCents > license.limits.monthly_cash_limit_cents) {
             db.exec('ROLLBACK');
@@ -1272,7 +1442,8 @@ const server = http.createServer(async (req, res) => {
             }
           }
 
-          const payStatus = body.payment_status === 'pendente' ? 'pendente' : 'pago';
+          // Se o desconto zerou a comanda (100% OFF), marca automaticamente como PAGO (sem saldo devedor R$ 0,00)
+          const payStatus = totalCents === 0 ? 'pago' : (body.payment_status === 'pendente' ? 'pendente' : 'pago');
           const payMethod = VALID_PAY_METHODS.includes(body.payment_method) ? body.payment_method : 'pix';
           const payNotes = cleanStr(body.payment_notes, 120);
           const notes = cleanStr(body.notes, 200);

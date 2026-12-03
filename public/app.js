@@ -277,11 +277,14 @@
   $('btnFinishSale').addEventListener('click', async () => {
     if (!state.cart.length) return showToast('Inclua ao menos 1 serviço ou produto na comanda.');
     try {
+      const { discCents } = typeof computeCartDiscountedTotal === 'function' ? computeCartDiscountedTotal() : { discCents: 0 };
       const payload = {
         barber_id: Number($('saleBarberSelect').value) || undefined,
         barber_code: $('saleBarberCode').value.trim() || undefined,
         client_id: Number($('saleClientSelect').value) || undefined,
         client_label: $('saleClientLabel').value.trim() || 'Cliente 01',
+        client_phone: ($('fiadoExtraPhone')?.value || '').trim() || undefined,
+        discount_cents: discCents || 0,
         payment_status: $('salePayStatus').value,
         payment_method: $('salePayMethod').value,
         payment_notes: $('salePayNotes').value,
@@ -1051,5 +1054,2172 @@
     }
   }
 
-  boot();
+  // --- V2.1 Enhancements: Pro Master Neon Badge, Shop Backdrop, Cash Eye Privacy, Notifications,
+  //     Layout Chips, Separate Area PINs (Owner Desktop Bypass), Christmas Santa Hat + Snow (Dec 20-26 + Preview), Birthday Balloons ---
+  const V21_PREVIEW_SEASONAL = true; // Preview ativo agora para o dono visualizar; em produção automática roda de 20/12 a 26/12 (sai 26->27/12)
+  const V21_PREVIEW_BIRTHDAY_NAME = 'Isaías';
+  let v21OwnerDesktopBypass = false;
+  let cashHidden = localStorage.getItem('ub_cash_eye_hidden') === '1';
+  let lastCashInTxt = 'R$ 0,00';
+  let lastCashNetTxt = 'Líquido: R$ 0,00';
+
+  function updateCashEyeUI() {
+    const valEl = $('kpiCashToday');
+    const subEl = $('kpiCashTodaySub');
+    const btn = $('btnToggleCashEye');
+    if (!valEl || !btn) return;
+    if (cashHidden) {
+      valEl.textContent = 'R$ •••••';
+      if (subEl) subEl.textContent = 'Líquido: R$ •••••';
+      btn.textContent = '🙈';
+      btn.setAttribute('aria-pressed', 'true');
+    } else {
+      valEl.textContent = lastCashInTxt;
+      if (subEl) subEl.textContent = lastCashNetTxt;
+      btn.textContent = '👁';
+      btn.setAttribute('aria-pressed', 'false');
+    }
+  }
+
+  $('btnToggleCashEye')?.addEventListener('click', () => {
+    cashHidden = !cashHidden;
+    localStorage.setItem('ub_cash_eye_hidden', cashHidden ? '1' : '0');
+    updateCashEyeUI();
+  });
+
+  // Observe cash KPI updates from refreshDashboard so eye mask stays respected
+  const cashObserver = new MutationObserver(() => {
+    const v = $('kpiCashToday')?.textContent || '';
+    const s = $('kpiCashTodaySub')?.textContent || '';
+    if (v && !v.includes('•')) lastCashInTxt = v;
+    if (s && !s.includes('•')) lastCashNetTxt = s;
+    if (cashHidden && (!v.includes('•') || !s.includes('•'))) updateCashEyeUI();
+  });
+  if ($('kpiCashToday')) cashObserver.observe($('kpiCashToday'), { childList: true, characterData: true, subtree: true });
+
+  // Sync stock count inside Estoque tab KPI
+  const stockListObs = new MutationObserver(() => {
+    const c = $('kpiStockCount');
+    if (c && state.stock) c.textContent = String(state.stock.length || 0);
+  });
+  if ($('stockList')) stockListObs.observe($('stockList'), { childList: true });
+
+  // Layout chips inside Planos & Config
+  document.querySelectorAll('[data-layout-theme]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const t = btn.getAttribute('data-layout-theme');
+      if ($('themeSelect')) {
+        $('themeSelect').value = t;
+        $('themeSelect').dispatchEvent(new Event('change'));
+      }
+      document.querySelectorAll('[data-layout-theme]').forEach((b) => b.classList.toggle('is-active', b === btn));
+    });
+  });
+
+  // Notifications dropdown in topbar
+  const v21Notifs = [
+    { icon: '👑', title: 'Plano PRO MASTER ativo', desc: 'Todos os recursos liberados no seu desktop de testes.' },
+    { icon: '🎂', title: 'Aniversário hoje: Isaías!', desc: 'Comemore com a equipe da Barbearia Império Real.' },
+    { icon: '🎄', title: 'Modo Natalino (Prévia 20–26/12)', desc: 'Gorro no B do Barber + neve suave desativam automaticamente na virada de 26→27/12.' }
+  ];
+  function renderNotifs() {
+    const list = $('notifList');
+    const badge = $('notifBadge');
+    if (!list || !badge) return;
+    badge.textContent = String(v21Notifs.length);
+    badge.classList.toggle('hidden', v21Notifs.length === 0);
+    list.innerHTML = v21Notifs.length
+      ? v21Notifs.map((n) => `<div class="notif-item"><span>${n.icon}</span><div><strong>${n.title}</strong><small>${n.desc}</small></div></div>`).join('')
+      : '<div class="muted" style="padding:10px;">Nenhuma notificação pendente.</div>';
+  }
+  renderNotifs();
+  $('btnNotifications')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    $('notifDropdown')?.classList.toggle('hidden');
+  });
+  $('btnClearNotifs')?.addEventListener('click', () => {
+    v21Notifs.length = 0;
+    renderNotifs();
+  });
+  document.addEventListener('click', (e) => {
+    const dd = $('notifDropdown');
+    if (dd && !dd.classList.contains('hidden') && !e.target.closest('.notif-wrap')) dd.classList.add('hidden');
+  });
+
+  // Separate Area PINs (Caixa & Comissões + Cadastro de Barbeiro) — bypassed in owner desktop mode!
+  $('btnSaveAreaPins')?.addEventListener('click', () => {
+    const pFin = ($('pinFinanceInput')?.value || '').trim();
+    const pBar = ($('pinBarberAdminInput')?.value || '').trim();
+    if (pFin && pFin.length >= 4) localStorage.setItem('ub_pin_finance', pFin);
+    if (pBar && pBar.length >= 4) localStorage.setItem('ub_pin_barber_admin', pBar);
+    toast('✓ Senhas separadas salvas para modo de distribuição!');
+  });
+
+  document.querySelectorAll('.tabs .tab-btn').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      if (v21OwnerDesktopBypass) return;
+      const target = btn.getAttribute('data-tab');
+      if (target === 'caixa') {
+        const reqPin = localStorage.getItem('ub_pin_finance');
+        if (reqPin && sessionStorage.getItem('ub_unlocked_finance') !== '1') {
+          const entered = window.prompt('🔒 Digite a senha separada de Caixa & Comissões:');
+          if (entered !== reqPin) {
+            e.stopImmediatePropagation();
+            toast('Senha financeira incorreta.');
+            return;
+          }
+          sessionStorage.setItem('ub_unlocked_finance', '1');
+        }
+      }
+    }, true);
+  });
+
+  $('barberForm')?.addEventListener('submit', (e) => {
+    if (v21OwnerDesktopBypass) return;
+    const reqPin = localStorage.getItem('ub_pin_barber_admin');
+    if (reqPin && sessionStorage.getItem('ub_unlocked_barber') !== '1') {
+      const entered = window.prompt('🔒 Digite a senha separada para Cadastro de Barbeiro:');
+      if (entered !== reqPin) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        toast('Senha de cadastro de barbeiro incorreta.');
+        return;
+      }
+      sessionStorage.setItem('ub_unlocked_barber', '1');
+    }
+  }, true);
+
+  // Plan Badge + Shop Backdrop Photo
+  function applyV21BrandExtras() {
+    const badge = $('ubPlanBadge');
+    const bg = $('topbarBgPhoto');
+    const planRaw = String(state.user?.plan || state.license?.effective_plan || 'free').toLowerCase();
+    if (badge) {
+      badge.className = 'ub-plan-badge';
+      if (planRaw.includes('master') || planRaw.includes('enterprise')) {
+        badge.textContent = '✦ PRO MASTER';
+        badge.classList.add('is-pro-master');
+      } else if (planRaw.includes('pro') || planRaw.includes('equipe')) {
+        badge.textContent = '★ PRO';
+        badge.classList.add('is-pro');
+      } else {
+        badge.textContent = 'FREE';
+        badge.classList.add('is-free');
+      }
+    }
+    if (bg) {
+      const bgUrl = state.settings?.logo_data_url || '/demo-barbershop-bg.jpg';
+      bg.style.backgroundImage = `url('${bgUrl}')`;
+    }
+    const curTheme = $('themeSelect')?.value || 'barber-gold';
+    document.querySelectorAll('[data-layout-theme]').forEach((b) => {
+      b.classList.toggle('is-active', b.getAttribute('data-layout-theme') === curTheme);
+    });
+  }
+
+  // Seasonal Christmas Hat on "B" of Barber + Slow Falling/Accumulating/Fading Snow (Dec 20–26 auto, + preview now)
+  function initSeasonalChristmas() {
+    const now = new Date();
+    const isDecWindow = now.getMonth() === 11 && now.getDate() >= 20 && now.getDate() <= 26;
+    if (!isDecWindow && !V21_PREVIEW_SEASONAL) return;
+    $('ubSantaHat')?.classList.remove('hidden');
+    const cv = $('ubSnowCanvas');
+    if (cv) cv.classList.remove('hidden');
+    return; // Canvas rendered exclusively by initGroundedSnowV23()
+    const ctx = cv.getContext('2d');
+    const W = cv.width, H = cv.height;
+    const flakes = Array.from({ length: 16 }, (_, i) => ({
+      x: 10 + (i * 7.8) % (W - 16),
+      y: Math.random() * H,
+      r: 1.1 + (i % 3) * 0.55,
+      vy: 0.16 + (i % 4) * 0.06,
+      vx: (Math.random() - 0.5) * 0.14,
+      state: 'fall',
+      restTick: 0,
+      alpha: 0.85
+    }));
+    function tick() {
+      ctx.clearRect(0, 0, W, H);
+      for (const f of flakes) {
+        if (f.state === 'fall') {
+          f.y += f.vy;
+          f.x += f.vx + Math.sin(f.y * 0.08) * 0.08;
+          // Gently accumulate on top of letters (~y=14..18) for a brief moment, then slide down and vanish
+          if (f.y >= 14 && f.y <= 17 && Math.random() < 0.03) {
+            f.state = 'rest';
+            f.restTick = 90 + Math.floor(Math.random() * 110);
+          }
+        } else if (f.state === 'rest') {
+          f.restTick -= 1;
+          if (f.restTick <= 0) f.state = 'slide';
+        } else {
+          f.y += f.vy * 1.45;
+          f.alpha -= 0.025;
+        }
+        if (f.y > H || f.alpha <= 0.02) {
+          f.y = -2;
+          f.x = 8 + Math.random() * (W - 16);
+          f.state = 'fall';
+          f.alpha = 0.85;
+        }
+        ctx.fillStyle = `rgba(240, 249, 255, ${Math.max(0, f.alpha).toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+  }
+
+  // Birthday Widget (floating balloons + cake for Owner / Barbers matching today, or preview with Isaías)
+  function initBirthdayWidget() {
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    const todayDDMM = `${pad(now.getDate())}/${pad(now.getMonth() + 1)}`;
+    const names = [];
+    if (state.settings?.owner_birthday === todayDDMM && state.user?.name) names.push(state.user.name);
+    (state.barbers || []).forEach((b) => { if (b.birthday === todayDDMM) names.push(b.name); });
+    if (!names.length && V21_PREVIEW_BIRTHDAY_NAME) names.push(V21_PREVIEW_BIRTHDAY_NAME);
+    if (!names.length) return;
+    if ($('bdayNames')) $('bdayNames').textContent = names.join(' — ');
+    $('birthdayWidget')?.classList.remove('hidden');
+  }
+  $('btnCloseBday')?.addEventListener('click', () => $('birthdayWidget')?.classList.add('hidden'));
+
+  // --- V2.2 Enhancements: Custom SVG Eye Toggles, Password Recovery, Google SSO, Thicker Snow Drift,
+  //     Nexus Neon Shop Styles & Icons, Comanda Pro (Selectors, Instant Filter, Outros, Editable Prices, Discounts, Split Pay & Pix Flow) ---
+  const SVG_EYE_OPEN = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
+  const SVG_EYE_CLOSED = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
+  const SHOP_ICONS_SVG = {
+    mustache: '<svg viewBox="0 0 32 18" width="24" height="14" fill="currentColor"><path d="M16 7.5C13.5 3.2 8.2 1.8 4.2 5.2 2.2 6.9 1.2 9.2 1 11.4c3.4.9 7.2-.2 9.8-2.2 1.7-1.3 3.4-1.3 5.2.8 1.8-2.1 3.5-2.1 5.2-.8 2.6 2 6.4 3.1 9.8 2.2-.2-2.2-1.2-4.5-3.2-6.2-4-3.4-9.3-2-11.8 2.3z"/></svg>',
+    crown: '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M3 18h18v2H3v-2zm0-2l2-9 5 4 2-6 2 6 5-4 2 9H3z"/></svg>',
+    scissors: '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg>',
+    none: ''
+  };
+
+  // Password eye toggles on Login & Register
+  document.querySelectorAll('[data-toggle-pwd]').forEach((btn) => {
+    btn.innerHTML = SVG_EYE_OPEN;
+    btn.addEventListener('click', () => {
+      const inp = $(btn.getAttribute('data-toggle-pwd'));
+      if (!inp) return;
+      const show = inp.type === 'password';
+      inp.type = show ? 'text' : 'password';
+      btn.innerHTML = show ? SVG_EYE_CLOSED : SVG_EYE_OPEN;
+    });
+  });
+
+  // Password Recovery & SSO buttons
+  $('btnOpenRecover')?.addEventListener('click', () => {
+    $('loginForm')?.classList.add('hidden');
+    $('registerForm')?.classList.add('hidden');
+    $('recoverForm')?.classList.remove('hidden');
+  });
+  $('btnCancelRecover')?.addEventListener('click', () => {
+    $('recoverForm')?.classList.add('hidden');
+    $('loginForm')?.classList.remove('hidden');
+  });
+  $('recoverForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const idf = ($('recoverIdentifier')?.value || '').trim();
+    try {
+      const r = await api('/api/auth/recover', { method: 'POST', body: JSON.stringify({ identifier: idf }) });
+      $('recoverResult').textContent = r.message + (r.local_preview_code ? ` (Código local de teste: ${r.local_preview_code})` : '');
+    } catch (err) {
+      $('recoverResult').textContent = err.message;
+    }
+  });
+  document.querySelectorAll('[data-sso]').forEach((b) => {
+    b.addEventListener('click', () => {
+      const prov = b.getAttribute('data-sso') === 'google' ? 'Google / Gmail' : 'Google Play / Passkey';
+      showToast(`Login seguro com ${prov} preparado — configure o OAuth Client ID no ambiente de produção para ativar.`);
+    });
+  });
+
+  // Shop Name Gradient & Icon live switcher
+  function applyShopStylePrefs() {
+    const grad = localStorage.getItem('ub_shop_grad') || 'is-neon-nexus';
+    const ico = localStorage.getItem('ub_shop_icon') || 'mustache';
+    const titleEl = $('shopTitleHeader');
+    if (titleEl) {
+      titleEl.className = `brand-shop-title ${grad}`;
+      titleEl.style.color = '';
+    }
+    const icoEl = $('shopHeaderIcon');
+    if (icoEl) {
+      icoEl.innerHTML = SHOP_ICONS_SVG[ico] || '';
+      icoEl.classList.toggle('hidden', ico === 'none');
+    }
+    if ($('shopNameGradientSelect')) $('shopNameGradientSelect').value = grad;
+    if ($('shopIconSelect')) $('shopIconSelect').value = ico;
+  }
+  $('shopNameGradientSelect')?.addEventListener('change', (e) => {
+    localStorage.setItem('ub_shop_grad', e.target.value);
+    applyShopStylePrefs();
+  });
+  $('shopIconSelect')?.addEventListener('change', (e) => {
+    localStorage.setItem('ub_shop_icon', e.target.value);
+    applyShopStylePrefs();
+  });
+
+  // Replace Cash Eye Emoji with crisp custom SVG
+  const _origUpdateCashEyeUI = updateCashEyeUI;
+  function updateCashEyeSvg() {
+    _origUpdateCashEyeUI();
+    const btn = $('btnToggleCashEye');
+    if (btn) btn.innerHTML = cashHidden ? SVG_EYE_CLOSED : SVG_EYE_OPEN;
+  }
+  $('btnToggleCashEye')?.addEventListener('click', () => setTimeout(updateCashEyeSvg, 10));
+
+  // Comanda V2.2: Conditional Barber & Client Inputs, Instant Search Filter, Outros Custom Items, Discounts, Split Pay & Pix Pending Flow
+  function syncComandaSelectLocks() {
+    const bSel = $('saleBarberSelect');
+    const bInp = $('saleBarberCode');
+    if (bSel && bInp) {
+      if (!bSel.querySelector('option[value="__outros__"]')) {
+        bSel.insertAdjacentHTML('beforeend', '<option value="__outros__">Outros (Barbeiro avulso / não cadastrado)</option>');
+      }
+      const isOtherB = bSel.value === '__outros__';
+      bInp.disabled = !isOtherB;
+      bInp.placeholder = isOtherB ? 'Digite o nome/código do barbeiro' : 'Barbeiro selecionado na lista';
+      if (!isOtherB) {
+        const b = state.barbers.find((x) => String(x.id) === bSel.value);
+        bInp.value = b ? b.name : '';
+      } else if (state.barbers.some((x) => x.name === bInp.value)) {
+        bInp.value = '';
+      }
+    }
+    const cSel = $('saleClientSelect');
+    const cInp = $('saleClientLabel');
+    if (cSel && cInp) {
+      const isAvulso = !cSel.value;
+      cInp.disabled = !isAvulso;
+      cInp.placeholder = isAvulso ? 'Digite o nome (opcional)' : 'Cliente selecionado na lista';
+      if (!isAvulso) {
+        const c = state.clients.find((x) => String(x.id) === cSel.value);
+        cInp.value = c ? c.name : '';
+      }
+    }
+  }
+  $('saleBarberSelect')?.addEventListener('change', syncComandaSelectLocks);
+  $('saleClientSelect')?.addEventListener('change', syncComandaSelectLocks);
+
+  // Smart button text: Pago -> "Concluir Pagamento" | Pendente (Fiado) -> "Concluir Venda (Fiado)"
+  function syncFinishBtnLabel() {
+    const btn = $('btnFinishSale');
+    if (!btn) return;
+    btn.textContent = $('salePayStatus')?.value === 'pendente' ? '✓ Concluir Venda (Fiado)' : '✓ Concluir Pagamento';
+  }
+  $('salePayStatus')?.addEventListener('change', syncFinishBtnLabel);
+
+  // Populate Service & Product Dropdowns (Outros first) + Instant Search Filter (e.g., "BA")
+  function populateComandaDropdowns(filterText = '') {
+    const q = filterText.trim().toLowerCase();
+    const svcs = state.services.filter((s) => !q || `${s.code_num} ${s.name}`.toLowerCase().includes(q));
+    const prods = state.stock.filter((p) => p.qty > 0 && (!q || `${p.sku || ''} ${p.name}`.toLowerCase().includes(q)));
+    if ($('quickServiceDropdown')) {
+      $('quickServiceDropdown').innerHTML =
+        '<option value="__outros__">Outros (digitar serviço)</option>' +
+        svcs.map((s) => `<option value="${s.id}">${String(s.code_num).padStart(2, '0')} · ${esc(s.name)} — ${fmtMoney(s.price_cents)}</option>`).join('');
+      if (q && svcs.length) $('quickServiceDropdown').value = String(svcs[0].id);
+    }
+    if ($('quickProductDropdown')) {
+      $('quickProductDropdown').innerHTML =
+        '<option value="__outros__">Outros (digitar produto)</option>' +
+        prods.map((p, idx) => `<option value="${p.id}">${String(idx + 1).padStart(2, '0')} · ${esc(p.name)} — ${fmtMoney(p.sale_cents)} (${p.qty})</option>`).join('');
+      if (q && prods.length) $('quickProductDropdown').value = String(prods[0].id);
+    }
+    if ($('quickServicesChips')) {
+      $('quickServicesChips').innerHTML = svcs.map((s) => `<button class="quick-chip" data-add-svc="${s.id}" type="button"><span class="num">${s.code_num}.</span>${esc(s.name)} (${fmtMoney(s.price_cents)})</button>`).join('') || '<span class="muted">Nenhum serviço encontrado.</span>';
+    }
+    if ($('quickProductsChips')) {
+      $('quickProductsChips').innerHTML = prods.map((p) => `<button class="quick-chip" data-add-prod="${p.id}" type="button">${esc(p.name)} (${fmtMoney(p.sale_cents)}) [${p.qty}]</button>`).join('') || '<span class="muted">Nenhum produto encontrado.</span>';
+    }
+  }
+  $('comandaItemSearch')?.addEventListener('input', (e) => populateComandaDropdowns(e.target.value));
+  $('quickServiceDropdown')?.addEventListener('change', () => $('customServiceRow')?.classList.toggle('hidden', $('quickServiceDropdown').value !== '__outros__'));
+  $('quickProductDropdown')?.addEventListener('change', () => $('customProductRow')?.classList.toggle('hidden', $('quickProductDropdown').value !== '__outros__'));
+  $('btnAddServiceDrop')?.addEventListener('click', () => {
+    const val = $('quickServiceDropdown')?.value;
+    if (val === '__outros__') { $('customServiceRow')?.classList.remove('hidden'); $('customSvcName')?.focus(); return; }
+    const s = state.services.find((x) => String(x.id) === val);
+    if (s) addToCart({ item_type: 'service', ref_id: s.id, name: s.name, unit_cents: s.price_cents, code_num: s.code_num });
+  });
+  $('btnConfirmCustomSvc')?.addEventListener('click', () => {
+    const name = ($('customSvcName')?.value || '').trim() || 'Outros (Serviço)';
+    const cents = Math.round(Number($('customSvcPrice')?.value || 0) * 100);
+    addToCart({ item_type: 'service', ref_id: 0, name, unit_cents: Math.max(0, cents), code_num: '0' });
+    $('customSvcName').value = ''; $('customSvcPrice').value = ''; $('customServiceRow')?.classList.add('hidden');
+  });
+  $('btnAddProductDrop')?.addEventListener('click', () => {
+    const val = $('quickProductDropdown')?.value;
+    if (val === '__outros__') { $('customProductRow')?.classList.remove('hidden'); $('customProdName')?.focus(); return; }
+    const p = state.stock.find((x) => String(x.id) === val);
+    if (p) addToCart({ item_type: 'product', ref_id: p.id, name: p.name, unit_cents: p.sale_cents });
+  });
+  $('btnConfirmCustomProd')?.addEventListener('click', () => {
+    const name = ($('customProdName')?.value || '').trim() || 'Outros (Produto)';
+    const cents = Math.round(Number($('customProdPrice')?.value || 0) * 100);
+    addToCart({ item_type: 'product', ref_id: 0, name, unit_cents: Math.max(0, cents) });
+    $('customProdName').value = ''; $('customProdPrice').value = ''; $('customProductRow')?.classList.add('hidden');
+  });
+
+  // Discount & Split Pay live calculation
+  function computeCartDiscountedTotal() {
+    const rawTotal = state.cart.reduce((acc, it) => acc + it.unit_cents * it.qty, 0);
+    const dtype = $('discountType')?.value || 'none';
+    const dval = Math.max(0, Number($('discountValue')?.value || 0));
+    const scope = $('discountScope')?.value || 'total';
+    let discCents = 0;
+    if (dtype === 'percent' && dval > 0) {
+      const pct = Math.min(100, dval);
+      if (scope === 'total') discCents = Math.round(rawTotal * (pct / 100));
+      else {
+        const idx = Number(scope.replace('item:', ''));
+        const it = state.cart[idx];
+        if (it) discCents = Math.round(it.unit_cents * it.qty * (pct / 100));
+      }
+    } else if (dtype === 'fixed' && dval > 0) {
+      discCents = Math.min(rawTotal, Math.round(dval * 100));
+    }
+    const finalTotal = Math.max(0, rawTotal - discCents);
+    if ($('cartTotalDisplay')) $('cartTotalDisplay').textContent = fmtMoney(finalTotal);
+    if ($('cartDiscountLine')) $('cartDiscountLine').textContent = discCents > 0 ? `Subtotal ${fmtMoney(rawTotal)} − Desconto ${fmtMoney(discCents)}` : '';
+    if (!$('splitPayRow')?.classList.contains('hidden')) {
+      const p1 = Math.round(Number($('splitPay1Amt')?.value || 0) * 100);
+      const rem = Math.max(0, finalTotal - p1);
+      if ($('splitPay2Amt')) $('splitPay2Amt').value = (rem / 100).toFixed(2);
+    }
+    return { rawTotal, discCents, finalTotal };
+  }
+  ['discountType', 'discountValue', 'discountScope', 'splitPay1Amt'].forEach((id) => {
+    $(id)?.addEventListener('input', computeCartDiscountedTotal);
+    $(id)?.addEventListener('change', computeCartDiscountedTotal);
+  });
+  $('btnToggleSplitPay')?.addEventListener('click', () => {
+    $('splitPayRow')?.classList.toggle('hidden');
+    computeCartDiscountedTotal();
+  });
+
+  // Sync discount scope items + editable price on cart changes
+  const cartObs = new MutationObserver(() => {
+    const sc = $('discountScope');
+    if (sc) {
+      const prev = sc.value;
+      sc.innerHTML = '<option value="total">Na comanda inteira</option>' +
+        state.cart.map((it, idx) => `<option value="item:${idx}">Apenas: ${esc(it.name)}</option>`).join('');
+      if ([...sc.options].some((o) => o.value === prev)) sc.value = prev;
+    }
+    computeCartDiscountedTotal();
+  });
+  if ($('cartItemsList')) cartObs.observe($('cartItemsList'), { childList: true });
+
+  // Print Pix QR
+  $('btnPrintCartPix')?.addEventListener('click', () => window.print());
+
+  // Re-populate dropdowns & locks whenever barbers/services/clients/stock refresh
+  const svcObs = new MutationObserver(() => {
+    populateComandaDropdowns($('comandaItemSearch')?.value || '');
+    syncComandaSelectLocks();
+  });
+  if ($('saleBarberSelect')) svcObs.observe($('saleBarberSelect'), { childList: true });
+
+  // Thicker Accumulating Snow Drift over Barber letters (overrides v2.1 simple flakes)
+  function initThickerSnowDrift() {
+    const cv = $('ubSnowCanvas');
+    if (!cv || cv.classList.contains('hidden')) return;
+    const ctx = cv.getContext('2d');
+    const W = cv.width, H = cv.height;
+    let driftThickness = 0.5;
+    let shedding = false;
+    const chunks = [];
+    const flakes = Array.from({ length: 22 }, (_, i) => ({
+      x: 6 + (i * 6.4) % (W - 12),
+      y: Math.random() * H,
+      r: 0.9 + (i % 3) * 0.45,
+      vy: 0.14 + (i % 4) * 0.05
+    }));
+    function frame() {
+      ctx.clearRect(0, 0, W, H);
+      // Draw soft accumulating snow cap along top of "Barber" letters (~y=14)
+      if (driftThickness > 0.3) {
+        ctx.fillStyle = 'rgba(248, 250, 252, 0.92)';
+        ctx.beginPath();
+        ctx.moveTo(18, 15);
+        for (let x = 18; x <= 96; x += 6) {
+          const bump = Math.sin(x * 0.22) * 0.8 + driftThickness;
+          ctx.lineTo(x, 15 - bump);
+        }
+        ctx.lineTo(96, 15);
+        ctx.closePath();
+        ctx.fill();
+      }
+      if (!shedding) {
+        driftThickness += 0.0045;
+        if (driftThickness >= 3.4) {
+          shedding = true;
+          for (let k = 0; k < 7; k++) {
+            chunks.push({ x: 22 + k * 11, y: 14, vy: 0.35 + Math.random() * 0.35, r: 1.8 + Math.random() * 1.2, a: 0.92 });
+          }
+        }
+      } else {
+        driftThickness = Math.max(0, driftThickness - 0.05);
+        if (driftThickness <= 0.1 && chunks.length === 0) shedding = false;
+      }
+      for (let i = chunks.length - 1; i >= 0; i--) {
+        const c = chunks[i];
+        c.y += c.vy;
+        c.a -= 0.025;
+        if (c.a <= 0.02 || c.y > H) { chunks.splice(i, 1); continue; }
+        ctx.fillStyle = `rgba(248, 250, 252, ${c.a.toFixed(2)})`;
+        ctx.beginPath(); ctx.arc(c.x, c.y, c.r, 0, Math.PI * 2); ctx.fill();
+      }
+      for (const f of flakes) {
+        f.y += f.vy;
+        f.x += Math.sin(f.y * 0.12) * 0.12;
+        if (f.y > H) { f.y = -2; f.x = 6 + Math.random() * (W - 12); }
+        ctx.fillStyle = 'rgba(241, 245, 249, 0.85)';
+        ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2); ctx.fill();
+      }
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  }
+
+  // === V2.3 Comanda Comboboxes (01 — Nome, sem colchetes, busca inline), Desconto Travado, Split Checkbox, Fiado Auto-Cobrança, Neve 3D no Badge/Barber & Rodapé Instalar ===
+  function populateV23Datalists() {
+    const activeBarbers = state.barbers.filter((b) => b.active);
+    if ($('barberDatalist')) {
+      $('barberDatalist').innerHTML =
+        activeBarbers.map((b, i) => `<option value="${String(b.barber_code || (i + 1)).padStart(2, '0')} — ${esc(b.name)}"></option>`).join('') +
+        '<option value="Outros — Barbeiro avulso"></option>';
+    }
+    if ($('saleBarberSearch') && !$('saleBarberSearch').value && activeBarbers[0]) {
+      const b0 = activeBarbers[0];
+      $('saleBarberSearch').value = `${String(b0.barber_code || '01').padStart(2, '0')} — ${b0.name}`;
+      if ($('saleBarberSelect')) $('saleBarberSelect').value = String(b0.id);
+    }
+    if ($('clientDatalist')) {
+      $('clientDatalist').innerHTML =
+        '<option value="Cliente Avulso (sem cadastro)"></option>' +
+        state.clients.map((c, i) => `<option value="${String(i + 1).padStart(2, '0')} — ${esc(c.name)}"></option>`).join('');
+    }
+    if ($('serviceDatalist')) {
+      $('serviceDatalist').innerHTML =
+        '<option value="Outros — Digitar serviço personalizado"></option>' +
+        state.services.map((s) => `<option value="${String(s.code_num).padStart(2, '0')} — ${esc(s.name)} (${fmtMoney(s.price_cents)})"></option>`).join('');
+    }
+    if ($('productDatalist')) {
+      const prods = state.stock.filter((p) => p.qty > 0);
+      $('productDatalist').innerHTML =
+        '<option value="Outros — Digitar produto personalizado"></option>' +
+        prods.map((p, i) => `<option value="${String(i + 1).padStart(2, '0')} — ${esc(p.name)} (${fmtMoney(p.sale_cents)})"></option>`).join('');
+    }
+  }
+
+  // Barber inline search -> matches by number or initials, locks/unlocks custom input
+  $('saleBarberSearch')?.addEventListener('input', () => {
+    const v = ($('saleBarberSearch').value || '').trim();
+    const low = v.toLowerCase();
+    const isOther = low.startsWith('outros');
+    const bInp = $('saleBarberCode');
+    if (isOther) {
+      if ($('saleBarberSelect')) $('saleBarberSelect').value = '__outros__';
+      if (bInp) { bInp.disabled = false; bInp.value = ''; bInp.placeholder = 'Digite o nome/código do barbeiro'; }
+      return;
+    }
+    const activeBarbers = state.barbers.filter((b) => b.active);
+    const match = activeBarbers.find((b, i) => {
+      const num = String(b.barber_code || (i + 1)).padStart(2, '0');
+      const full = `${num} — ${b.name}`.toLowerCase();
+      return full === low || num === low || String(Number(num)) === low || b.name.toLowerCase().startsWith(low);
+    });
+    if (match) {
+      if ($('saleBarberSelect')) $('saleBarberSelect').value = String(match.id);
+      if (bInp) { bInp.disabled = true; bInp.value = match.name; }
+    }
+  });
+
+  // Client inline search -> starts blank; Avulso unlocks right input; numbered client locks right input
+  $('saleClientSearch')?.addEventListener('input', () => {
+    const v = ($('saleClientSearch').value || '').trim();
+    const low = v.toLowerCase();
+    const cInp = $('saleClientLabel');
+    if (!v || low.startsWith('cliente avulso') || low === 'avulso') {
+      if ($('saleClientSelect')) $('saleClientSelect').value = '';
+      if (cInp) { cInp.disabled = false; cInp.placeholder = 'Digite o nome do cliente (opcional)'; }
+      return;
+    }
+    const match = state.clients.find((c, i) => {
+      const num = String(i + 1).padStart(2, '0');
+      const full = `${num} — ${c.name}`.toLowerCase();
+      return full === low || num === low || String(i + 1) === low || c.name.toLowerCase() === low;
+    });
+    if (match) {
+      if ($('saleClientSelect')) $('saleClientSelect').value = String(match.id);
+      if (cInp) { cInp.disabled = true; cInp.value = match.name; }
+    }
+  });
+
+  // Services & Products inline searchable combobox -> selecting adds directly to Cart!
+  function tryAddServiceFromCombo() {
+    const v = ($('serviceComboInput')?.value || '').trim();
+    if (!v) return;
+    if (v.toLowerCase().startsWith('outros')) {
+      $('customServiceRow')?.classList.remove('hidden');
+      $('customSvcName')?.focus();
+      $('serviceComboInput').value = '';
+      return;
+    }
+    const low = v.toLowerCase();
+    const s = state.services.find((x) => {
+      const full = `${String(x.code_num).padStart(2, '0')} — ${x.name} (${fmtMoney(x.price_cents)})`.toLowerCase();
+      return full === low || x.name.toLowerCase() === low || String(x.code_num) === low || String(x.code_num).padStart(2, '0') === low;
+    });
+    if (s) {
+      addToCart({ item_type: 'service', ref_id: s.id, name: s.name, unit_cents: s.price_cents, code_num: s.code_num });
+      $('serviceComboInput').value = '';
+    }
+  }
+  function tryAddProductFromCombo() {
+    const v = ($('productComboInput')?.value || '').trim();
+    if (!v) return;
+    if (v.toLowerCase().startsWith('outros')) {
+      $('customProductRow')?.classList.remove('hidden');
+      $('customProdName')?.focus();
+      $('productComboInput').value = '';
+      return;
+    }
+    const low = v.toLowerCase();
+    const prods = state.stock.filter((p) => p.qty > 0);
+    const p = prods.find((x, i) => {
+      const full = `${String(i + 1).padStart(2, '0')} — ${x.name} (${fmtMoney(x.sale_cents)})`.toLowerCase();
+      return full === low || x.name.toLowerCase() === low || String(i + 1) === low || String(i + 1).padStart(2, '0') === low;
+    });
+    if (p) {
+      addToCart({ item_type: 'product', ref_id: p.id, name: p.name, unit_cents: p.sale_cents });
+      $('productComboInput').value = '';
+    }
+  }
+  $('serviceComboInput')?.addEventListener('change', tryAddServiceFromCombo);
+  $('btnAddServiceDrop')?.addEventListener('click', tryAddServiceFromCombo);
+  $('productComboInput')?.addEventListener('change', tryAddProductFromCombo);
+  $('btnAddProductDrop')?.addEventListener('click', tryAddProductFromCombo);
+
+  // Strict Logical Discount Clamping + Hide Input when "Sem desconto"
+  function syncDiscountVisibilityAndClamp() {
+    const dtype = $('discountType')?.value || 'none';
+    const isNone = dtype === 'none';
+    $('discountValWrap')?.classList.toggle('hidden', isNone);
+    $('discountScope')?.classList.toggle('hidden', isNone);
+    const valInp = $('discountValue');
+    if (valInp && !isNone) {
+      const rawTotal = state.cart.reduce((acc, it) => acc + it.unit_cents * it.qty, 0);
+      let num = Number(valInp.value || 0);
+      if (!Number.isFinite(num) || num < 0) num = 0;
+      if (dtype === 'percent') {
+        valInp.max = '100';
+        if (num > 100) { num = 100; valInp.value = '100'; }
+      } else {
+        const maxReais = rawTotal / 100;
+        valInp.max = maxReais.toFixed(2);
+        if (num > maxReais) { num = maxReais; valInp.value = maxReais.toFixed(2); }
+      }
+    } else if (valInp && isNone) {
+      valInp.value = '0';
+    }
+    const { finalTotal } = computeCartDiscountedTotal();
+    if ($('chkSplitPay')?.checked) {
+      const p1 = Math.min(finalTotal, Math.max(0, Math.round(Number($('splitPay1Amt')?.value || 0) * 100)));
+      const rem = Math.max(0, finalTotal - p1);
+      const m2 = $('splitPay2Method')?.options[$('splitPay2Method').selectedIndex]?.text || '2ª forma';
+      if ($('splitPayRemainderBadge')) $('splitPayRemainderBadge').textContent = `Restante em ${m2}: ${fmtMoney(rem)}`;
+    }
+  }
+  ['discountType', 'discountValue', 'discountScope', 'splitPay1Amt', 'splitPay2Method'].forEach((id) => {
+    $(id)?.addEventListener('input', syncDiscountVisibilityAndClamp);
+    $(id)?.addEventListener('change', syncDiscountVisibilityAndClamp);
+  });
+
+  // Clean Green Checkbox Split Payment + X Close
+  $('chkSplitPay')?.addEventListener('change', () => {
+    $('splitPayRow')?.classList.toggle('hidden', !$('chkSplitPay').checked);
+    syncDiscountVisibilityAndClamp();
+  });
+  $('btnCloseSplitPay')?.addEventListener('click', () => {
+    if ($('chkSplitPay')) $('chkSplitPay').checked = false;
+    $('splitPayRow')?.classList.add('hidden');
+  });
+
+  // Fiado Automatic Billing Box
+  function syncFiadoBox() {
+    const isFiado = $('salePayStatus')?.value === 'pendente';
+    $('fiadoBillingBox')?.classList.toggle('hidden', !isFiado);
+    const isAuto = $('fiadoAutoRemind')?.value === 'yes';
+    $('fiadoChannelWrap')?.classList.toggle('hidden', !isAuto);
+    $('fiadoScheduleWrap')?.classList.toggle('hidden', !isAuto);
+  }
+  $('salePayStatus')?.addEventListener('change', syncFiadoBox);
+  $('fiadoAutoRemind')?.addEventListener('change', syncFiadoBox);
+
+  // Format exact Date/Time (DD/MM/AAAA HH:mm) on Sales List items
+  const salesListObs = new MutationObserver(() => {
+    if (!state.sales || !state.sales.length) return;
+    document.querySelectorAll('#salesList .list-item .item-meta').forEach((el, idx) => {
+      const s = state.sales[idx];
+      if (!s || el.dataset.hasDate) return;
+      el.dataset.hasDate = '1';
+      if (s.created_at) {
+        const dt = new Date(s.created_at);
+        if (!Number.isNaN(dt.getTime())) {
+          const pad = (n) => String(n).padStart(2, '0');
+          const dStr = `${pad(dt.getDate())}/${pad(dt.getMonth() + 1)}/${dt.getFullYear()} ${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
+          el.textContent = `${dStr} · ${el.textContent}`;
+        }
+      }
+    });
+  });
+  if ($('salesList')) salesListObs.observe($('salesList'), { childList: true });
+
+  // Footer Install App Modal (Desktop + WhatsApp Mobile Link)
+  $('btnOpenInstallModal')?.addEventListener('click', () => openModal('modalInstallApp'));
+  $('btnModalInstallDesktop')?.addEventListener('click', () => {
+    if ($('btnInstallPwa') && !$('btnInstallPwa').classList.contains('hidden')) $('btnInstallPwa').click();
+    else showToast('Clique no ícone de instalar na barra de endereço do navegador (ou menu → Instalar UltraBarber).');
+  });
+  $('btnSendInstallWa')?.addEventListener('click', () => {
+    const phone = ($('installWaPhone')?.value || '').replace(/\D/g, '');
+    if (phone.length < 10) return showToast('Informe um WhatsApp válido com DDD.');
+    const link = window.location.origin;
+    const text = encodeURIComponent(`Acesse e instale o UltraBarber no seu celular: ${link}`);
+    window.open(`https://wa.me/55${phone}?text=${text}`, '_blank', 'noopener');
+  });
+
+  // Grounded 3D Snow Physics directly on top of "Barber" + Badge pill, shedding piece-by-piece from left & right!
+  function initGroundedSnowV23() {
+    const cv = $('ubSnowCanvas');
+    if (!cv || cv.classList.contains('hidden')) return;
+    const ctx = cv.getContext('2d');
+    const W = cv.width, H = cv.height;
+    const cols = 38;
+    const heights = new Float32Array(cols);
+    const chunks = [];
+    const flakes = Array.from({ length: 24 }, (_, i) => ({
+      x: 4 + (i * 5.8) % (W - 8),
+      y: Math.random() * 18,
+      r: 0.75 + (i % 3) * 0.35,
+      vy: 0.14 + (i % 4) * 0.045
+    }));
+    const surfaceY = 20; // exact top edge of Barber letters + PRO MASTER/FREE pill
+    function loop() {
+      ctx.clearRect(0, 0, W, H);
+      // Draw 3D shaded snow cap resting directly on surfaceY
+      let maxH = 0;
+      for (let i = 0; i < cols; i++) if (heights[i] > maxH) maxH = heights[i];
+      if (maxH > 0.25) {
+        const g = ctx.createLinearGradient(0, surfaceY - 5, 0, surfaceY + 1);
+        g.addColorStop(0, '#ffffff');
+        g.addColorStop(0.7, '#e2e8f0');
+        g.addColorStop(1, '#94a3b8');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.moveTo(8, surfaceY);
+        for (let i = 0; i < cols; i++) {
+          const x = 8 + (i / (cols - 1)) * (W - 18);
+          ctx.lineTo(x, surfaceY - heights[i]);
+        }
+        ctx.lineTo(W - 10, surfaceY);
+        ctx.closePath();
+        ctx.fill();
+      }
+      // Falling snowflakes land on surface and add to exact column height
+      for (const f of flakes) {
+        f.y += f.vy;
+        f.x += Math.sin(f.y * 0.16) * 0.1;
+        if (f.y >= surfaceY - 1) {
+          const ci = Math.min(cols - 1, Math.max(0, Math.floor(((f.x - 8) / (W - 18)) * cols)));
+          heights[ci] = Math.min(4.6, heights[ci] + 0.18);
+          // Smooth neighboring columns for realistic 3D mound
+          if (ci > 0) heights[ci - 1] = Math.min(4.6, heights[ci - 1] + 0.06);
+          if (ci < cols - 1) heights[ci + 1] = Math.min(4.6, heights[ci + 1] + 0.06);
+          // When a mound grows thick enough, break off small pieces on left/right!
+          if (heights[ci] >= 3.6) {
+            heights[ci] *= 0.42;
+            chunks.push({ x: f.x, y: surfaceY, vx: (Math.random() - 0.5) * 0.35, vy: 0.32 + Math.random() * 0.28, r: 1.4 + Math.random() * 0.9, a: 0.92 });
+          }
+          f.y = -2;
+          f.x = 8 + Math.random() * (W - 18);
+        }
+        ctx.fillStyle = 'rgba(248, 250, 252, 0.88)';
+        ctx.beginPath();
+        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Falling snow chunks dissolve softly
+      for (let i = chunks.length - 1; i >= 0; i--) {
+        const c = chunks[i];
+        c.x += c.vx; c.y += c.vy; c.a -= 0.028;
+        if (c.a <= 0.02 || c.y > H) { chunks.splice(i, 1); continue; }
+        ctx.fillStyle = `rgba(241, 245, 249, ${c.a.toFixed(2)})`;
+        ctx.beginPath(); ctx.arc(c.x, c.y, c.r, 0, Math.PI * 2); ctx.fill();
+      }
+      requestAnimationFrame(loop);
+    }
+    requestAnimationFrame(loop);
+  }
+
+  const v23DataObs = new MutationObserver(() => populateV23Datalists());
+  if ($('saleBarberSelect')) v23DataObs.observe($('saleBarberSelect'), { childList: true });
+
+  // === V2.4 Custom Dark Comboboxes (zero white balloons, click toggles all, 1-press clear on registered items),
+  //     Split Pay 1st-method label + decimal parser, Per-Letter 3D Snow & Verified 4-5★ Reviews Strip ===
+  function parseMoneyInput(val) {
+    const clean = String(val || '').replace(/[^\d.,]/g, '').replace(',', '.');
+    const n = parseFloat(clean);
+    return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) : 0;
+  }
+
+  function closeAllComboMenus(exceptId = '') {
+    document.querySelectorAll('.ub-combo-menu').forEach((m) => {
+      if (m.id !== exceptId) m.classList.add('hidden');
+    });
+  }
+
+  function getComboItems(kind) {
+    if (kind === 'barber') {
+      const list = state.barbers.filter((b) => b.active).map((b, i) => ({
+        id: String(b.id),
+        num: String(i + 1).padStart(2, '0'),
+        label: `${String(i + 1).padStart(2, '0')} — ${b.name}`,
+        sub: `${b.commission_pct}%`,
+        raw: b
+      }));
+      list.push({ id: '__outros__', num: '', label: 'Outros — Barbeiro avulso', sub: 'Digitar' });
+      return list;
+    }
+    if (kind === 'client') {
+      const list = [{ id: '__avulso__', num: '', label: 'Cliente Avulso (sem cadastro)', sub: 'Opcional' }];
+      state.clients.forEach((c, i) => {
+        list.push({ id: String(c.id), num: String(i + 1).padStart(2, '0'), label: `${String(i + 1).padStart(2, '0')} — ${c.name}`, sub: c.phone || '', raw: c });
+      });
+      return list;
+    }
+    if (kind === 'service') {
+      const list = [{ id: '__outros__', num: '', label: 'Outros — Digitar serviço personalizado', sub: '+ Novo' }];
+      state.services.forEach((s, i) => {
+        list.push({ id: String(s.id), num: String(i + 1).padStart(2, '0'), label: `${String(i + 1).padStart(2, '0')} — ${s.name}`, sub: fmtMoney(s.price_cents), raw: s });
+      });
+      return list;
+    }
+    // product (auto-renumbered 01..N dynamically so deletions renumber cleanly!)
+    const list = [{ id: '__outros__', num: '', label: 'Outros — Digitar produto personalizado', sub: '+ Novo' }];
+    state.stock.filter((p) => p.qty > 0).forEach((p, i) => {
+      list.push({ id: String(p.id), num: String(i + 1).padStart(2, '0'), label: `${String(i + 1).padStart(2, '0')} — ${p.name}`, sub: `${fmtMoney(p.sale_cents)} (${p.qty})`, raw: p });
+    });
+    return list;
+  }
+
+  function renderComboMenu(kind, filterText = '') {
+    const menuId = { barber: 'comboMenuBarber', client: 'comboMenuClient', service: 'comboMenuService', product: 'comboMenuProduct' }[kind];
+    const menu = $(menuId);
+    if (!menu) return;
+    const q = filterText.trim().toLowerCase();
+    const items = getComboItems(kind).filter((it) => {
+      if (!q) return true;
+      return it.label.toLowerCase().includes(q) || it.num === q || (it.num && String(Number(it.num)) === q);
+    });
+    menu.innerHTML = items.length
+      ? items.map((it) => `<button type="button" class="ub-combo-opt" data-combo-pick="${kind}" data-pick-id="${esc(it.id)}" data-pick-label="${esc(it.label)}"><span>${esc(it.label)}</span><small>${esc(it.sub)}</small></button>`).join('')
+      : '<div class="ub-combo-opt" style="opacity:.6;cursor:default;">Nenhum item encontrado</div>';
+  }
+
+  function bindCustomCombo(kind, inputId, menuId) {
+    const inp = $(inputId);
+    const menu = $(menuId);
+    if (!inp || !menu) return;
+    inp.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const wasOpen = !menu.classList.contains('hidden');
+      closeAllComboMenus();
+      if (!wasOpen) {
+        renderComboMenu(kind, ''); // Always show ALL options on click!
+        menu.classList.remove('hidden');
+      }
+    });
+    inp.addEventListener('keydown', (e) => {
+      // 1-press Backspace/Delete clears a locked registered selection completely!
+      if ((e.key === 'Backspace' || e.key === 'Delete') && inp.dataset.lockedSelection === '1') {
+        e.preventDefault();
+        inp.value = '';
+        inp.dataset.lockedSelection = '0';
+        if (kind === 'barber') { if ($('saleBarberSelect')) $('saleBarberSelect').value = ''; if ($('saleBarberCode')) { $('saleBarberCode').value = ''; $('saleBarberCode').disabled = true; } }
+        if (kind === 'client') { if ($('saleClientSelect')) $('saleClientSelect').value = ''; if ($('saleClientLabel')) { $('saleClientLabel').value = ''; $('saleClientLabel').disabled = true; } }
+        renderComboMenu(kind, '');
+        menu.classList.remove('hidden');
+      }
+    });
+    inp.addEventListener('input', () => {
+      inp.dataset.lockedSelection = '0';
+      renderComboMenu(kind, inp.value);
+      menu.classList.remove('hidden');
+    });
+  }
+
+  bindCustomCombo('barber', 'saleBarberSearch', 'comboMenuBarber');
+  bindCustomCombo('client', 'saleClientSearch', 'comboMenuClient');
+  bindCustomCombo('service', 'serviceComboInput', 'comboMenuService');
+  bindCustomCombo('product', 'productComboInput', 'comboMenuProduct');
+
+  document.querySelectorAll('[data-combo-toggle]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const kind = btn.getAttribute('data-combo-toggle');
+      const menuId = { barber: 'comboMenuBarber', client: 'comboMenuClient', service: 'comboMenuService', product: 'comboMenuProduct' }[kind];
+      const menu = $(menuId);
+      if (!menu) return;
+      const wasOpen = !menu.classList.contains('hidden');
+      closeAllComboMenus();
+      if (!wasOpen) {
+        renderComboMenu(kind, '');
+        menu.classList.remove('hidden');
+      }
+    });
+  });
+
+  document.addEventListener('click', (e) => {
+    const pick = e.target.closest('[data-combo-pick]');
+    if (pick) {
+      const kind = pick.getAttribute('data-combo-pick');
+      const id = pick.getAttribute('data-pick-id');
+      const label = pick.getAttribute('data-pick-label');
+      closeAllComboMenus();
+      if (kind === 'barber') {
+        const inp = $('saleBarberSearch');
+        if (id === '__outros__') {
+          if (inp) { inp.value = 'Outros — Barbeiro avulso'; inp.dataset.lockedSelection = '1'; }
+          if ($('saleBarberSelect')) $('saleBarberSelect').value = '__outros__';
+          if ($('saleBarberCode')) { $('saleBarberCode').disabled = false; $('saleBarberCode').value = ''; $('saleBarberCode').focus(); }
+        } else {
+          if (inp) { inp.value = label; inp.dataset.lockedSelection = '1'; }
+          if ($('saleBarberSelect')) $('saleBarberSelect').value = id;
+          const b = state.barbers.find((x) => String(x.id) === id);
+          if ($('saleBarberCode')) { $('saleBarberCode').disabled = true; $('saleBarberCode').value = b ? b.name : ''; }
+        }
+      } else if (kind === 'client') {
+        const inp = $('saleClientSearch');
+        if (id === '__avulso__') {
+          if (inp) { inp.value = 'Cliente Avulso'; inp.dataset.lockedSelection = '1'; }
+          if ($('saleClientSelect')) $('saleClientSelect').value = '';
+          if ($('saleClientLabel')) { $('saleClientLabel').disabled = false; $('saleClientLabel').value = ''; $('saleClientLabel').focus(); }
+        } else {
+          if (inp) { inp.value = label; inp.dataset.lockedSelection = '1'; }
+          if ($('saleClientSelect')) $('saleClientSelect').value = id;
+          const c = state.clients.find((x) => String(x.id) === id);
+          if ($('saleClientLabel')) { $('saleClientLabel').disabled = true; $('saleClientLabel').value = c ? c.name : ''; }
+        }
+      } else if (kind === 'service') {
+        if ($('serviceComboInput')) $('serviceComboInput').value = '';
+        if (id === '__outros__') {
+          $('customServiceRow')?.classList.remove('hidden');
+          $('customSvcName')?.focus();
+        } else {
+          const s = state.services.find((x) => String(x.id) === id);
+          if (s) addToCart({ item_type: 'service', ref_id: s.id, name: s.name, unit_cents: s.price_cents, code_num: s.code_num });
+        }
+      } else if (kind === 'product') {
+        if ($('productComboInput')) $('productComboInput').value = '';
+        if (id === '__outros__') {
+          $('customProductRow')?.classList.remove('hidden');
+          $('customProdName')?.focus();
+        } else {
+          const p = state.stock.find((x) => String(x.id) === id);
+          if (p) addToCart({ item_type: 'product', ref_id: p.id, name: p.name, unit_cents: p.sale_cents });
+        }
+      }
+      return;
+    }
+    if (!e.target.closest('.ub-combo')) closeAllComboMenus();
+  });
+
+  // Sync 1st Payment Method label inside Split Payment + parse decimal cleanly (no spinner arrows!)
+  function syncSplitPayLabelsAndRemainder() {
+    const m1Txt = $('salePayMethod')?.options[$('salePayMethod').selectedIndex]?.text || 'Pix';
+    if ($('splitPay1Label')) $('splitPay1Label').textContent = `Valor em ${m1Txt} (1ª forma · R$)`;
+    const { finalTotal } = computeCartDiscountedTotal();
+    if ($('chkSplitPay')?.checked) {
+      const p1 = Math.min(finalTotal, parseMoneyInput($('splitPay1Amt')?.value));
+      const rem = Math.max(0, finalTotal - p1);
+      const m2Txt = $('splitPay2Method')?.options[$('splitPay2Method').selectedIndex]?.text || '2ª forma';
+      if ($('splitPayRemainderBadge')) $('splitPayRemainderBadge').textContent = `Restante em ${m2Txt}: ${fmtMoney(rem)}`;
+    }
+  }
+  ['salePayMethod', 'splitPay1Amt', 'splitPay2Method', 'discountType', 'discountValue'].forEach((id) => {
+    $(id)?.addEventListener('input', syncSplitPayLabelsAndRemainder);
+    $(id)?.addEventListener('change', syncSplitPayLabelsAndRemainder);
+  });
+
+  // Verified 4-5★ Reviews Strip
+  async function loadVerifiedReviewsStrip() {
+    try {
+      const res = await api('/api/feedback/public');
+      const card = $('verifiedReviewsCard');
+      const track = $('verifiedReviewsTrack');
+      if (!card || !track) return;
+      const rows = (res.reviews || []).filter((r) => r.rating >= 4);
+      if (!rows.length) { card.classList.add('hidden'); return; }
+      card.classList.remove('hidden');
+      track.innerHTML = rows.map((r, i) => {
+        const stars = '★'.repeat(Math.min(5, Number(r.rating || 5)));
+        return `<div class="review-chip"><div class="review-chip-top"><strong>Cliente Verificado #${i + 1} · UltraBarber</strong><span>${stars}</span></div><p>${esc(r.positives)}</p></div>`;
+      }).join('');
+    } catch {}
+  }
+
+  // Per-Letter 3D Snow Physics (distinct heights for B-a-r-b-e-r + badge, NO flat straight line, flakes pass behind & in front!)
+  function initPerLetterSnowV24() {
+    const cv = $('ubSnowCanvas');
+    if (!cv || cv.classList.contains('hidden')) return;
+    const ctx = cv.getContext('2d');
+    const W = cv.width, H = cv.height;
+    // Individual letter top zones: B (tall), a, r, b (tall), e, r, and Badge pill
+    const ledges = [
+      { x1: 12, x2: 24, y: 14, h: 0 }, // B
+      { x1: 26, x2: 36, y: 19, h: 0 }, // a
+      { x1: 38, x2: 46, y: 19, h: 0 }, // r
+      { x1: 48, x2: 59, y: 14, h: 0 }, // b
+      { x1: 61, x2: 71, y: 19, h: 0 }, // e
+      { x1: 73, x2: 82, y: 19, h: 0 }, // r
+      { x1: 92, x2: 148, y: 16, h: 0 } // PRO MASTER / FREE badge
+    ];
+    const chunks = [];
+    const flakes = Array.from({ length: 28 }, (_, i) => ({
+      x: 4 + (i * 6.5) % (W - 8),
+      y: Math.random() * H,
+      r: 0.7 + (i % 3) * 0.35,
+      vy: 0.13 + (i % 4) * 0.045,
+      layer: i % 3 === 0 ? 'pass' : 'land' // 1/3 pass in front/behind letters, 2/3 land on individual letters
+    }));
+    function tickV24() {
+      ctx.clearRect(0, 0, W, H);
+      // Draw individual organic snow caps perched on each letter/badge ledge
+      for (const L of ledges) {
+        if (L.h > 0.25) {
+          const g = ctx.createLinearGradient(0, L.y - L.h - 1, 0, L.y + 1);
+          g.addColorStop(0, '#ffffff');
+          g.addColorStop(1, '#cbd5e1');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.moveTo(L.x1, L.y);
+          ctx.quadraticCurveTo((L.x1 + L.x2) / 2, L.y - L.h * 1.45, L.x2, L.y);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+      for (const f of flakes) {
+        f.y += f.vy;
+        f.x += Math.sin(f.y * 0.15) * 0.12;
+        if (f.layer === 'land') {
+          const hit = ledges.find((L) => f.x >= L.x1 && f.x <= L.x2 && f.y >= L.y - L.h && f.y <= L.y + 2);
+          if (hit) {
+            hit.h = Math.min(4.2, hit.h + 0.16);
+            if (hit.h >= 3.2) {
+              hit.h *= 0.45;
+              const side = Math.random() < 0.5 ? hit.x1 : hit.x2;
+              chunks.push({ x: side, y: hit.y, vx: (Math.random() - 0.5) * 0.4, vy: 0.28 + Math.random() * 0.25, r: 1.3 + Math.random() * 0.7, a: 0.9 });
+            }
+            f.y = -2;
+            f.x = 6 + Math.random() * (W - 12);
+          }
+        }
+        if (f.y > H) { f.y = -2; f.x = 6 + Math.random() * (W - 12); }
+        ctx.fillStyle = f.layer === 'pass' ? 'rgba(226, 232, 240, 0.55)' : 'rgba(248, 250, 252, 0.9)';
+        ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2); ctx.fill();
+      }
+      for (let i = chunks.length - 1; i >= 0; i--) {
+        const c = chunks[i];
+        c.x += c.vx; c.y += c.vy; c.a -= 0.025;
+        if (c.a <= 0.02 || c.y > H) { chunks.splice(i, 1); continue; }
+        ctx.fillStyle = `rgba(248, 250, 252, ${c.a.toFixed(2)})`;
+        ctx.beginPath(); ctx.arc(c.x, c.y, c.r, 0, Math.PI * 2); ctx.fill();
+      }
+      requestAnimationFrame(tickV24);
+    }
+    requestAnimationFrame(tickV24);
+  }
+
+  // === V2.5: Clean Discount (no 010, Apply button), Conditional Fiado WhatsApp, Sale Receipt Modal (Print/WhatsApp/Email),
+  //     Pixel-Accurate Slow Snow on Barber+Badge, Right->Left Reviews Marquee & Agenda Multi-Service + Monthly Calendar ===
+  $('discountValue')?.addEventListener('input', () => {
+    const inp = $('discountValue');
+    let raw = String(inp.value || '').replace(/[^\d.,]/g, '').replace(',', '.');
+    raw = raw.replace(/^0+(?=\d)/, ''); // 010 -> 10
+    if (inp.value !== raw) inp.value = raw;
+    syncDiscountVisibilityAndClamp();
+  });
+  $('btnConfirmDiscount')?.addEventListener('click', () => {
+    syncDiscountVisibilityAndClamp();
+    const { discCents, finalTotal } = computeCartDiscountedTotal();
+    showToast(discCents > 0 ? `✓ Desconto de ${fmtMoney(discCents)} aplicado! Total: ${fmtMoney(finalTotal)}` : 'Nenhum desconto aplicado.');
+  });
+
+  // Conditional Fiado WhatsApp input ONLY when client has no saved phone
+  function syncFiadoPhoneVisibility() {
+    const isFiado = $('salePayStatus')?.value === 'pendente';
+    const isAuto = $('fiadoAutoRemind')?.value === 'yes';
+    const isWa = ($('fiadoChannel')?.value || 'whatsapp') === 'whatsapp';
+    const cid = $('saleClientSelect')?.value;
+    const cli = cid ? state.clients.find((c) => String(c.id) === String(cid)) : null;
+    const hasPhone = Boolean(cli && String(cli.phone || '').replace(/\D/g, '').length >= 8);
+    $('fiadoPhoneWrap')?.classList.toggle('hidden', !(isFiado && isAuto && isWa && !hasPhone));
+  }
+  ['salePayStatus', 'fiadoAutoRemind', 'fiadoChannel', 'saleClientSelect'].forEach((id) => {
+    $(id)?.addEventListener('change', syncFiadoPhoneVisibility);
+  });
+
+  // Add "🧾 Comprovante" button to every sale in Últimas Vendas (Print + WhatsApp + Email)
+  const receiptBtnObs = new MutationObserver(() => {
+    if (!state.sales || !state.sales.length) return;
+    document.querySelectorAll('#salesList .list-item').forEach((row, idx) => {
+      const s = state.sales[idx];
+      const acts = row.querySelector('.item-actions');
+      if (!s || !acts || acts.querySelector('[data-sale-receipt]')) return;
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'btn btn-sm';
+      b.dataset.saleReceipt = String(s.id);
+      b.textContent = 'Comprovante';
+      acts.prepend(b);
+    });
+  });
+  if ($('salesList')) receiptBtnObs.observe($('salesList'), { childList: true });
+
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-sale-receipt]');
+    if (!btn) return;
+    const s = state.sales.find((x) => String(x.id) === btn.dataset.saleReceipt);
+    if (!s) return;
+    const dt = s.created_at ? new Date(s.created_at).toLocaleString('pt-BR') : '';
+    const itemsHtml = (s.items || []).map((i) => `<li>${i.qty}x ${esc(i.name)} — <strong>${fmtMoney(i.subtotal_cents)}</strong></li>`).join('');
+    const waMsg = encodeURIComponent(`Comprovante ${state.settings?.shop_name || 'UltraBarber'} #${s.id}\nData: ${dt}\nCliente: ${s.client_label}\nTotal: ${fmtMoney(s.total_cents)} (${s.payment_status.toUpperCase()} · ${s.payment_method.toUpperCase()})`);
+    const digits = String(s.client_phone || '').replace(/\D/g, '');
+    const waHref = digits ? `https://wa.me/55${digits}?text=${waMsg}` : `https://wa.me/?text=${waMsg}`;
+    const mailHref = `mailto:?subject=${encodeURIComponent('Comprovante UltraBarber #' + s.id)}&body=${waMsg}`;
+    $('detailModalTitle').textContent = `Comprovante da Venda #${s.id}`;
+    $('detailModalBody').innerHTML = `
+      <div style="font-size:0.86rem;line-height:1.6;">
+        <div><strong>Barbearia:</strong> ${esc(state.settings?.shop_name || 'UltraBarber')}</div>
+        <div><strong>Data/Hora:</strong> ${esc(dt)}</div>
+        <div><strong>Cliente:</strong> ${esc(s.client_label)}</div>
+        <div><strong>Barbeiro:</strong> ${esc(s.barber_name)}</div>
+        <div><strong>Situação:</strong> ${esc(s.payment_status.toUpperCase())} · <strong>Forma:</strong> ${esc(s.payment_method.toUpperCase())}</div>
+        ${s.payment_notes ? `<div><strong>Detalhes:</strong> ${esc(s.payment_notes)}</div>` : ''}
+        <hr style="border:0;border-top:1px solid var(--border);margin:8px 0;">
+        <ul style="padding-left:18px;margin:4px 0 8px;">${itemsHtml}</ul>
+        <div style="font-size:1.1rem;font-weight:900;color:var(--gold);">Total: ${fmtMoney(s.total_cents)}</div>
+        <div class="no-print" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;">
+          <a href="${waHref}" target="_blank" rel="noopener" class="btn btn-sm btn-ok">Enviar via WhatsApp</a>
+          <a href="${mailHref}" class="btn btn-sm">Enviar por E-mail</a>
+        </div>
+      </div>`;
+    openModal('modalDetail');
+  });
+
+  // Agenda Multi-Service + Estimated Duration
+  const apptExtraSvcs = [];
+  function renderApptExtraSvcs() {
+    const box = $('apptExtraServicesBox');
+    if (!box) return;
+    if (!apptExtraSvcs.length) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+    box.classList.remove('hidden');
+    const mainSvc = state.services.find((s) => String(s.id) === String($('apptService')?.value));
+    const all = (mainSvc ? [mainSvc] : []).concat(apptExtraSvcs);
+    const totCents = all.reduce((a, s) => a + (s.price_cents || 0), 0);
+    const totMin = all.reduce((a, s) => a + (s.duration_min || 30), 0);
+    box.innerHTML = apptExtraSvcs.map((s, i) => `<span class="appt-svc-chip">+ ${esc(s.name)} (${s.duration_min || 30} min)<button type="button" data-rm-extra-svc="${i}">✕</button></span>`).join('') +
+      `<strong style="margin-left:auto;color:var(--gold);">Total: ${fmtMoney(totCents)} · ~${totMin} min</strong>`;
+  }
+  $('btnAddApptExtraSvc')?.addEventListener('click', () => {
+    const s = state.services.find((x) => String(x.id) === String($('apptService')?.value));
+    if (s) { apptExtraSvcs.push(s); renderApptExtraSvcs(); }
+  });
+  $('apptExtraServicesBox')?.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-rm-extra-svc]');
+    if (b) { apptExtraSvcs.splice(Number(b.dataset.rmExtraSvc), 1); renderApptExtraSvcs(); }
+  });
+  $('apptForm')?.addEventListener('submit', () => {
+    if (apptExtraSvcs.length && $('apptNotes')) {
+      const extraTxt = 'Extras: ' + apptExtraSvcs.map((s) => s.name).join(' + ');
+      if (!$('apptNotes').value.includes('Extras:')) $('apptNotes').value = ($('apptNotes').value ? $('apptNotes').value + ' | ' : '') + extraTxt;
+      apptExtraSvcs.length = 0;
+      setTimeout(renderApptExtraSvcs, 120);
+    }
+  }, true);
+
+  // Prevent numeric-only block reason
+  $('blockForm')?.addEventListener('submit', (e) => {
+    const reason = ($('blockReason')?.value || '').trim();
+    if (/^\d+$/.test(reason)) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      showToast('Informe um motivo em texto (ex: Almoço, Folga), não apenas números.');
+    }
+  }, true);
+
+  // Interactive Monthly Calendar (Verde = Livre, Vermelho = Lotado/Fechado, Neutro = Folga) + Available Time Slots
+  let calYear = new Date().getFullYear(), calMonth = new Date().getMonth(), calSelectedISO = '';
+  const closedDays = new Set(JSON.parse(localStorage.getItem('ub_closed_days') || '[]'));
+  const workSlots = ['09:00', '09:30', '10:00', '10:30', '11:00', '11:30', '13:30', '14:00', '14:30', '15:00', '15:30', '16:00', '16:30', '17:00', '17:30', '18:00', '18:30', '19:00'];
+
+  function renderMonthlyCalendar() {
+    const grid = $('calGrid');
+    const title = $('calMonthTitle');
+    if (!grid || !title) return;
+    const monthsPt = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+    title.textContent = `${monthsPt[calMonth]} ${calYear}`;
+    const firstDow = new Date(calYear, calMonth, 1).getDay();
+    const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
+    const pad = (n) => String(n).padStart(2, '0');
+    let html = ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'].map((d) => `<div class="cal-dow">${d}</div>`).join('');
+    for (let e = 0; e < firstDow; e++) html += '<div></div>';
+    for (let day = 1; day <= daysInMonth; day++) {
+      const iso = `${calYear}-${pad(calMonth + 1)}-${pad(day)}`;
+      const dow = new Date(calYear, calMonth, day).getDay();
+      const dayAppts = (state.appointments || []).filter((a) => String(a.scheduled_at || '').startsWith(iso) && a.status !== 'cancelado' && a.status !== 'concluido');
+      const isClosed = closedDays.has(iso);
+      const isOff = dow === 0 && !dayAppts.length && !isClosed;
+      const isFull = isClosed || dayAppts.length >= workSlots.length;
+      const cls = isOff ? 'is-off' : (isFull ? 'is-full' : 'is-free');
+      const sel = iso === calSelectedISO ? ' is-selected' : '';
+      const sub = isClosed ? 'Fechado' : (isOff ? 'Folga' : `${dayAppts.length}/${workSlots.length}`);
+      html += `<button type="button" class="cal-day ${cls}${sel}" data-cal-day="${iso}"><span>${day}</span><small>${sub}</small></button>`;
+    }
+    grid.innerHTML = html;
+  }
+
+  function openCalendarDay(iso) {
+    calSelectedISO = iso;
+    renderMonthlyCalendar();
+    const panel = $('calDayPanel');
+    const slotsEl = $('calSlotsGrid');
+    if (!panel || !slotsEl) return;
+    panel.classList.remove('hidden');
+    const [y, m, d] = iso.split('-');
+    const isClosed = closedDays.has(iso);
+    $('calSelectedDayTitle').textContent = `Horários em ${d}/${m}/${y} ${isClosed ? '(Agenda Fechada)' : '(Clique num horário livre para agendar)'}`;
+    const busySet = new Set(
+      (state.appointments || [])
+        .filter((a) => String(a.scheduled_at || '').startsWith(iso) && a.status !== 'cancelado' && a.status !== 'concluido')
+        .map((a) => String(a.scheduled_at).slice(11, 16))
+    );
+    slotsEl.innerHTML = isClosed
+      ? '<span class="muted">Agenda fechada manualmente para este dia. Clique em "Fechar / Liberar Agenda do Dia" para reabrir.</span>'
+      : workSlots.map((hm) => {
+          const busy = busySet.has(hm);
+          return `<button type="button" class="slot-chip ${busy ? 'is-busy' : ''}" ${busy ? 'disabled' : `data-pick-slot="${iso}T${hm}"`}>${hm}</button>`;
+        }).join('');
+  }
+
+  $('btnCalPrev')?.addEventListener('click', () => { calMonth -= 1; if (calMonth < 0) { calMonth = 11; calYear -= 1; } renderMonthlyCalendar(); });
+  $('btnCalNext')?.addEventListener('click', () => { calMonth += 1; if (calMonth > 11) { calMonth = 0; calYear += 1; } renderMonthlyCalendar(); });
+  $('calGrid')?.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-cal-day]');
+    if (b) openCalendarDay(b.dataset.calDay);
+  });
+  $('calSlotsGrid')?.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-pick-slot]');
+    if (!b || !$('apptDateTime')) return;
+    $('apptDateTime').value = b.dataset.pickSlot;
+    $('apptForm')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    showToast(`Horário ${b.dataset.pickSlot.replace('T', ' às ')} preenchido no agendamento!`);
+  });
+  $('btnToggleDayClosed')?.addEventListener('click', () => {
+    if (!calSelectedISO) return;
+    if (closedDays.has(calSelectedISO)) closedDays.delete(calSelectedISO);
+    else closedDays.add(calSelectedISO);
+    localStorage.setItem('ub_closed_days', JSON.stringify([...closedDays]));
+    openCalendarDay(calSelectedISO);
+  });
+
+  // Pixel-Accurate Slow Snow directly measured from #ubBarberWordmark and #ubPlanBadge (ZERO floating past right edge!)
+  function initExactBoundsSnowV25() {
+    const cv = $('ubSnowCanvas');
+    const word = $('ubBarberWordmark');
+    const badge = $('ubPlanBadge');
+    if (!cv || cv.classList.contains('hidden') || !word) return;
+    const ctx = cv.getContext('2d');
+    function computeLedges() {
+      const cr = cv.getBoundingClientRect();
+      const wr = word.getBoundingClientRect();
+      const br = badge ? badge.getBoundingClientRect() : null;
+      if (!cr.width || !wr.width) return [];
+      const sx = cv.width / cr.width;
+      const sy = cv.height / cr.height;
+      const wx1 = Math.max(2, (wr.left - cr.left) * sx + 4);
+      const wx2 = Math.min(cv.width - 4, (wr.right - cr.left) * sx - 2);
+      const wy = Math.max(8, (wr.top - cr.top) * sy + 4);
+      const out = [];
+      const span = Math.max(10, wx2 - wx1);
+      // 6 letter ledges strictly inside "Barber"
+      for (let i = 0; i < 6; i++) {
+        const lx1 = wx1 + (i / 6) * span;
+        const lx2 = wx1 + ((i + 0.88) / 6) * span;
+        out.push({ x1: lx1, x2: lx2, y: wy + (i === 0 || i === 3 ? 0 : 4), h: 0 });
+      }
+      if (br && br.width > 8) {
+        const bx1 = Math.max(wx2 + 2, (br.left - cr.left) * sx + 2);
+        const bx2 = Math.min(cv.width - 2, (br.right - cr.left) * sx - 2);
+        const by = Math.max(8, (br.top - cr.top) * sy + 2);
+        if (bx2 > bx1 + 4) out.push({ x1: bx1, x2: bx2, y: by, h: 0 });
+      }
+      return out;
+    }
+    let ledges = computeLedges();
+    window.addEventListener('resize', () => { ledges = computeLedges(); });
+    const chunks = [];
+    const flakes = Array.from({ length: 18 }, (_, i) => ({
+      x: 4 + (i * 8) % (cv.width - 8),
+      y: Math.random() * cv.height,
+      r: 0.7 + (i % 3) * 0.3,
+      vy: 0.08 + (i % 4) * 0.025, // 3x slower, calm snowfall
+      layer: i % 3 === 0 ? 'pass' : 'land'
+    }));
+    function frameV25() {
+      ctx.clearRect(0, 0, cv.width, cv.height);
+      const maxX = ledges.length ? ledges[ledges.length - 1].x2 : cv.width - 6;
+      for (const L of ledges) {
+        if (L.h > 0.2) {
+          const g = ctx.createLinearGradient(0, L.y - L.h - 1, 0, L.y + 1);
+          g.addColorStop(0, '#ffffff'); g.addColorStop(1, '#cbd5e1');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.moveTo(L.x1, L.y);
+          ctx.quadraticCurveTo((L.x1 + L.x2) / 2, L.y - L.h * 1.35, L.x2, L.y);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+      for (const f of flakes) {
+        f.y += f.vy;
+        f.x += Math.sin(f.y * 0.14) * 0.08;
+        if (f.layer === 'land') {
+          const hit = ledges.find((L) => f.x >= L.x1 && f.x <= L.x2 && f.y >= L.y - L.h && f.y <= L.y + 1.5);
+          if (hit) {
+            hit.h = Math.min(3.4, hit.h + 0.08);
+            if (hit.h >= 2.8) {
+              hit.h *= 0.55;
+              const side = Math.random() < 0.5 ? hit.x1 : hit.x2;
+              chunks.push({ x: side, y: hit.y, vx: (Math.random() - 0.5) * 0.28, vy: 0.2 + Math.random() * 0.18, r: 1.1 + Math.random() * 0.6, a: 0.88 });
+            }
+            f.y = -2; f.x = 6 + Math.random() * Math.max(20, maxX - 6);
+          }
+        }
+        if (f.y > cv.height) { f.y = -2; f.x = 6 + Math.random() * Math.max(20, maxX - 6); }
+        ctx.fillStyle = f.layer === 'pass' ? 'rgba(226, 232, 240, 0.45)' : 'rgba(248, 250, 252, 0.88)';
+        ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2); ctx.fill();
+      }
+      for (let i = chunks.length - 1; i >= 0; i--) {
+        const c = chunks[i];
+        c.x += c.vx; c.y += c.vy; c.a -= 0.022;
+        if (c.a <= 0.02 || c.y > cv.height) { chunks.splice(i, 1); continue; }
+        ctx.fillStyle = `rgba(248, 250, 252, ${c.a.toFixed(2)})`;
+        ctx.beginPath(); ctx.arc(c.x, c.y, c.r, 0, Math.PI * 2); ctx.fill();
+      }
+      requestAnimationFrame(frameV25);
+    }
+    requestAnimationFrame(frameV25);
+  }
+
+  // Upgrade Verified Reviews Strip for smooth right-to-left continuous marquee
+  const _origLoadReviews = loadVerifiedReviewsStrip;
+  async function loadVerifiedReviewsMarquee() {
+    await _origLoadReviews();
+    const track = $('verifiedReviewsTrack');
+    if (track && track.children.length > 0) {
+      track.innerHTML = track.innerHTML + track.innerHTML; // seamless loop
+    }
+  }
+
+  // === V2.6: Rolling 1-Year Dates, Brazilian 11-Digit WhatsApp Mask, Agenda Client Lock & Day Details,
+  //     Clients Sorting + 10/Page + Loyalty Insignias + Birthday Templates, ATM Centavos Cash Mask + Stock Saída,
+  //     Clean Natural Snowfall & Integrated Support -> Nexus Collab Hub ===
+
+  // 1. Dynamic 1-Year Forward Date Window (TODAY -> TODAY + 1 YEAR; blocks 1111, 2025, 2555!)
+  function applyRolling1YearDateBounds() {
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    const minDate = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    const maxD = new Date(now.getFullYear() + 1, now.getMonth(), now.getDate(), 23, 59);
+    const maxDate = `${maxD.getFullYear()}-${pad(maxD.getMonth() + 1)}-${pad(maxD.getDate())}`;
+    const minDT = `${minDate}T00:00`;
+    const maxDT = `${maxDate}T23:59`;
+    ['apptDateTime', 'blockStart', 'blockEnd', 'fiadoRemindAt'].forEach((id) => {
+      const el = $(id);
+      if (!el) return;
+      el.min = minDT;
+      el.max = maxDT;
+      el.addEventListener('change', () => {
+        if (!el.value) return;
+        const yr = Number(el.value.slice(0, 4));
+        if (yr < now.getFullYear() || yr > maxD.getFullYear() || el.value < minDT || el.value > maxDT) {
+          el.value = `${minDate}T${pad(Math.min(20, now.getHours() + 1))}:00`;
+          showToast(`Data ajustada: permitido apenas entre hoje (${minDate}) e até 1 ano à frente (${maxDate}).`);
+        }
+      });
+    });
+    if ($('filterDate')) { $('filterDate').min = '2020-01-01'; $('filterDate').max = maxDate; }
+  }
+
+  // 2. Strict Brazilian Phone / WhatsApp Mask (max 11 digits: (DD) 9XXXX-XXXX)
+  function formatBrPhone(raw) {
+    const d = String(raw || '').replace(/\D/g, '').slice(0, 11);
+    if (!d) return '';
+    if (d.length <= 2) return `(${d}`;
+    if (d.length <= 6) return `(${d.slice(0, 2)}) ${d.slice(2)}`;
+    if (d.length <= 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
+    return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
+  }
+  ['clientPhone', 'apptClientPhone', 'fiadoExtraPhone', 'installWaPhone', 'setOwnerWa'].forEach((id) => {
+    const el = $(id);
+    if (!el) return;
+    el.maxLength = 15;
+    el.addEventListener('input', () => { el.value = formatBrPhone(el.value); });
+  });
+
+  // 3. Agenda: Selecting a Registered Client LOCKS Avulso Name & Phone!
+  function syncAgendaClientLock() {
+    const sel = $('apptClient');
+    const lbl = $('apptClientLabel');
+    const ph = $('apptClientPhone');
+    if (!sel || !lbl) return;
+    const hasReg = Boolean(sel.value);
+    lbl.disabled = hasReg;
+    if (ph) ph.disabled = hasReg;
+    if (hasReg) {
+      const cli = state.clients.find((c) => String(c.id) === String(sel.value));
+      lbl.value = cli ? cli.name : '';
+      if (ph) ph.value = cli ? formatBrPhone(cli.phone || '') : '';
+      lbl.placeholder = 'Cliente cadastrado selecionado';
+    } else {
+      if (state.clients.some((c) => c.name === lbl.value)) lbl.value = '';
+      lbl.placeholder = 'Cliente 01 ou nome rápido';
+    }
+  }
+  $('apptClient')?.addEventListener('change', syncAgendaClientLock);
+
+  // Number clients cleanly in #apptClient too (01 — Nome)
+  const apptCliObs = new MutationObserver(() => {
+    const sel = $('apptClient');
+    if (!sel || sel.dataset.numberedV26) return;
+    sel.dataset.numberedV26 = '1';
+    const cur = sel.value;
+    sel.innerHTML = '<option value="">Cliente Avulso (sem cadastro)</option>' +
+      state.clients.map((c, i) => `<option value="${c.id}">${String(i + 1).padStart(2, '0')} — ${esc(c.name)}</option>`).join('');
+    sel.value = cur;
+    syncAgendaClientLock();
+  });
+  if ($('apptClient')) apptCliObs.observe($('apptClient'), { childList: true });
+
+  // 4. Calendar Day Details (show scheduled appointments & barber blocks/days-off for clicked day)
+  const _origOpenCalDay = openCalendarDay;
+  function openCalendarDayV26(iso) {
+    _origOpenCalDay(iso);
+    const listEl = $('calDayEventsList');
+    if (!listEl) return;
+    const appts = (state.appointments || []).filter((a) => String(a.scheduled_at || '').startsWith(iso));
+    const blks = (state.blocks || []).filter((b) => String(b.start_at || '').startsWith(iso) || String(b.end_at || '').startsWith(iso));
+    let html = '';
+    if (blks.length) {
+      html += blks.map((b) => `<div class="cal-event-row is-block"><strong>Folga / Bloqueio — ${esc(b.barber_name)}</strong><span>${esc(b.reason)} (${esc(String(b.start_at).slice(11, 16))}–${esc(String(b.end_at).slice(11, 16))})</span></div>`).join('');
+    }
+    if (appts.length) {
+      html += appts.map((a) => `<div class="cal-event-row"><div><strong>${esc(String(a.scheduled_at).slice(11, 16))} · ${esc(a.client_name)}</strong> — ${esc(a.service_name)}</div><small>${esc(a.barber_name)} · ${esc(a.status.toUpperCase())}</small></div>`).join('');
+    }
+    if (!html) html = '<div class="muted" style="font-size:0.78rem;margin-top:6px;">Nenhum agendamento ou folga registrada para este dia.</div>';
+    listEl.innerHTML = html;
+  }
+  $('calGrid')?.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-cal-day]');
+    if (b) setTimeout(() => openCalendarDayV26(b.dataset.calDay), 20);
+  });
+
+  // 5. Clientes: Loyalty Insignias (10+, 20+, 30+, 40+ cuts), Sorting, Pagination (10/page) & Birthday Templates
+  function getClientInsignia(visits) {
+    const n = Number(visits || 0);
+    if (n >= 40) return { cls: 'tier-40', label: `⚡ Master (${n})` };
+    if (n >= 30) return { cls: 'tier-30', label: `♛ VIP Ouro (${n})` };
+    if (n >= 20) return { cls: 'tier-20', label: `◆ Super Fiel (${n})` };
+    if (n >= 10) return { cls: 'tier-10', label: `✦ Fiel (${n})` };
+    return { cls: 'tier-new', label: `★ Cliente (${n})` };
+  }
+  let clientsPage = 1;
+  const CLIENTS_PER_PAGE = 10;
+  function renderClientsV26() {
+    const box = $('clientsList');
+    const pager = $('clientsPager');
+    if (!box || !state.clients) return;
+    const q = ($('clientSearch')?.value || '').trim().toLowerCase();
+    const sortBy = $('clientSortSelect')?.value || 'recent';
+    let arr = state.clients.map((c, idx) => ({ ...c, _seq: idx + 1 }));
+    if (q) arr = arr.filter((c) => `${c._seq} ${c.name} ${c.phone || ''}`.toLowerCase().includes(q));
+    if (sortBy === 'name') arr.sort((a, b) => String(a.name).localeCompare(String(b.name), 'pt-BR'));
+    else if (sortBy === 'loyalty') arr.sort((a, b) => (b.visits || 0) - (a.visits || 0));
+    else arr.sort((a, b) => b.id - a.id);
+
+    const totalPages = Math.max(1, Math.ceil(arr.length / CLIENTS_PER_PAGE));
+    if (clientsPage > totalPages) clientsPage = totalPages;
+    const slice = arr.slice((clientsPage - 1) * CLIENTS_PER_PAGE, clientsPage * CLIENTS_PER_PAGE);
+    const localAvatars = JSON.parse(localStorage.getItem('ub_client_avatars') || '{}');
+    const localBdays = JSON.parse(localStorage.getItem('ub_client_bdays') || '{}');
+
+    box.innerHTML = slice.length ? slice.map((c) => {
+      const ins = getClientInsignia(c.visits || 0);
+      const av = localAvatars[c.id] ? `<img src="${localAvatars[c.id]}" class="client-avatar-mini" alt="">` : '';
+      const bd = localBdays[c.id] || c.birthday || '';
+      const num = String(c._seq).padStart(2, '0');
+      return `<div class="list-item">
+        <div class="item-main" style="display:flex;align-items:center;">
+          ${av}
+          <div>
+            <div class="item-title">${num} — ${esc(c.name)} <span class="client-insignia ${ins.cls}">${ins.label}</span></div>
+            <div class="item-meta">${c.phone ? esc(formatBrPhone(c.phone)) : 'Sem WhatsApp'}${bd ? ` · Aniversário: ${esc(bd)}` : ''} · ${c.visits || 0} cortes${c.pending_cents > 0 ? ` · Fiado: ${fmtMoney(c.pending_cents)}` : ''}</div>
+          </div>
+        </div>
+        <div class="item-actions">
+          <button class="btn btn-sm" data-client-hist="${c.id}" type="button">Histórico</button>
+        </div>
+      </div>`;
+    }).join('') : '<div class="muted">Nenhum cliente encontrado.</div>';
+
+    if (pager) {
+      pager.innerHTML = `<span>Exibindo ${slice.length} de ${arr.length} cliente(s) · Página ${clientsPage}/${totalPages}</span>
+        <div style="display:flex;gap:6px;">
+          <button type="button" class="btn btn-sm" id="btnCliPrev" ${clientsPage <= 1 ? 'disabled' : ''}>‹ Anterior</button>
+          <button type="button" class="btn btn-sm" id="btnCliNext" ${clientsPage >= totalPages ? 'disabled' : ''}>Próxima ›</button>
+        </div>`;
+      $('btnCliPrev')?.addEventListener('click', () => { clientsPage = Math.max(1, clientsPage - 1); renderClientsV26(); });
+      $('btnCliNext')?.addEventListener('click', () => { clientsPage = Math.min(totalPages, clientsPage + 1); renderClientsV26(); });
+    }
+  }
+  $('clientSortSelect')?.addEventListener('change', () => { clientsPage = 1; renderClientsV26(); });
+  $('clientSearch')?.addEventListener('input', () => { clientsPage = 1; renderClientsV26(); });
+  $('chkPrintBadges')?.addEventListener('change', () => localStorage.setItem('ub_print_badges', $('chkPrintBadges').checked ? '1' : '0'));
+
+  // Save optional client avatar & birthday locally on clientForm submit
+  $('clientForm')?.addEventListener('submit', () => {
+    const bd = ($('clientBirthday')?.value || '').trim();
+    const f = $('clientAvatarFile')?.files?.[0];
+    if (bd || f) {
+      setTimeout(() => {
+        const newest = state.clients?.[0];
+        if (!newest) return;
+        if (bd) {
+          const map = JSON.parse(localStorage.getItem('ub_client_bdays') || '{}');
+          map[newest.id] = bd;
+          localStorage.setItem('ub_client_bdays', JSON.stringify(map));
+        }
+        if (f && f.size < 180000) {
+          const rd = new FileReader();
+          rd.onload = () => {
+            const am = JSON.parse(localStorage.getItem('ub_client_avatars') || '{}');
+            am[newest.id] = rd.result;
+            localStorage.setItem('ub_client_avatars', JSON.stringify(am));
+            renderClientsV26();
+          };
+          rd.readAsDataURL(f);
+        }
+      }, 600);
+    }
+  });
+
+  // Birthday Templates Modal
+  $('btnBdayTemplates')?.addEventListener('click', () => {
+    const savedTpl = localStorage.getItem('ub_bday_tpl') || 'Parabéns, {NOME}! 🎂🎉 A {BARBEARIA} deseja um feliz aniversário! Como nosso cliente {INSIGNIA}, preparamos um atendimento especial para você!';
+    $('detailModalTitle').textContent = 'Mensagens Automáticas de Aniversário';
+    $('detailModalBody').innerHTML = `
+      <p class="muted" style="font-size:0.82rem;">Personalize a mensagem enviada aos clientes aniversariantes (use <code>{NOME}</code>, <code>{BARBEARIA}</code> e <code>{INSIGNIA}</code>):</p>
+      <textarea id="bdayTplText" rows="4" style="width:100%;margin-bottom:10px;">${esc(savedTpl)}</textarea>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button id="btnSaveBdayTpl" class="btn btn-sm btn-primary" type="button">Salvar Modelo</button>
+        <button id="btnSendAllBday" class="btn btn-sm btn-ok" type="button">Enviar via WhatsApp (Aniversariantes Hoje)</button>
+      </div>`;
+    openModal('modalDetail');
+    $('btnSaveBdayTpl')?.addEventListener('click', () => {
+      localStorage.setItem('ub_bday_tpl', $('bdayTplText').value);
+      showToast('✓ Modelo de mensagem de aniversário salvo!');
+    });
+    $('btnSendAllBday')?.addEventListener('click', () => {
+      const text = encodeURIComponent(($('bdayTplText')?.value || savedTpl).replace('{NOME}', 'Cliente').replace('{BARBEARIA}', state.settings?.shop_name || 'UltraBarber').replace('{INSIGNIA}', 'VIP'));
+      window.open(`https://wa.me/?text=${text}`, '_blank', 'noopener');
+    });
+  });
+
+  // 6. Caixa: ATM Centavos Auto-Mask WITH Brazilian Thousands Dot (560 -> 5,60 | 220000 -> 2.200,00, NO spinner arrows!)
+  function applyAtmMask(inp) {
+    if (!inp) return;
+    inp.addEventListener('input', () => {
+      const digits = String(inp.value || '').replace(/\D/g, '').slice(0, 11);
+      if (!digits) { inp.value = ''; return; }
+      const cents = parseInt(digits, 10);
+      inp.value = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(cents / 100);
+    });
+  }
+  applyAtmMask($('cashAmount'));
+  // Ensure cashForm reads comma-decimal cleanly before existing submit handler
+  $('cashForm')?.addEventListener('submit', () => {
+    const inp = $('cashAmount');
+    if (inp && inp.value.includes(',')) inp.value = inp.value.replace(/\./g, '').replace(',', '.');
+  }, true);
+
+  function syncCashOutOrigin() {
+    const isOut = $('cashType')?.value === 'saida';
+    $('cashOutOriginWrap')?.classList.toggle('hidden', !isOut);
+    const orig = $('cashOutOrigin')?.value || 'geral';
+    $('cashOutItemWrap')?.classList.toggle('hidden', !(isOut && orig !== 'geral'));
+    const sel = $('cashOutItemSelect');
+    if (sel && isOut && orig === 'produto') {
+      sel.innerHTML = '<option value="">Selecione o produto...</option>' +
+        state.stock.filter((p) => p.qty > 0).map((p) => `<option value="prod:${p.id}" data-cents="${p.sale_cents}" data-name="${esc(p.name)}">${esc(p.name)} (${fmtMoney(p.sale_cents)} · Qtd ${p.qty})</option>`).join('');
+    } else if (sel && isOut && orig === 'servico') {
+      sel.innerHTML = '<option value="">Selecione o serviço...</option>' +
+        state.services.map((s) => `<option value="svc:${s.id}" data-cents="${s.price_cents}" data-name="${esc(s.name)}">${esc(s.name)} (${fmtMoney(s.price_cents)})</option>`).join('');
+    }
+  }
+  $('cashType')?.addEventListener('change', syncCashOutOrigin);
+  $('cashOutOrigin')?.addEventListener('change', syncCashOutOrigin);
+  $('cashOutItemSelect')?.addEventListener('change', () => {
+    const opt = $('cashOutItemSelect')?.selectedOptions?.[0];
+    if (!opt || !opt.value) return;
+    if ($('cashDesc')) $('cashDesc').value = `Saída: ${opt.dataset.name}`;
+    if ($('cashAmount') && Number(opt.dataset.cents) > 0) $('cashAmount').value = (Number(opt.dataset.cents) / 100).toFixed(2).replace('.', ',');
+  });
+  $('payoutConfirmMethod')?.addEventListener('change', () => {
+    $('payoutOtherDescWrap')?.classList.toggle('hidden', $('payoutConfirmMethod').value !== 'outros');
+  });
+  $('btnScanPayoutQr')?.addEventListener('click', () => {
+    showToast('Câmera QR: aponte para o QR do barbeiro ou digite o código de 6 dígitos diretamente.');
+    $('payoutConfirmCode')?.focus();
+  });
+
+  // 7. Integrated Support Ticket -> Forwarded straight to Nexus Collab Hub (18765)
+  $('btnOpenSupportTicket')?.addEventListener('click', () => {
+    if ($('supTickName') && state.user?.name && !$('supTickName').value) $('supTickName').value = state.user.name;
+    openModal('modalSupportChat');
+  });
+  $('supportTicketForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const r = await api('/api/support/ticket', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: $('supTickName').value,
+          contact: $('supTickContact').value,
+          subject: $('supTickSubject').value,
+          message: $('supTickMsg').value
+        })
+      });
+      $('supTickStatus').textContent = `✓ ${r.ticket_id} — ${r.message}`;
+      $('supportTicketForm').reset();
+      showToast(`Ticket ${r.ticket_id} enviado ao atendimento Nexus IA!`);
+    } catch (err) {
+      $('supTickStatus').textContent = err.message;
+    }
+  });
+
+  // 8. Clean Natural Snowfall (NO floating detached mounds — gentle falling flakes + subtle frosted top border on badge!)
+  function initCleanNaturalSnowV26() {
+    const cv = $('ubSnowCanvas');
+    if (!cv || cv.classList.contains('hidden')) return;
+    $('ubPlanBadge')?.classList.add('has-frost');
+    const ctx = cv.getContext('2d');
+    const W = cv.width, H = cv.height;
+    const flakes = Array.from({ length: 16 }, (_, i) => ({
+      x: 4 + (i * 9.5) % (W - 8),
+      y: Math.random() * H,
+      r: 0.8 + (i % 3) * 0.4,
+      vy: 0.1 + (i % 4) * 0.035,
+      phase: i * 0.9
+    }));
+    function step() {
+      ctx.clearRect(0, 0, W, H);
+      for (const f of flakes) {
+        f.y += f.vy;
+        f.x += Math.sin(f.y * 0.12 + f.phase) * 0.14;
+        if (f.y > H) { f.y = -2; f.x = 4 + Math.random() * (W - 8); }
+        const alpha = f.y > H - 10 ? Math.max(0, (H - f.y) / 10) * 0.85 : 0.85;
+        ctx.fillStyle = `rgba(248, 250, 252, ${alpha.toFixed(2)})`;
+        ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2); ctx.fill();
+      }
+      requestAnimationFrame(step);
+    }
+    requestAnimationFrame(step);
+  }
+
+  // Re-render Clients V2.6 whenever #clientsList refreshes
+  const cliObs = new MutationObserver(() => {
+    if (!$('clientsList')?.querySelector('.client-insignia') && state.clients?.length) renderClientsV26();
+  });
+  if ($('clientsList')) cliObs.observe($('clientsList'), { childList: true });
+
+  // === V2.7: Integer Commission (0-100), Barber Search, Service Undo, Stock Boxes x Units + Quick Pick,
+  //     Live Shop Preview, Red PIN Validation, Semestral/Anual Plans + Home CTA, Support WA/Email + FAQ + Rating ===
+  SHOP_ICONS_SVG.star = '<svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>';
+  SHOP_ICONS_SVG.razor = '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 17l10-10 4 4-10 10H3v-4z"/><path d="M14 6l4-4 3 3-4 4"/></svg>';
+
+  // Commission strictly integer 0..100 (no fractions, no 5000%)
+  $('barberComm')?.addEventListener('input', () => {
+    const el = $('barberComm');
+    let d = String(el.value || '').replace(/\D/g, '').replace(/^0+(?=\d)/, '');
+    if (d && Number(d) > 100) d = '100';
+    el.value = d;
+  });
+
+  // ATM centavos mask on Service Price & Stock Sale Price + comma-to-dot before submit
+  applyAtmMask($('servicePrice'));
+  applyAtmMask($('stockSalePrice'));
+  $('serviceForm')?.addEventListener('submit', () => {
+    if ($('servicePrice')?.value.includes(',')) $('servicePrice').value = $('servicePrice').value.replace(/\./g, '').replace(',', '.');
+  }, true);
+  $('stockForm')?.addEventListener('submit', () => {
+    if ($('stockSalePrice')?.value.includes(',')) $('stockSalePrice').value = $('stockSalePrice').value.replace(/\./g, '').replace(',', '.');
+    if ($('stockEntryMode')?.value === 'box') {
+      const boxes = Math.max(0, parseInt(String($('stockQty')?.value || '0').replace(/\D/g, ''), 10) || 0);
+      const perBox = Math.max(1, parseInt(String($('stockUnitsPerBox')?.value || '1').replace(/\D/g, ''), 10) || 1);
+      $('stockQty').value = String(boxes * perBox);
+    }
+  }, true);
+  ['stockQty', 'stockMin', 'stockUnitsPerBox'].forEach((id) => {
+    $(id)?.addEventListener('input', () => { $(id).value = String($(id).value || '').replace(/\D/g, ''); });
+  });
+
+  // Barber search filter
+  $('barberSearchInput')?.addEventListener('input', () => {
+    const q = ($('barberSearchInput').value || '').trim().toLowerCase();
+    document.querySelectorAll('#barbersList .list-item').forEach((row) => {
+      row.style.display = !q || row.textContent.toLowerCase().includes(q) ? '' : 'none';
+    });
+  });
+
+  // Service Undo (Desfazer última exclusão)
+  let lastDeletedService = null;
+  document.addEventListener('click', (e) => {
+    const delBtn = e.target.closest('[data-del-svc]');
+    if (delBtn) {
+      const s = (state.services || []).find((x) => String(x.id) === String(delBtn.dataset.delSvc));
+      if (s) {
+        lastDeletedService = { name: s.name, price_cents: s.price_cents, duration_min: s.duration_min || 30 };
+        $('btnUndoService')?.classList.remove('hidden');
+      }
+    }
+  }, true);
+  $('btnUndoService')?.addEventListener('click', async () => {
+    if (!lastDeletedService) return;
+    try {
+      await api('/api/services', { method: 'POST', body: JSON.stringify(lastDeletedService) });
+      showToast(`✓ Serviço "${lastDeletedService.name}" restaurado!`);
+      lastDeletedService = null;
+      $('btnUndoService')?.classList.add('hidden');
+      await refreshAll();
+    } catch (err) { showToast(err.message); }
+  });
+
+  // Stock Quick-Pick Existing Product + Box Mode (Caixas x Unidades) + Add Quantity
+  function syncStockQuickPick() {
+    const sel = $('stockQuickPick');
+    if (!sel) return;
+    const cur = sel.value;
+    sel.innerHTML = '<option value="">+ Cadastrar Novo Produto</option>' +
+      (state.stock || []).map((p, i) => `<option value="${p.id}">${String(i + 1).padStart(2, '0')} — ${esc(p.name)} (${p.qty} un.)</option>`).join('');
+    sel.value = cur;
+  }
+  $('stockQuickPick')?.addEventListener('change', () => {
+    const id = $('stockQuickPick').value;
+    if (!id) {
+      $('stockEditId').value = '';
+      $('stockName').value = ''; $('stockBarcode').value = ''; $('stockSku').value = '';
+      $('btnAddStockQty')?.classList.add('hidden');
+      return;
+    }
+    const p = (state.stock || []).find((x) => String(x.id) === String(id));
+    if (!p) return;
+    $('stockEditId').value = String(p.id);
+    $('stockName').value = p.name;
+    $('stockBarcode').value = p.barcode || '';
+    $('stockSku').value = p.sku || '';
+    $('stockQty').value = String(p.qty);
+    $('stockMin').value = String(p.min_qty || 3);
+    $('stockSalePrice').value = ((p.sale_cents || 0) / 100).toFixed(2).replace('.', ',');
+    $('btnAddStockQty')?.classList.remove('hidden');
+  });
+  $('stockEntryMode')?.addEventListener('change', () => {
+    const isBox = $('stockEntryMode').value === 'box';
+    $('stockBoxWrap')?.classList.toggle('hidden', !isBox);
+    if ($('stockQtyLabel')) $('stockQtyLabel').textContent = isBox ? 'Quantidade de Caixas' : 'Quantidade Atual (unidades)';
+  });
+  $('btnAddStockQty')?.addEventListener('click', async () => {
+    const id = Number($('stockEditId')?.value || 0);
+    if (!id) return;
+    const isBox = $('stockEntryMode')?.value === 'box';
+    const raw = Math.max(1, parseInt(String($('stockQty')?.value || '1').replace(/\D/g, ''), 10) || 1);
+    const delta = isBox ? raw * Math.max(1, parseInt(String($('stockUnitsPerBox')?.value || '1').replace(/\D/g, ''), 10) || 1) : raw;
+    try {
+      await api(`/api/inventory/${id}/adjust`, { method: 'POST', body: JSON.stringify({ delta, reason: isBox ? `Entrada ${raw} caixa(s)` : 'Entrada manual' }) });
+      showToast(`✓ +${delta} unidade(s) acrescentada(s) ao estoque!`);
+      await refreshAll();
+      syncStockQuickPick();
+    } catch (err) { showToast(err.message); }
+  });
+
+  // Live Preview Box in Planos & Config + Google Backup button + Red PIN validation
+  function syncShopPreviewBox() {
+    const grad = localStorage.getItem('ub_shop_grad') || 'is-neon-nexus';
+    const ico = localStorage.getItem('ub_shop_icon') || 'mustache';
+    const name = $('setShopName')?.value || state.settings?.shop_name || 'Barbearia Império Real';
+    if ($('shopPreviewText')) {
+      $('shopPreviewText').textContent = name;
+      $('shopPreviewText').className = `brand-shop-title ${grad}`;
+    }
+    if ($('shopPreviewIcon')) {
+      $('shopPreviewIcon').innerHTML = SHOP_ICONS_SVG[ico] || '';
+      $('shopPreviewIcon').className = 'shop-header-icon';
+      $('shopPreviewIcon').classList.toggle('hidden', ico === 'none');
+    }
+  }
+  ['shopNameGradientSelect', 'shopIconSelect', 'setShopName'].forEach((id) => {
+    $(id)?.addEventListener('change', syncShopPreviewBox);
+    $(id)?.addEventListener('input', syncShopPreviewBox);
+  });
+  $('btnGoogleBackup')?.addEventListener('click', () => {
+    showToast('Backup na Conta Google: conecte sua conta Google em produção para sincronização automática diária (por enquanto use Backup JSON).');
+  });
+  $('btnSaveAreaPins')?.addEventListener('click', () => {
+    const i1 = $('pinFinanceInput'), i2 = $('pinBarberAdminInput'), errEl = $('pinValidationMsg');
+    const v1 = (i1?.value || '').trim(), v2 = (i2?.value || '').trim();
+    const bad = (!v1 && !v2) || (v1 && v1.length < 4) || (v2 && v2.length < 4);
+    i1?.classList.toggle('is-invalid', Boolean((!v1 && !v2) || (v1 && v1.length < 4)));
+    i2?.classList.toggle('is-invalid', Boolean((!v1 && !v2) || (v2 && v2.length < 4)));
+    errEl?.classList.toggle('hidden', !bad);
+    if (bad) showToast('Preencha os campos indicados em vermelho.');
+  }, true);
+
+  // Plan Cycle Switcher (Mensal | Semestral 10% OFF | Anual 18% OFF) + Home Upgrade CTA
+  let activePlanCycleV27 = 'monthly';
+  function applyPlanCycleDiscountUI() {
+    const mult = activePlanCycleV27 === 'annual' ? 0.82 : (activePlanCycleV27 === 'semiannual' ? 0.90 : 1);
+    const months = activePlanCycleV27 === 'annual' ? 12 : (activePlanCycleV27 === 'semiannual' ? 6 : 1);
+    const label = activePlanCycleV27 === 'annual' ? 'Anual (-18%)' : (activePlanCycleV27 === 'semiannual' ? 'Semestral (-10%)' : 'Mensal');
+    document.querySelectorAll('#plansGrid [data-choose-plan]').forEach((btn) => {
+      const baseCents = Number(btn.dataset.baseCents || btn.getAttribute('data-plan-cents') || 0);
+      if (!btn.dataset.baseCents) btn.dataset.baseCents = String(baseCents);
+      if (baseCents > 0) {
+        const effMonth = Math.round(baseCents * mult);
+        const totalCycle = effMonth * months;
+        btn.setAttribute('data-plan-cents', String(totalCycle));
+        btn.textContent = months > 1 ? `Ativar ${label} · ${fmtMoney(totalCycle)}` : `Ativar Mensal · ${fmtMoney(baseCents)}`;
+      }
+    });
+  }
+  document.querySelectorAll('[data-plan-cycle]').forEach((b) => {
+    b.addEventListener('click', () => {
+      activePlanCycleV27 = b.dataset.planCycle;
+      document.querySelectorAll('[data-plan-cycle]').forEach((x) => x.classList.toggle('is-active', x === b));
+      applyPlanCycleDiscountUI();
+    });
+  });
+  $('btnHomeGoPlans')?.addEventListener('click', () => {
+    document.querySelector('.tabs .tab-btn[data-tab="config"]')?.click();
+    setTimeout(() => $('plansGrid')?.scrollIntoView({ behavior: 'smooth' }), 120);
+  });
+
+  // Support Modal: WhatsApp 11-digit mask + Email check + FAQ hints + In-App Resolution Rating in Notifications!
+  if ($('supTickWa')) {
+    $('supTickWa').addEventListener('input', () => { $('supTickWa').value = formatBrPhone($('supTickWa').value); });
+  }
+  const FAQ_HINTS = {
+    'Dúvida sobre Agenda e Horários': 'Dica rápida: clique em qualquer dia no Calendário Mensal para ver horários livres ou fechar a agenda do dia.',
+    'Dúvida sobre Caixa e Comissões': 'Dica rápida: na aba Caixa, o barbeiro gera um código de 6 dígitos (3 min) para baixa segura com comprovante.',
+    'Dúvida sobre Pix e Planos': 'Dica rápida: cadastre sua Chave Pix em Planos & Config para gerar QR Code direto na comanda.',
+    'Relatar Erro ou Bug': 'Descreva o passo a passo do erro — nossa equipe Nexus Multi-IA recebe com prioridade alta.',
+    'Reclamação': 'Sua reclamação gera alerta prioritário no atendimento Nexus para resolução rápida.',
+    'Sugestão de Melhoria': 'Adoramos sugestões! Descreva sua ideia para entrar nas próximas atualizações.'
+  };
+  function syncFaqHint() {
+    const sub = $('supTickSubject')?.value || '';
+    if ($('supFaqHint')) $('supFaqHint').textContent = FAQ_HINTS[sub] || '';
+  }
+  $('supTickSubject')?.addEventListener('change', syncFaqHint);
+  syncFaqHint();
+
+  // Replace supportTicketForm submit to validate WA (10-11 digits) OR Email + add in-app Notification with Resolution Rating
+  $('supportTicketForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    const waDigits = String($('supTickWa')?.value || '').replace(/\D/g, '');
+    const emailVal = String($('supTickEmail')?.value || '').trim();
+    if (waDigits && (waDigits.length < 10 || waDigits.length > 11)) {
+      $('supTickWa')?.classList.add('is-invalid');
+      $('supTickStatus').textContent = 'WhatsApp inválido: informe DDD + número (10 ou 11 dígitos).';
+      return;
+    }
+    $('supTickWa')?.classList.remove('is-invalid');
+    if (!waDigits && !emailVal) {
+      $('supTickStatus').textContent = 'Informe pelo menos o WhatsApp ou o E-mail para receber o retorno.';
+      return;
+    }
+    try {
+      const r = await api('/api/support/ticket', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: $('supTickName').value,
+          contact: [waDigits ? formatBrPhone(waDigits) : '', emailVal].filter(Boolean).join(' | '),
+          subject: $('supTickSubject').value,
+          message: $('supTickMsg').value
+        })
+      });
+      $('supTickStatus').textContent = `✓ ${r.ticket_id} — ${r.message}`;
+      // Add in-app notification so user can confirm if resolved & rate 1-5 stars
+      v21Notifs.unshift({
+        icon: '💬',
+        title: `Suporte ${r.ticket_id} recebido`,
+        desc: `Protocolo aberto. Clique em Avaliar após a resposta para confirmar se foi resolvido.`
+      });
+      renderNotifs();
+      $('supportTicketForm').reset();
+      showToast(`Ticket ${r.ticket_id} enviado ao Nexus IA!`);
+    } catch (err) {
+      $('supTickStatus').textContent = err.message;
+    }
+  }, true);
+
+  // Organic Irregular Accumulating Snow (slow uneven mounds directly on Barber + Badge, shedding piece-by-piece)
+  function initOrganicSnowV27() {
+    const cv = $('ubSnowCanvas');
+    const word = $('ubBarberWordmark');
+    const badge = $('ubPlanBadge');
+    if (!cv || cv.classList.contains('hidden') || !word) return;
+    const ctx = cv.getContext('2d');
+    const cr = cv.getBoundingClientRect();
+    const wr = word.getBoundingClientRect();
+    const br = badge ? badge.getBoundingClientRect() : null;
+    if (!cr.width || !wr.width) return;
+    const sx = cv.width / cr.width, sy = cv.height / cr.height;
+    const wx1 = Math.max(4, (wr.left - cr.left) * sx + 4);
+    const wx2 = Math.min(cv.width - 6, (wr.right - cr.left) * sx - 2);
+    const wy = Math.max(10, (wr.top - cr.top) * sy + 6);
+    const mounds = [
+      { x: wx1 + (wx2 - wx1) * 0.14, w: 12, y: wy, h: 0.4, maxH: 3.1, rate: 0.005 },
+      { x: wx1 + (wx2 - wx1) * 0.38, w: 15, y: wy + 3, h: 0.2, maxH: 2.5, rate: 0.004 },
+      { x: wx1 + (wx2 - wx1) * 0.62, w: 13, y: wy, h: 0.5, maxH: 3.4, rate: 0.006 },
+      { x: wx1 + (wx2 - wx1) * 0.85, w: 11, y: wy + 3, h: 0.1, maxH: 2.3, rate: 0.004 }
+    ];
+    if (br && br.width > 10) {
+      const bx = (br.left - cr.left + br.width / 2) * sx;
+      const by = Math.max(10, (br.top - cr.top) * sy + 3);
+      mounds.push({ x: bx, w: Math.min(34, br.width * sx * 0.8), y: by, h: 0.3, maxH: 2.8, rate: 0.0045 });
+    }
+    const maxBoundX = br ? Math.min(cv.width - 4, (br.right - cr.left) * sx) : wx2;
+    const flakes = Array.from({ length: 16 }, (_, i) => ({
+      x: wx1 + Math.random() * Math.max(20, maxBoundX - wx1),
+      y: Math.random() * cv.height,
+      r: 0.65 + (i % 3) * 0.32,
+      vy: 0.075 + (i % 4) * 0.025
+    }));
+    const drops = [];
+    function run() {
+      ctx.clearRect(0, 0, cv.width, cv.height);
+      for (const m of mounds) {
+        m.h += m.rate;
+        if (m.h >= m.maxH) {
+          m.h *= 0.45;
+          drops.push({ x: m.x + (Math.random() - 0.5) * m.w * 0.7, y: m.y, vy: 0.18 + Math.random() * 0.15, r: 1.0 + Math.random() * 0.5, a: 0.85 });
+        }
+        if (m.h > 0.2) {
+          ctx.fillStyle = 'rgba(248, 250, 252, 0.9)';
+          ctx.beginPath();
+          ctx.ellipse(m.x, m.y, m.w / 2, m.h, 0, Math.PI, 0);
+          ctx.fill();
+        }
+      }
+      for (const f of flakes) {
+        f.y += f.vy;
+        f.x += Math.sin(f.y * 0.12) * 0.08;
+        if (f.y > cv.height) { f.y = -2; f.x = wx1 + Math.random() * Math.max(20, maxBoundX - wx1); }
+        ctx.fillStyle = 'rgba(248, 250, 252, 0.82)';
+        ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2); ctx.fill();
+      }
+      for (let i = drops.length - 1; i >= 0; i--) {
+        const d = drops[i];
+        d.y += d.vy; d.a -= 0.02;
+        if (d.a <= 0.02 || d.y > cv.height) { drops.splice(i, 1); continue; }
+        ctx.fillStyle = `rgba(241, 245, 249, ${d.a.toFixed(2)})`;
+        ctx.beginPath(); ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2); ctx.fill();
+      }
+      requestAnimationFrame(run);
+    }
+    requestAnimationFrame(run);
+  }
+
+  // === V2.8: Typed Pix Validators, Cost + Profit Margin Calculator, Brand Color Fix, Premium SVG Crests & Clean Snowfall ===
+  function bindTypedPix(typeSelId, inputId) {
+    const sel = $(typeSelId), inp = $(inputId);
+    if (!sel || !inp) return;
+    const placeholders = { cpf: '000.000.000-00 (11 dígitos)', cnpj: '00.000.000/0001-00 (14 dígitos)', phone: '(32) 99999-8888', email: 'pix@barbearia.com', random: 'Cole sua chave aleatória do banco' };
+    const formatAndCheck = () => {
+      const tp = sel.value;
+      inp.placeholder = placeholders[tp] || '';
+      const val = inp.value.trim();
+      if (!val) { inp.classList.remove('is-invalid'); return; }
+      if (tp === 'cpf') {
+        const d = val.replace(/\D/g, '').slice(0, 11);
+        inp.value = d.replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d{1,2})$/, '$1-$2');
+        inp.classList.toggle('is-invalid', d.length > 0 && d.length !== 11);
+      } else if (tp === 'cnpj') {
+        const d = val.replace(/\D/g, '').slice(0, 14);
+        inp.value = d.replace(/^(\d{2})(\d)/, '$1.$2').replace(/^(\d{2})\.(\d{3})(\d)/, '$1.$2.$3').replace(/\.(\d{3})(\d)/, '.$1/$2').replace(/(\d{4})(\d)/, '$1-$2');
+        inp.classList.toggle('is-invalid', d.length > 0 && d.length !== 14);
+      } else if (tp === 'phone') {
+        inp.value = formatBrPhone(val);
+        const d = val.replace(/\D/g, '');
+        inp.classList.toggle('is-invalid', d.length > 0 && (d.length < 10 || d.length > 11));
+      } else if (tp === 'email') {
+        inp.value = val.toLowerCase();
+        inp.classList.toggle('is-invalid', !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(inp.value));
+      } else {
+        inp.classList.toggle('is-invalid', val.length < 16);
+      }
+    };
+    sel.addEventListener('change', () => { inp.value = ''; inp.classList.remove('is-invalid'); inp.placeholder = placeholders[sel.value] || ''; });
+    inp.addEventListener('input', formatAndCheck);
+  }
+  bindTypedPix('barberPixType', 'barberPix');
+  bindTypedPix('setPixType', 'setPixKey');
+
+  // Cost Price + Profit Margin (%) auto-calculating Sale Price + Global Default Margin
+  applyAtmMask($('stockCostPrice'));
+  function recalcStockSaleFromCost() {
+    const costCents = parseMoneyInput($('stockCostPrice')?.value);
+    const marginPct = Math.min(999, Math.max(0, parseInt(String($('stockProfitMargin')?.value || '0').replace(/\D/g, ''), 10) || 0));
+    if ($('stockProfitMargin')) $('stockProfitMargin').value = marginPct ? String(marginPct) : '';
+    if (costCents > 0 && marginPct > 0 && $('stockSalePrice')) {
+      const saleCents = Math.round(costCents * (1 + marginPct / 100));
+      $('stockSalePrice').value = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(saleCents / 100);
+    }
+  }
+  $('stockCostPrice')?.addEventListener('input', recalcStockSaleFromCost);
+  $('stockProfitMargin')?.addEventListener('input', () => {
+    recalcStockSaleFromCost();
+    if ($('chkGlobalMargin')?.checked) localStorage.setItem('ub_global_margin', $('stockProfitMargin').value || '');
+  });
+  $('chkGlobalMargin')?.addEventListener('change', () => {
+    if ($('chkGlobalMargin').checked) localStorage.setItem('ub_global_margin', $('stockProfitMargin')?.value || '50');
+    else localStorage.removeItem('ub_global_margin');
+  });
+
+  // Fix Cor do Nome em Destaque (#setBrandColor) updating live Preview & Header!
+  $('setBrandColor')?.addEventListener('input', () => {
+    const col = $('setBrandColor').value;
+    localStorage.setItem('ub_custom_solid_color', col);
+    ['shopTitleHeader', 'shopPreviewText'].forEach((id) => {
+      const el = $(id);
+      if (!el) return;
+      el.className = 'brand-shop-title';
+      el.style.background = 'none';
+      el.style.webkitBackgroundClip = 'initial';
+      el.style.color = col;
+    });
+  });
+  $('shopNameGradientSelect')?.addEventListener('change', () => {
+    localStorage.removeItem('ub_custom_solid_color');
+    applyShopStylePrefs();
+    syncShopPreviewBox();
+  });
+
+  // Upgrade Loyalty Insignias with Premium Metallic SVG Crests
+  const CREST_SVG = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3zm0 4.2l1.6 3.24 3.58.52-2.59 2.52.61 3.56L12 14.36l-3.2 1.68.61-3.56-2.59-2.52 3.58-.52L12 6.2z"/></svg>';
+  const _origGetIns = getClientInsignia;
+  getClientInsignia = (visits) => {
+    const base = _origGetIns(visits);
+    return { cls: base.cls, label: `${CREST_SVG} ${base.label.replace(/^[★✦◆♛⚡]\s*/, '')}` };
+  };
+
+  // Put "Saldo a receber" on its own dedicated line underneath Comissão in #barbersList
+  const barberCardObs = new MutationObserver(() => {
+    document.querySelectorAll('#barbersList .item-meta').forEach((el) => {
+      if (el.dataset.v28Split || !el.textContent.includes('Saldo')) return;
+      el.dataset.v28Split = '1';
+      el.innerHTML = el.innerHTML.replace(/·\s*(Saldo[^<]+)/i, '<span class="barber-balance-line">$1</span>');
+    });
+  });
+  if ($('barbersList')) barberCardObs.observe($('barbersList'), { childList: true });
+
+  // Wrap boot so Owner Desktop Mode auto-enters PRO MASTER without password prompt + Auto-Update without Ctrl+F5!
+  const _origBoot = boot;
+  let _knownServerVer = null;
+  async function bootV21() {
+    try {
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.getRegistrations().then((regs) => regs.forEach((r) => r.update().catch(() => {}))).catch(() => {});
+      }
+      const h = await api('/health');
+      if (h && h.version) _knownServerVer = h.version;
+      if (h && h.owner_desktop_unlock) {
+        v21OwnerDesktopBypass = true;
+        const meCheck = await api('/api/auth/me').catch(() => ({ authenticated: false }));
+        if (!meCheck.authenticated) {
+          await api('/api/auth/owner-desktop', { method: 'POST', body: '{}' }).catch(() => {});
+        }
+      }
+    } catch {}
+    await _origBoot();
+    document.body.classList.toggle('is-auth-screen', !$('authView')?.classList.contains('hidden'));
+    applyV21BrandExtras();
+    applyShopStylePrefs();
+    syncShopPreviewBox();
+    const savedCol = localStorage.getItem('ub_custom_solid_color');
+    if (savedCol) {
+      if ($('setBrandColor')) $('setBrandColor').value = savedCol;
+      ['shopTitleHeader', 'shopPreviewText'].forEach((id) => {
+        const el = $(id);
+        if (el) { el.className = 'brand-shop-title'; el.style.background = 'none'; el.style.color = savedCol; }
+      });
+    }
+    const savedMargin = localStorage.getItem('ub_global_margin');
+    if (savedMargin && $('stockProfitMargin') && $('chkGlobalMargin')) {
+      $('chkGlobalMargin').checked = true;
+      $('stockProfitMargin').value = savedMargin;
+    }
+    initSeasonalChristmas();
+    initCleanNaturalSnowV26(); // Clean gentle snowfall ONLY (no floating mounds!)
+    initBirthdayWidget();
+    updateCashEyeSvg();
+    applyRolling1YearDateBounds();
+    syncAgendaClientLock();
+    syncStockQuickPick();
+    const planLow = String(state.user?.plan || state.license?.effective_plan || 'free').toLowerCase();
+    $('homeUpgradeCta')?.classList.toggle('hidden', planLow.includes('master') || planLow.includes('enterprise'));
+    const activeB = state.barbers.filter((b) => b.active);
+    if (activeB[0] && $('saleBarberSearch')) {
+      $('saleBarberSearch').value = `01 — ${activeB[0].name}`;
+      $('saleBarberSearch').dataset.lockedSelection = '1';
+      if ($('saleBarberSelect')) $('saleBarberSelect').value = String(activeB[0].id);
+      if ($('saleBarberCode')) { $('saleBarberCode').value = activeB[0].name; $('saleBarberCode').disabled = true; }
+    }
+    syncDiscountVisibilityAndClamp();
+    syncFinishBtnLabel();
+    syncFiadoBox();
+    syncFiadoPhoneVisibility();
+    syncSplitPayLabelsAndRemainder();
+    renderMonthlyCalendar();
+    renderClientsV26();
+    loadVerifiedReviewsMarquee();
+    setTimeout(applyPlanCycleDiscountUI, 400);
+    setInterval(async () => {
+      try {
+        const h = await api('/health');
+        if (_knownServerVer && h?.version && h.version !== _knownServerVer) location.reload();
+      } catch {}
+    }, 15000);
+  }
+
+  bootV21();
 })();

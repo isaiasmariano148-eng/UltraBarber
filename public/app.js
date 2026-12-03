@@ -3405,8 +3405,8 @@
       x.classList.toggle('is-active', x.getAttribute('data-checkout-cycle') === _chkPlan.cycle);
     });
     const cycleInfo = calc.months === 1
-      ? `<strong>Mensal:</strong> no <strong>Cartão</strong> a cobrança é recorrente (1x/mês). No <strong>Pix</strong> você paga apenas 1 mês avulso (30 dias, sem débito automático).`
-      : `<strong>Plano Fechado ${calc.months} meses (${calc.discountPct}% OFF · ${fmtMoney(calc.monthlyCents)}/mês):</strong> pagamento único pelo período inteiro — <strong>NÃO cobra todo mês</strong>; renovação opcional somente ao encerrar os ${calc.months} meses.`;
+      ? `<strong>Mensal (cobrança integral no ato · sem parcelamento):</strong> no <strong>Cartão</strong> cobra ${fmtMoney(calc.totalCents)} agora e renova automaticamente a cada 30 dias. No <strong>Pix</strong>, pagamento avulso de 1 mês (30 dias).`
+      : `<strong>Plano ${calc.months} meses (${calc.discountPct}% OFF · equiv. ${fmtMoney(calc.monthlyCents)}/mês):</strong> cobrança única e integral de <strong>${fmtMoney(calc.totalCents)} no ato (à vista, sem parcelamento)</strong>. Não cobra todo mês — renova com nova cobrança única somente ao fim dos ${calc.months} meses.`;
     if ($('planCheckoutSummary')) {
       $('planCheckoutSummary').innerHTML = `
         <div style="font-size:0.82rem;color:#cbd5e1;margin-bottom:4px;">Plano selecionado: <strong style="color:#fde047;">${esc(_chkPlan.name)}</strong></div>

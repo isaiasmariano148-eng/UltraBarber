@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "functions": {
+    "api/index.cjs": {
+      "includeFiles": "public/**"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": "/api/index.cjs"
+    }
+  ]
+}

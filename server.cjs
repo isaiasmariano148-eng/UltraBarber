@@ -30,7 +30,7 @@ const SERVER_FINGERPRINT = crypto
 const PORT = Number(process.env.PORT || 18790);
 const HOST = process.env.HOST || '127.0.0.1';
 const PUBLIC_DIR = path.join(__dirname, 'public');
-const DB_PATH = process.env.UB_DB_PATH || path.join(__dirname, 'ultrabarber.sqlite');
+const DB_PATH = process.env.UB_DB_PATH || (process.env.VERCEL === '1' ? '/tmp/ultrabarber.sqlite' : path.join(__dirname, 'ultrabarber.sqlite'));
 const MAX_BODY_BYTES = 512 * 1024; // allows base64 shop logo up to ~180KB
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const PAYOUT_TICKET_TTL_MS = 3 * 60 * 1000; // 3 minutes exact
@@ -692,7 +692,7 @@ function serveStatic(req, res, urlPath) {
     securityHeaders(res, 'application/json; charset=utf-8');
     res.setHeader('Cache-Control', 'public, max-age=3600');
     res.writeHead(200);
-    const fps = String(process.env.TWA_SHA256_FINGERPRINTS || 'CONFIGURE_YOUR_PLAY_APP_SIGNING_SHA256_FINGERPRINT')
+    const fps = String(process.env.TWA_SHA256_FINGERPRINTS || '48:D6:B8:DD:D9:85:2E:5A:B4:E2:26:C4:5E:37:0A:8A:83:A3:7A:FC:DC:7B:BC:1A:E6:B4:7D:2E:B9:EC:43:5D')
       .split(',').map((s) => s.trim()).filter(Boolean);
     return res.end(JSON.stringify([{
       relation: ['delegate_permission/common.handle_all_urls'],

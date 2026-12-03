@@ -9,7 +9,7 @@
     "test:e2e": "node test-ultrabarber-e2e.mjs"
   },
   "engines": {
-    "node": ">=22.5.0"
+    "node": "22.x"
   },
   "author": "Isaias Mariano (Nexus IA by BeFree)",
   "license": "MIT"

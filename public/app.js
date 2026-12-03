@@ -4552,16 +4552,41 @@
     }
   }
 
-  // Wrap boot so Owner Desktop Mode auto-enters PRO MASTER without password prompt + Auto-Update without Ctrl+F5!
+  // Wrap boot so Owner Desktop Mode auto-enters PRO MASTER without password prompt + Instant Zero-F5 Auto-Update!
   const _origBoot = boot;
   let _knownServerVer = null;
+  let _knownAssetsHash = null;
+  let _autoReloadingV327 = false;
+  async function triggerSilentZeroF5UpdateV327() {
+    if (_autoReloadingV327) return;
+    _autoReloadingV327 = true;
+    try {
+      const activeBtn = document.querySelector('.tab-btn.active');
+      if (activeBtn && activeBtn.dataset.tab) {
+        sessionStorage.setItem('ub_restore_tab', activeBtn.dataset.tab);
+      }
+      if ('caches' in window) {
+        const ks = await caches.keys();
+        await Promise.all(ks.map((k) => caches.delete(k)));
+      }
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((r) => r.update().catch(() => {})));
+      }
+    } catch {}
+    location.reload();
+  }
   async function bootV21() {
     try {
       if ('serviceWorker' in navigator) {
         navigator.serviceWorker.getRegistrations().then((regs) => regs.forEach((r) => r.update().catch(() => {}))).catch(() => {});
+        navigator.serviceWorker.addEventListener('controllerchange', () => {
+          if (_knownServerVer) triggerSilentZeroF5UpdateV327();
+        });
       }
       const h = await api('/health');
       if (h && h.version) _knownServerVer = h.version;
+      if (h && h.assets_hash) _knownAssetsHash = h.assets_hash;
       if (h && h.owner_desktop_unlock) {
         v21OwnerDesktopBypass = true;
         const meCheck = await api('/api/auth/me').catch(() => ({ authenticated: false }));
@@ -4571,6 +4596,13 @@
       }
     } catch {}
     await _origBoot();
+    try {
+      const savedTab = sessionStorage.getItem('ub_restore_tab');
+      if (savedTab) {
+        sessionStorage.removeItem('ub_restore_tab');
+        document.querySelector(`.tab-btn[data-tab="${savedTab}"]`)?.click();
+      }
+    } catch {}
     document.body.classList.toggle('is-auth-screen', !$('authView')?.classList.contains('hidden'));
     applyV21BrandExtras();
     applyShopStylePrefs();
@@ -4624,10 +4656,16 @@
     setTimeout(applyPlanCycleDiscountUI, 400);
     setInterval(async () => {
       try {
-        const h = await api('/health');
-        if (_knownServerVer && h?.version && h.version !== _knownServerVer) location.reload();
+        const r = await fetch('/health', { cache: 'no-store' });
+        if (!r.ok) return;
+        const h = await r.json();
+        const verChanged = Boolean(_knownServerVer && h?.version && h.version !== _knownServerVer);
+        const hashChanged = Boolean(_knownAssetsHash && h?.assets_hash && h.assets_hash !== _knownAssetsHash);
+        if (verChanged || hashChanged) {
+          triggerSilentZeroF5UpdateV327();
+        }
       } catch {}
-    }, 15000);
+    }, 4000);
   }
 
   bootV21();

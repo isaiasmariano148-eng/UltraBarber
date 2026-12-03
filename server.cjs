@@ -19,7 +19,7 @@ const {
 } = require('./license-guard.cjs');
 const os = require('node:os');
 
-const APP_VERSION = '3.2.6';
+const APP_VERSION = '3.2.7';
 const OWNER_FULL_MODE = process.env.UB_OWNER_FULL === '1';
 const SERVER_FINGERPRINT = crypto
   .createHash('sha256')
@@ -845,13 +845,25 @@ function serveStatic(req, res, urlPath) {
   }
   const ext = path.extname(fullPath).toLowerCase();
   securityHeaders(res, MIME[ext] || 'application/octet-stream');
-  if (rel === '/sw.js' || rel === '/index.html' || rel === '/barber.html' || rel === '/app.js' || rel === '/style.css') {
-    res.setHeader('Cache-Control', 'no-store');
+  if (rel === '/sw.js' || rel === '/index.html' || rel === '/barber.html' || rel === '/app.js' || rel === '/barber.js' || rel === '/style.css') {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
   } else {
     res.setHeader('Cache-Control', 'public, max-age=3600');
   }
   res.writeHead(200);
   fs.createReadStream(fullPath).pipe(res);
+}
+
+function getLiveAssetsHash() {
+  const files = ['index.html', 'style.css', 'app.js', 'barber.html', 'barber.js', 'sw.js'];
+  let sig = APP_VERSION;
+  for (const f of files) {
+    try {
+      const st = fs.statSync(path.join(PUBLIC_DIR, f));
+      sig += ':' + Math.floor(st.mtimeMs);
+    } catch {}
+  }
+  return crypto.createHash('md5').update(sig).digest('hex').slice(0, 12);
 }
 
 // --- HTTP Router ---
@@ -862,7 +874,8 @@ const server = http.createServer(async (req, res) => {
     const method = req.method || 'GET';
 
     if (pathname === '/health' && method === 'GET') {
-      return sendJson(res, 200, { ok: true, app: 'UltraBarber', version: APP_VERSION, db: UB_CLOUD_VAULT_ENABLED ? 'sqlite-wal+supabase-sa-east-1' : 'sqlite-wal', cloud_vault: UB_CLOUD_VAULT_ENABLED, pix_ready: true, owner_desktop_unlock: process.env.ULTRABARBER_OWNER_DESKTOP === '1', timestamp: nowIso() });
+      res.setHeader('Cache-Control', 'no-store');
+      return sendJson(res, 200, { ok: true, app: 'UltraBarber', version: APP_VERSION, assets_hash: getLiveAssetsHash(), db: UB_CLOUD_VAULT_ENABLED ? 'sqlite-wal+supabase-sa-east-1' : 'sqlite-wal', cloud_vault: UB_CLOUD_VAULT_ENABLED, pix_ready: true, owner_desktop_unlock: process.env.ULTRABARBER_OWNER_DESKTOP === '1', timestamp: nowIso() });
     }
 
     if (pathname === '/api/nexus/heartbeat' && method === 'GET') {

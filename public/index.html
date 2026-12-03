@@ -178,12 +178,19 @@
 
   <!-- Main App View -->
   <main id="appView" class="container hidden">
-    <!-- Banner Chamada Planos PRO / MASTER / ENTERPRISE com Descontos -->
+    <!-- Banner Chamada Planos PRO / MASTER / ENTERPRISE com Automação Sazonal (Natal / Ano Novo / Padrão) -->
     <section id="homePlanPromoBanner" class="home-plan-promo" role="region" aria-label="Planos e Descontos UltraBarber">
       <div class="hpp-left">
-        <span class="hpp-pill">⚡ OFERTA ESPECIAL · ATÉ 25% OFF</span>
+        <span id="hppPill" class="hpp-pill">⚡ OFERTA ESPECIAL · ATÉ 25% OFF</span>
         <div class="hpp-headline">Turbine sua barbearia com <strong>PRO</strong>, <strong>PRO MASTER</strong> ou <strong>ENTERPRISE</strong></div>
         <div class="hpp-sub">Barbeiros ilimitados, WhatsApp automático, Portal QR, Estoque com margem e <strong>atualizações gratuitas</strong>.</div>
+      </div>
+      <div id="hppNewYearCenter" class="hpp-ny-center hidden" aria-live="polite">
+        <canvas id="hppFireworksCanvas" class="hpp-fw-canvas" width="220" height="72" aria-hidden="true"></canvas>
+        <div class="hpp-ny-text">
+          <span class="hpp-ny-top">🎆 Feliz Ano Novo!</span>
+          <strong id="hppNewYearYear" class="hpp-ny-year">Feliz 2027</strong>
+        </div>
       </div>
       <div class="hpp-right">
         <button id="btnHomeOpenPlans" type="button" class="hpp-cta">👑 Ver Planos &amp; Descontos →</button>
@@ -207,14 +214,7 @@
       </div>
     </section>
 
-    <!-- Banner de Upgrade / Desconto no Início (visível para contas Free ou como atalho rápido de planos) -->
-    <section id="homeUpgradeCta" class="home-upgrade-cta hidden">
-      <div>
-        <strong>✦ Evolua sua Barbearia — Planos Pro &amp; Master com até 18% OFF no Anual</strong>
-        <span class="muted">Libere barbeiros ilimitados, estoque completo, relatórios e ativação automática via Pix. Semestral 10% OFF · Anual 18% OFF!</span>
-      </div>
-      <button id="btnHomeGoPlans" class="btn btn-sm btn-primary" type="button">Ver Planos &amp; Descontos →</button>
-    </section>
+    <!-- Banner duplicado Evolua sua Barbearia removido na v2.10.0 (mantido apenas #homePlanPromoBanner) -->
 
     <!-- Navigation Tabs -->
     <nav class="tabs" role="tablist">

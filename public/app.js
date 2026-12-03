@@ -3162,6 +3162,88 @@
     return { cls: base.cls, label: `${svg}<span>${cleanTxt}</span>` };
   };
 
+  // V2.10 Seasonal Promo Automation (Natal 01-31/12, Ano Novo 01-31/01 + Fogos 01-07/01, Padrão 01/02-30/11)
+  function startFireworksCanvasV210(canvas) {
+    if (!canvas || canvas.dataset.fwRunning === '1') return;
+    canvas.dataset.fwRunning = '1';
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const W = canvas.width || 220;
+    const H = canvas.height || 72;
+    const colors = ['#fde047', '#38bdf8', '#f472b6', '#34d399', '#fb923c', '#ffffff'];
+    let sparks = [];
+    function burst() {
+      const cx = 24 + Math.random() * (W - 48);
+      const cy = 14 + Math.random() * (H - 28);
+      const col = colors[Math.floor(Math.random() * colors.length)];
+      for (let i = 0; i < 18; i++) {
+        const ang = (Math.PI * 2 * i) / 18 + (Math.random() * 0.25);
+        const spd = 0.65 + Math.random() * 1.45;
+        sparks.push({ x: cx, y: cy, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd, alpha: 1, col, r: 1.3 + Math.random() * 1.1 });
+      }
+    }
+    burst();
+    let tickCount = 0;
+    function frame() {
+      ctx.clearRect(0, 0, W, H);
+      tickCount++;
+      if (tickCount % 38 === 0) burst();
+      sparks = sparks.filter((s) => s.alpha > 0.04);
+      for (const s of sparks) {
+        s.x += s.vx;
+        s.y += s.vy;
+        s.vy += 0.018;
+        s.alpha *= 0.945;
+        ctx.globalAlpha = s.alpha;
+        ctx.fillStyle = s.col;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  }
+
+  function initSeasonalHomePromoV210() {
+    const pill = $('hppPill');
+    const nyBox = $('hppNewYearCenter');
+    const nyYear = $('hppNewYearYear');
+    if (!pill) return;
+    const now = new Date();
+    const m = now.getMonth() + 1; // 1..12
+    const d = now.getDate();      // 1..31
+    const y = now.getFullYear();
+
+    if (v21OwnerDesktopBypass) {
+      // Live owner demo mode: shows BOTH Christmas Offer + New Year Fireworks preview simultaneously!
+      pill.textContent = '🎄 OFERTA ESPECIAL DE NATAL · ATÉ 25% OFF';
+      if (nyYear) nyYear.textContent = `Feliz ${m === 12 ? y + 1 : y}`;
+      nyBox?.classList.remove('hidden');
+      startFireworksCanvasV210($('hppFireworksCanvas'));
+      return;
+    }
+
+    // Production strict automatic calendar rules:
+    if (m === 12) {
+      pill.textContent = '🎄 OFERTA ESPECIAL DE NATAL · ATÉ 25% OFF';
+      nyBox?.classList.add('hidden');
+    } else if (m === 1) {
+      pill.textContent = '✨ OFERTA ESPECIAL DE ANO NOVO · ATÉ 25% OFF';
+      if (d <= 7) {
+        if (nyYear) nyYear.textContent = `Feliz ${y}`;
+        nyBox?.classList.remove('hidden');
+        startFireworksCanvasV210($('hppFireworksCanvas'));
+      } else {
+        nyBox?.classList.add('hidden');
+      }
+    } else {
+      pill.textContent = '⚡ OFERTA ESPECIAL · ATÉ 25% OFF';
+      nyBox?.classList.add('hidden');
+    }
+  }
+
   // V2.9 Home Plan Promo Banner -> jumps straight to Planos & Config
   $('btnHomeOpenPlans')?.addEventListener('click', () => {
     const btn = document.querySelector('.tab[data-tab="config"]');
@@ -3325,6 +3407,7 @@
     renderMonthlyCalendar();
     renderClientsV26();
     loadPartnersV29();
+    initSeasonalHomePromoV210();
     loadVerifiedReviewsMarquee();
     setTimeout(applyPlanCycleDiscountUI, 400);
     setInterval(async () => {

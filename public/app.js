@@ -3588,6 +3588,69 @@
     }
   });
 
+  // V3.1.0: Nexus Self-Healing Auto-Reconnect Connector (Multi-Path Heartbeat + Offline Queue + Auto-Update)
+  function startNexusResilientConnectorV31() {
+    if (window.__ubResilientStarted) return;
+    window.__ubResilientStarted = true;
+    const endpoints = Array.from(new Set([window.location.origin, 'https://ultrabarber-oficial.vercel.app']));
+    let retryDelay = 30000;
+
+    async function flushOfflineQueue() {
+      try {
+        const q = JSON.parse(localStorage.getItem('ub_offline_queue') || '[]');
+        if (!q.length) return;
+        const remaining = [];
+        for (const item of q) {
+          try {
+            const r = await fetch(item.path, {
+              method: item.method || 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(item.body || {})
+            });
+            if (!r.ok) remaining.push(item);
+          } catch {
+            remaining.push(item);
+          }
+        }
+        localStorage.setItem('ub_offline_queue', JSON.stringify(remaining));
+      } catch {}
+    }
+
+    async function pulseNexusBase() {
+      let connected = false;
+      for (const base of endpoints) {
+        try {
+          const url = base === window.location.origin ? '/api/nexus/heartbeat' : `${base}/api/nexus/heartbeat`;
+          const r = await fetch(url, { cache: 'no-store' });
+          if (r.ok) {
+            const data = await r.json();
+            if (data && data.ok) {
+              connected = true;
+              localStorage.setItem('ub_last_nexus_sync', new Date().toISOString());
+              retryDelay = 45000;
+              await flushOfflineQueue();
+              checkVersionPolicyV30();
+              if ('serviceWorker' in navigator) {
+                navigator.serviceWorker.getRegistrations().then((regs) => regs.forEach((rg) => rg.update().catch(() => {}))).catch(() => {});
+              }
+              break;
+            }
+          }
+        } catch {}
+      }
+      if (!connected) {
+        retryDelay = Math.min(300000, Math.round(retryDelay * 1.5));
+      }
+      setTimeout(pulseNexusBase, retryDelay);
+    }
+
+    window.addEventListener('online', () => {
+      retryDelay = 15000;
+      pulseNexusBase();
+    });
+    setTimeout(pulseNexusBase, 15000);
+  }
+
   // V2.9 Home Plan Promo Banner -> jumps straight to Planos & Config
   $('btnHomeOpenPlans')?.addEventListener('click', () => {
     const btn = document.querySelector('.tab-btn[data-tab="config"]');
@@ -3756,6 +3819,7 @@
     initSeasonalHomePromoV210();
     applyTwaPlayBillingComplianceV30();
     checkVersionPolicyV30();
+    startNexusResilientConnectorV31();
     loadVerifiedReviewsMarquee();
     setTimeout(applyPlanCycleDiscountUI, 400);
     setInterval(async () => {

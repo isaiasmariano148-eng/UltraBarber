@@ -19,7 +19,7 @@ const {
 } = require('./license-guard.cjs');
 const os = require('node:os');
 
-const APP_VERSION = '3.0.0';
+const APP_VERSION = '3.1.0';
 const OWNER_FULL_MODE = process.env.UB_OWNER_FULL === '1';
 const SERVER_FINGERPRINT = crypto
   .createHash('sha256')
@@ -48,9 +48,76 @@ const VALID_PAY_METHODS = ['pix', 'dinheiro', 'cartao_debito', 'cartao_credito',
 
 // --- Database Setup & Safe Migrations ---
 fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
-const db = new DatabaseSync(DB_PATH);
+let db = new DatabaseSync(DB_PATH);
 db.exec('PRAGMA journal_mode = WAL;');
 db.exec('PRAGMA foreign_keys = ON;');
+
+// --- Cloud Persistence Vault (Supabase São Paulo sa-east-1 — 24/7 independent of local PC) ---
+const UB_SUPABASE_URL = String(process.env.UB_SUPABASE_URL || '').replace(/\/+$/, '');
+const UB_SUPABASE_ANON_KEY = String(process.env.UB_SUPABASE_ANON_KEY || '');
+const UB_VAULT_SECRET = String(process.env.UB_VAULT_SECRET || '');
+const UB_CLOUD_VAULT_ENABLED = Boolean(UB_SUPABASE_URL && UB_SUPABASE_ANON_KEY && UB_VAULT_SECRET);
+let _cloudVaultRestored = false;
+let _lastVaultSyncMs = 0;
+
+async function callSupabaseRpc(fnName, payload) {
+  if (!UB_CLOUD_VAULT_ENABLED) return null;
+  try {
+    const r = await fetch(`${UB_SUPABASE_URL}/rest/v1/rpc/${fnName}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: UB_SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${UB_SUPABASE_ANON_KEY}`
+      },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(5000)
+    });
+    if (!r.ok) return null;
+    return await r.json();
+  } catch { return null; }
+}
+
+async function ensureCloudVaultRestored() {
+  if (_cloudVaultRestored || !UB_CLOUD_VAULT_ENABLED || process.env.VERCEL !== '1') return;
+  _cloudVaultRestored = true;
+  try {
+    const cnt = db.prepare('SELECT COUNT(*) AS c FROM users').get().c;
+    if (cnt > 0) return;
+    const res = await callSupabaseRpc('ub_vault_load', { p_secret: UB_VAULT_SECRET, p_app_id: 'ultrabarber-prod' });
+    if (res && res.ok && res.found && res.db_b64) {
+      const buf = Buffer.from(res.db_b64, 'base64');
+      const sha = crypto.createHash('sha256').update(buf).digest('hex');
+      if (!res.sha256 || sha === res.sha256) {
+        try { db.close(); } catch {}
+        fs.writeFileSync(DB_PATH, buf);
+        db = new DatabaseSync(DB_PATH);
+        db.exec('PRAGMA journal_mode = WAL;');
+        db.exec('PRAGMA foreign_keys = ON;');
+      }
+    }
+  } catch {}
+}
+
+async function syncVaultToSupabase() {
+  if (!UB_CLOUD_VAULT_ENABLED || process.env.VERCEL !== '1') return;
+  const now = Date.now();
+  if (now - _lastVaultSyncMs < 1500) return;
+  _lastVaultSyncMs = now;
+  try {
+    db.exec('PRAGMA wal_checkpoint(TRUNCATE);');
+    const buf = fs.readFileSync(DB_PATH);
+    if (buf.length > 4 * 1024 * 1024) return;
+    const sha = crypto.createHash('sha256').update(buf).digest('hex');
+    await callSupabaseRpc('ub_vault_save', {
+      p_secret: UB_VAULT_SECRET,
+      p_app_id: 'ultrabarber-prod',
+      p_version: APP_VERSION,
+      p_db_b64: buf.toString('base64'),
+      p_sha256: sha
+    });
+  } catch {}
+}
 db.exec('PRAGMA busy_timeout = 5000;');
 
 db.exec(`
@@ -769,7 +836,30 @@ const server = http.createServer(async (req, res) => {
     const method = req.method || 'GET';
 
     if (pathname === '/health' && method === 'GET') {
-      return sendJson(res, 200, { ok: true, app: 'UltraBarber', version: APP_VERSION, db: 'sqlite-wal', pix_ready: true, owner_desktop_unlock: process.env.ULTRABARBER_OWNER_DESKTOP === '1', timestamp: nowIso() });
+      return sendJson(res, 200, { ok: true, app: 'UltraBarber', version: APP_VERSION, db: UB_CLOUD_VAULT_ENABLED ? 'sqlite-wal+supabase-sa-east-1' : 'sqlite-wal', cloud_vault: UB_CLOUD_VAULT_ENABLED, pix_ready: true, owner_desktop_unlock: process.env.ULTRABARBER_OWNER_DESKTOP === '1', timestamp: nowIso() });
+    }
+
+    if (pathname === '/api/nexus/heartbeat' && method === 'GET') {
+      return sendJson(res, 200, {
+        ok: true,
+        app: 'UltraBarber',
+        version: APP_VERSION,
+        cloud_vault: UB_CLOUD_VAULT_ENABLED,
+        region: 'sa-east-1',
+        reconnect_endpoints: ['https://ultrabarber-oficial.vercel.app'],
+        timestamp: nowIso()
+      });
+    }
+
+    if (pathname.startsWith('/api/')) {
+      await ensureCloudVaultRestored();
+      if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+        res.on('finish', () => {
+          if (res.statusCode >= 200 && res.statusCode < 300) {
+            syncVaultToSupabase().catch(() => {});
+          }
+        });
+      }
     }
 
     // Remote Version Control & Progressive Forced Update Policy (Nexus IA Control Layer)
@@ -884,27 +974,42 @@ const server = http.createServer(async (req, res) => {
       const message = cleanStr(body.message || '', 600);
       if (!message || message.length < 4) return sendJson(res, 400, { error: 'Descreva sua dúvida ou solicitação.' });
       const ts = nowIso();
+      const ticketCode = 'SUP-' + String(Date.now()).slice(-6);
       let collabForwarded = false;
+      let cloudSaved = false;
+      try {
+        const cloudRes = await callSupabaseRpc('ub_submit_cloud_ticket', {
+          p_secret: UB_VAULT_SECRET,
+          p_ticket_code: ticketCode,
+          p_name: name,
+          p_contact: contact,
+          p_subject: subject,
+          p_message: message,
+          p_app_version: APP_VERSION
+        });
+        cloudSaved = Boolean(cloudRes && cloudRes.ok);
+      } catch {}
       try {
         const taskPayload = JSON.stringify({
           title: `[SUPORTE ULTRABARBER] ${subject} — ${name}`,
-          description: `Contato: ${contact || 'não informado'} | Mensagem: ${message} | Recebido em: ${ts}`,
+          description: `Ticket: ${ticketCode} | Contato: ${contact || 'não informado'} | Mensagem: ${message} | Recebido em: ${ts}`,
           priority: 'high'
         });
         const r = await fetch('http://127.0.0.1:18765/api/tasks', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: taskPayload,
-          signal: AbortSignal.timeout(3000)
+          signal: AbortSignal.timeout(2500)
         });
         collabForwarded = r.ok;
       } catch {}
       return sendJson(res, 200, {
         ok: true,
         collab_forwarded: collabForwarded,
-        ticket_id: 'SUP-' + String(Date.now()).slice(-6),
-        message: collabForwarded
-          ? 'Mensagem recebida e encaminhada automaticamente para a equipe de atendimento Nexus IA!'
+        cloud_saved: cloudSaved,
+        ticket_id: ticketCode,
+        message: (collabForwarded || cloudSaved)
+          ? 'Mensagem recebida e sincronizada automaticamente com a Central Nexus IA na nuvem!'
           : 'Mensagem registrada! Nossa equipe entrará em contato em breve.'
       });
     }

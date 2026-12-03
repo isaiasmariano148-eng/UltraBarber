@@ -1981,11 +1981,24 @@ const server = http.createServer(async (req, res) => {
         }
       }
 
+      const markDoneMatch = pathname.match(/^\/api\/appointments\/(\d+)\/mark-done$/);
+      if (markDoneMatch && method === 'POST') {
+        const aid = Number(markDoneMatch[1]);
+        const r = db.prepare("UPDATE appointments SET status = 'concluido' WHERE id = ? AND uid = ?").run(aid, uid);
+        if (!r.changes) return sendJson(res, 404, { error: 'Agendamento não encontrado.' });
+        return sendJson(res, 200, { ok: true, id: aid, status: 'concluido' });
+      }
+
       const cancelMatch = pathname.match(/^\/api\/appointments\/(\d+)\/cancel$/);
       if (cancelMatch && method === 'POST') {
-        const r = db.prepare("UPDATE appointments SET status = 'cancelado' WHERE id = ? AND uid = ? AND status != 'concluido'").run(Number(cancelMatch[1]), uid);
+        const aid = Number(cancelMatch[1]);
+        const body = await readJsonBody(req);
+        const reason = cleanStr(body.reason || 'Cancelamento avulso', 200);
+        const ts = nowIso();
+        const r = db.prepare("UPDATE appointments SET status = 'cancelado', cancel_reason = ?, canceled_at = ? WHERE id = ? AND uid = ? AND status != 'concluido'").run(reason, ts, aid, uid);
         if (!r.changes) return sendJson(res, 404, { error: 'Agendamento não encontrado ou já concluído.' });
-        return sendJson(res, 200, { ok: true });
+        logAudit(uid, user.email, 'CANCEL_APPOINTMENT', 'appointment', aid, `motivo=${reason}`);
+        return sendJson(res, 200, { ok: true, id: aid, status: 'cancelado', cancel_reason: reason, canceled_at: ts });
       }
 
       // --- CASH ---
@@ -2116,29 +2129,6 @@ const server = http.createServer(async (req, res) => {
           inventory: db.prepare('SELECT * FROM inventory WHERE uid = ?').all(uid),
           audit_log: db.prepare('SELECT * FROM audit_log WHERE uid = ?').all(uid)
         });
-      }
-
-      // --- Appointment Cancel with Saved Reason + Complete Flow (v3.2.0) ---
-      const apptCancelMatch = pathname.match(/^\/api\/appointments\/(\d+)\/cancel$/);
-      if (apptCancelMatch && method === 'POST') {
-        const aid = Number(apptCancelMatch[1]);
-        const body = await readJsonBody(req);
-        const reason = cleanStr(body.reason || 'Cancelamento avulso', 200);
-        const ts = nowIso();
-        const cur = db.prepare('SELECT id, client_label FROM appointments WHERE id = ? AND uid = ?').get(aid, uid);
-        if (!cur) return sendJson(res, 404, { error: 'Agendamento não encontrado.' });
-        db.prepare("UPDATE appointments SET status = 'cancelado', cancel_reason = ?, canceled_at = ? WHERE id = ? AND uid = ?").run(reason, ts, aid, uid);
-        logAudit(uid, user.email, 'CANCEL_APPOINTMENT', 'appointment', aid, `motivo=${reason}`);
-        return sendJson(res, 200, { ok: true, id: aid, status: 'cancelado', cancel_reason: reason, canceled_at: ts });
-      }
-
-      const apptDoneMatch = pathname.match(/^\/api\/appointments\/(\d+)\/complete$/);
-      if (apptDoneMatch && method === 'POST') {
-        const aid = Number(apptDoneMatch[1]);
-        const cur = db.prepare('SELECT id FROM appointments WHERE id = ? AND uid = ?').get(aid, uid);
-        if (!cur) return sendJson(res, 404, { error: 'Agendamento não encontrado.' });
-        db.prepare("UPDATE appointments SET status = 'concluido' WHERE id = ? AND uid = ?").run(aid, uid);
-        return sendJson(res, 200, { ok: true, id: aid, status: 'concluido' });
       }
 
       // --- Top 3 Clients Ranking (Month & Year — Most Active Visits vs Highest Total Spend!) ---

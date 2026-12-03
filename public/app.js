@@ -3779,7 +3779,7 @@
     function renderFinishBody() {
       const totalCents = baseCents + extraItems.reduce((s, x) => s + x.price_cents, 0);
       const svcOpts = (state.services || []).map((s) => `<option value="svc:${s.id}:${s.price_cents}:${esc(s.name)}">Serviço: ${esc(s.name)} (${fmtMoney(s.price_cents)})</option>`).join('');
-      const prodOpts = (state.inventory || []).map((p) => `<option value="prod:${p.id}:${p.sale_price_cents}:${esc(p.name)}">Produto: ${esc(p.name)} (${fmtMoney(p.sale_price_cents)})</option>`).join('');
+      const prodOpts = (state.stock || []).map((p) => `<option value="prod:${p.id}:${p.sale_cents}:${esc(p.name)}">Produto: ${esc(p.name)} (${fmtMoney(p.sale_cents)})</option>`).join('');
       $('detailModalTitle').textContent = `✅ Finalizar Atendimento — ${ap.client_name}`;
       $('detailModalBody').innerHTML = `
         <div style="font-size:0.86rem;line-height:1.5;margin-bottom:10px;">
@@ -3824,8 +3824,8 @@
         if (!confirm(`Deseja concluir o atendimento de ${ap.client_name} no valor de ${fmtMoney(totalCents)} (${isFiado ? 'Fiado' : payVal.toUpperCase()})?`)) return;
         try {
           if (!ap._demo && ap.id > 0) {
-            const items = [{ item_type: 'service', ref_id: ap.service_id || 0, name: ap.service_name || 'Serviço', qty: 1, unit_price_cents: baseCents }];
-            extraItems.forEach((x) => items.push({ item_type: x.kind === 'prod' ? 'product' : 'service', ref_id: x.id || 0, name: x.name, qty: 1, unit_price_cents: x.price_cents }));
+            const items = [{ item_type: 'service', ref_id: ap.service_id || 0, name: ap.service_name || 'Serviço', qty: 1, unit_cents: baseCents }];
+            extraItems.forEach((x) => items.push({ item_type: x.kind === 'prod' ? 'product' : 'service', ref_id: x.id || 0, name: x.name, qty: 1, unit_cents: x.price_cents }));
             await api('/api/sales', {
               method: 'POST',
               body: JSON.stringify({
@@ -3837,7 +3837,7 @@
                 items
               })
             });
-            await api(`/api/appointments/${ap.id}/complete`, { method: 'POST', body: '{}' });
+            await api(`/api/appointments/${ap.id}/mark-done`, { method: 'POST', body: '{}' });
             await refreshAll();
           } else {
             ap.status = 'concluido';

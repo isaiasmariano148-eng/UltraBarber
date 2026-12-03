@@ -467,8 +467,8 @@
         <div class="day-svc-rule-note">ℹ️ <strong>Ordem da Fila:</strong> Finalize ou cancele os serviços anteriores já concluídos e encerrados antes de concluir os próximos (limite máximo de <strong>5</strong> encerrados em aberto).</div>
       </div>
 
-      <!-- SERVIÇOS ENCERRADOS AGUARDANDO FINALIZAR / CANCELAR (SEPARADO, ZERO DUPLICAÇÃO!) -->
-      <div class="card hidden" id="overdueServicesCard" style="border-color:rgba(245,158,11,0.55);">
+      <!-- SERVIÇOS ENCERRADOS AGUARDANDO FINALIZAR / CANCELAR (SEMPRE VISÍVEL ABAIXO DE SERVIÇOS DO DIA E ANTES DE ÚLTIMOS SERVIÇOS) -->
+      <div class="card" id="overdueServicesCard" style="border-color:rgba(245,158,11,0.55);">
         <div class="day-svc-head" style="margin-bottom:8px;">
           <div>
             <h2 style="margin:0;color:#fde047;font-size:1rem;">⏰ Concluídos — Aguardando Finalizar ou Cancelar (<span id="overdueCountBadge">0</span>/5)</h2>
@@ -479,7 +479,7 @@
       </div>
 
       <div class="card">
-        <h2 style="margin-bottom:8px;">Últimas Vendas / Comandas <small class="muted" style="font-weight:400;font-size:0.75rem;">(role para ver até 10)</small></h2>
+        <h2 style="margin-bottom:8px;">Últimos Serviços <small class="muted" style="font-weight:400;font-size:0.75rem;">(role para ver até 10)</small></h2>
         <div id="salesList" class="list"></div>
       </div>
 

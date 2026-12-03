@@ -1757,9 +1757,9 @@ input[type="number"] {
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  gap: 24px;
+  gap: 20px;
   flex-wrap: wrap;
-  padding: 10px 18px 6px;
+  padding: 14px 12px 6px;
   overflow: visible;
 }
 
@@ -1770,9 +1770,9 @@ input[type="number"] {
   align-items: center;
   justify-content: space-between;
   text-align: center;
-  width: 218px;
+  width: 224px;
   min-height: 238px;
-  padding: 16px 14px 14px;
+  padding: 14px 14px 12px;
   border-radius: 18px;
   border: 2px solid rgba(255, 255, 255, 0.2);
   background: #16111b;
@@ -1789,76 +1789,53 @@ input[type="number"] {
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
+  gap: 3px;
 }
 .tcp-card:hover {
   transform: translateY(-8px) scale(1.03);
   z-index: 5;
 }
 
-/* 1º LUGAR (CENTRO — MAIS ALTO, OURO IMPERIAL + OBSIDIANA + RAIOS ELÉTRICOS REAIS NAS LATERAIS) */
+/* 1º LUGAR (CENTRO — MAIS ALTO, OURO IMPERIAL + AURA ELÉTRICA ANIMADA POR TRÁS DAS BORDAS) */
 .tcp-card.rank-1 {
   order: 2;
-  width: 258px;
-  min-height: 298px;
-  padding: 18px 16px 16px;
+  width: 266px;
+  min-height: 296px;
+  padding: 16px 16px 14px;
   background: linear-gradient(155deg, #3b2404 0%, #1d1205 46%, #0c0d14 100%);
   border: 2px solid #facc15;
-  box-shadow: 0 0 26px rgba(250, 204, 21, 0.36), 0 0 42px rgba(56, 189, 248, 0.22), inset 0 1px 16px rgba(250, 204, 21, 0.22);
+  box-shadow: 0 0 22px rgba(250, 204, 21, 0.34), 0 0 36px rgba(56, 189, 248, 0.2), inset 0 1px 14px rgba(250, 204, 21, 0.22);
   overflow: visible;
+  z-index: 3;
+}
+.tcp-card.rank-1::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 16px;
+  background: linear-gradient(155deg, #3b2404 0%, #1d1205 46%, #0c0d14 100%);
+  z-index: 1;
+  pointer-events: none;
 }
 .tcp-card.rank-1:hover {
-  transform: translateY(-10px) scale(1.04);
-  box-shadow: 0 0 34px rgba(250, 204, 21, 0.52), 0 0 56px rgba(103, 232, 249, 0.35);
+  transform: translateY(-10px) scale(1.035);
+  box-shadow: 0 0 32px rgba(250, 204, 21, 0.5), 0 0 48px rgba(103, 232, 249, 0.32);
 }
 
-/* Raios elétricos reais cortando as laterais esquerda e direita do 1º Lugar */
-@keyframes tcpSkyBoltCrack {
-  0%, 100% { opacity: 0.92; filter: drop-shadow(0 0 6px #38bdf8) drop-shadow(0 0 14px #facc15); }
-  12%      { opacity: 0.25; }
-  16%      { opacity: 1; filter: drop-shadow(0 0 10px #ffffff) drop-shadow(0 0 22px #38bdf8); }
-  22%      { opacity: 0.4; }
-  28%      { opacity: 0.96; }
-  62%      { opacity: 0.85; }
-  66%      { opacity: 1; filter: drop-shadow(0 0 12px #ffffff) drop-shadow(0 0 24px #38bdf8); }
-  70%      { opacity: 0.3; }
-  75%      { opacity: 0.95; }
-}
-.tcp-side-lightning {
+/* Canvas de faíscas elétricas sutis e vivas saindo apenas pelas beiradinhas atrás do 1º Lugar */
+.tcp-electric-aura {
   position: absolute;
-  top: 10px;
-  bottom: 10px;
-  width: 52px;
-  height: calc(100% - 20px);
+  inset: -16px;
+  width: calc(100% + 32px);
+  height: calc(100% + 32px);
   pointer-events: none;
-  z-index: 4;
-  animation: tcpSkyBoltCrack 2.6s ease-in-out infinite;
-}
-.tcp-side-lightning.is-left { left: -34px; }
-.tcp-side-lightning.is-right { right: -34px; animation-delay: 0.7s; }
-.tcp-side-lightning .bolt-glow {
-  stroke: #38bdf8;
-  stroke-width: 5.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  opacity: 0.55;
-}
-.tcp-side-lightning .bolt-core {
-  stroke: #ffffff;
-  stroke-width: 2.2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.tcp-side-lightning .bolt-branch {
-  stroke: #7dd3fc;
-  stroke-width: 1.6;
-  stroke-linecap: round;
-  opacity: 0.85;
+  z-index: 0;
 }
 
 /* 2º LUGAR (ESQUERDA — OURO QUEIMADO CHAMATIVO, DEGRAU MAIS BAIXO) */
 .tcp-card.rank-2 {
   order: 1;
-  width: 220px;
+  width: 224px;
   min-height: 244px;
   background: linear-gradient(155deg, #5e3905 0%, #331e05 54%, #181006 100%);
   border-color: #fbbf24;
@@ -1872,8 +1849,8 @@ input[type="number"] {
 /* 3º LUGAR (DIREITA — RUBI PLATINA METÁLICO FORTE, DEGRAU MAIS BAIXO) */
 .tcp-card.rank-3 {
   order: 3;
-  width: 214px;
-  min-height: 226px;
+  width: 220px;
+  min-height: 228px;
   background: linear-gradient(155deg, #521a35 0%, #2d1022 54%, #150b16 100%);
   border-color: #e2e8f0;
   box-shadow: 0 10px 24px rgba(244, 114, 182, 0.24), inset 0 1px 12px rgba(241, 245, 249, 0.16);
@@ -1919,7 +1896,7 @@ input[type="number"] {
 .tcp-card.rank-3 .tcp-badge { background: rgba(244, 114, 182, 0.2); color: #f8fafc; border: 1px solid rgba(241, 245, 249, 0.5); }
 
 .tcp-name {
-  font-size: 1rem;
+  font-size: 0.94rem;
   font-weight: 800;
   color: #ffffff;
   margin-top: 2px;
@@ -1928,45 +1905,59 @@ input[type="number"] {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.tcp-card.rank-1 .tcp-name { font-size: 1.14rem; color: #fef9c3; }
+.tcp-name.is-compact { font-size: 0.8rem !important; }
+.tcp-card.rank-1 .tcp-name { font-size: 1.05rem; color: #fef9c3; }
+.tcp-card.rank-1 .tcp-name.is-compact { font-size: 0.88rem !important; }
 .tcp-cut {
-  font-size: 0.76rem;
+  font-size: 0.72rem;
   color: #e2e8f0;
-  margin: 2px 0;
+  margin: 1px 0;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .tcp-stars {
-  font-size: 0.88rem;
-  letter-spacing: 2px;
+  font-size: 0.82rem;
+  letter-spacing: 1.5px;
   color: #fde047;
-  margin: 2px 0;
+  margin: 1px 0;
 }
 .tcp-insignias {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   align-items: center;
-  gap: 5px;
-  margin: 5px 0;
+  gap: 4px;
+  margin: 4px 0;
+  max-width: 100%;
+}
+.tcp-insignias .client-insignia {
+  font-size: 0.56rem !important;
+  padding: 2px 6px !important;
+  gap: 3px !important;
+  line-height: 1.15 !important;
+}
+.tcp-insignias .ub-rank-frame {
+  width: 14px !important;
+  height: 14px !important;
 }
 .tcp-insig-pill {
-  font-size: 0.66rem;
+  font-size: 0.58rem;
   font-weight: 800;
-  padding: 2px 8px;
+  padding: 2px 6px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.12);
   border: 1px solid rgba(255, 255, 255, 0.24);
   color: #fff;
+  line-height: 1.15;
 }
 .tcp-stat {
-  font-size: 0.78rem;
+  font-size: 0.74rem;
   font-weight: 700;
   color: #f1f5f9;
-  margin-top: 4px;
-  padding-top: 6px;
+  margin-top: 3px;
+  padding-top: 5px;
   width: 100%;
   border-top: 1px solid rgba(255, 255, 255, 0.16);
 }
@@ -1974,8 +1965,6 @@ input[type="number"] {
 @media (max-width: 760px) {
   .tcp-grid { flex-direction: column; align-items: center; gap: 16px; }
   .tcp-card, .tcp-card.rank-1, .tcp-card.rank-2, .tcp-card.rank-3 { order: initial !important; width: 100%; max-width: 310px; min-height: 225px; }
-  .tcp-side-lightning.is-left { left: -24px; width: 38px; }
-  .tcp-side-lightning.is-right { right: -24px; width: 38px; }
 }
 
 body.is-twa-mode #homePlanPromoBanner,

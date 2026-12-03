@@ -3574,17 +3574,31 @@
       { cls: 'rank-2', label: '2º LUGAR · 👑 OURO', stars: '★★★★★', tag: '🔥 Destaque', defaultImg: '/podium-trophy-2nd.jpg' },
       { cls: 'rank-3', label: '3º LUGAR · 🥈 PRATA', stars: '★★★★☆', tag: '⭐ Fiel', defaultImg: '/podium-trophy-3rd.jpg' }
     ];
-    const sideLightningHtml = `
-      <svg class="tcp-side-lightning is-left" viewBox="0 0 64 260" fill="none" aria-hidden="true">
-        <path class="bolt-glow" d="M58 26 L34 54 L46 62 L20 102 L38 110 L14 156 L36 164 L18 208 L44 234"/>
-        <path class="bolt-core" d="M58 26 L34 54 L46 62 L20 102 L38 110 L14 156 L36 164 L18 208 L44 234"/>
-        <path class="bolt-branch" d="M34 54 L14 48 M20 102 L4 94 M36 164 L8 178"/>
-      </svg>
-      <svg class="tcp-side-lightning is-right" viewBox="0 0 64 260" fill="none" aria-hidden="true">
-        <path class="bolt-glow" d="M6 26 L30 54 L18 62 L44 102 L26 110 L50 156 L28 164 L46 208 L20 234"/>
-        <path class="bolt-core" d="M6 26 L30 54 L18 62 L44 102 L26 110 L50 156 L28 164 L46 208 L20 234"/>
-        <path class="bolt-branch" d="M30 54 L50 48 M44 102 L60 94 M28 164 L56 178"/>
-      </svg>`;
+    // Always fill 3 podium slots (real top clients first; fill remaining slots with other clients or clean podium slots)
+    const podiumList = list.slice(0, 3);
+    const usedIds = new Set(podiumList.map((x) => x.id));
+    if (podiumList.length < 3) {
+      for (const cl of (state.clients || [])) {
+        if (podiumList.length >= 3) break;
+        if (!usedIds.has(cl.id)) {
+          usedIds.add(cl.id);
+          podiumList.push({ id: cl.id, name: cl.name, notes: cl.notes || 'Corte & Barba', period_visits: Number(cl.total_visits || 0), period_spent_cents: 0, avatar_data_url: cl.avatar_data_url || '' });
+        }
+      }
+    }
+    const demoFillers = [
+      { id: 0, name: 'Lucas Ferreira', notes: 'Degradê Navalhado + Barba', period_visits: 12, period_spent_cents: 78000, _placeholder: !v21OwnerDesktopBypass },
+      { id: 0, name: 'Rafael Mendes', notes: 'Combo VIP + Sobrancelha', period_visits: 8, period_spent_cents: 52000, _placeholder: !v21OwnerDesktopBypass },
+      { id: 0, name: 'Bruno Oliveira', notes: 'Corte Social Tesoura', period_visits: 5, period_spent_cents: 27500, _placeholder: !v21OwnerDesktopBypass }
+    ];
+    while (podiumList.length < 3) {
+      const slotIdx = podiumList.length;
+      if (v21OwnerDesktopBypass) {
+        podiumList.push(demoFillers[slotIdx]);
+      } else {
+        podiumList.push({ id: 0, name: `${slotIdx + 1}º Lugar Disponível`, notes: 'Aguardando atendimentos', period_visits: 0, period_spent_cents: 0, _placeholder: true });
+      }
+    }
     card.classList.remove('hidden');
     card.innerHTML = `
       <div class="tcp-head">
@@ -3596,22 +3610,23 @@
           <button type="button" class="btn btn-sm ${_topMetric === 'spend' ? 'btn-primary' : ''}" data-tcp-metric="spend">Maior Gasto</button>
         </div>
       </div>
-      ${list.length ? `<div class="tcp-grid">${list.slice(0, 3).map((c, i) => {
+      <div class="tcp-grid">${podiumList.map((c, i) => {
         const m = medals[i] || medals[2];
         const fullCli = clientMap.get(c.id) || {};
         const cutStyle = (c.notes || fullCli.notes || 'Corte & Barba Clássico').trim();
         const visits = Number(c.period_visits || 0);
         const totalVisits = Number(fullCli.total_visits || visits);
         const ins = getClientInsignia(totalVisits);
-        const avSrc = localAvatars[c.id] || c.avatar_data_url || m.defaultImg;
-        const isEmblem = !(localAvatars[c.id] || c.avatar_data_url);
+        const avSrc = (c.id ? (localAvatars[c.id] || c.avatar_data_url) : '') || m.defaultImg;
+        const isEmblem = !(c.id && (localAvatars[c.id] || c.avatar_data_url));
         const avHtml = `<img src="${avSrc}" class="tcp-avatar ${isEmblem ? 'tcp-avatar-emblem' : ''}" alt="${esc(c.name)}">`;
-        return `<div class="tcp-card ${m.cls}" data-cli-history="${c.id}" title="Ver histórico de ${esc(c.name)}">
-          ${i === 0 ? sideLightningHtml : ''}
+        const isCompactName = String(c.name || '').length > 15;
+        return `<div class="tcp-card ${m.cls}" ${c.id ? `data-cli-history="${c.id}"` : ''} title="${c.id ? `Ver histórico de ${esc(c.name)}` : esc(c.name)}">
+          ${i === 0 ? '<canvas class="tcp-electric-aura" id="tcpElectricAuraCanvas" aria-hidden="true"></canvas>' : ''}
           <div class="tcp-card-body">
             <div class="tcp-badge">${m.label}</div>
             ${avHtml}
-            <div class="tcp-name">${esc(c.name)}</div>
+            <div class="tcp-name ${isCompactName ? 'is-compact' : ''}">${esc(c.name)}</div>
             <div class="tcp-cut">✂ ${esc(cutStyle)}</div>
             <div class="tcp-stars" aria-label="Avaliação">${m.stars}</div>
             <div class="tcp-insignias">
@@ -3621,9 +3636,56 @@
             <div class="tcp-stat">${visits} atend. · ${fmtMoney(c.period_spent_cents)}</div>
           </div>
         </div>`;
-      }).join('')}</div>` : '<div class="muted" style="font-size:0.82rem;text-align:center;">Conclua vendas vinculadas a clientes cadastrados para formar o Pódio Top 3 (Diamante, Ouro e Prata).</div>'}`;
+      }).join('')}</div>`;
     card.querySelectorAll('[data-tcp-period]').forEach((b) => b.addEventListener('click', () => { _topPeriod = b.dataset.tcpPeriod; renderTopClientsPodiumV30(); }));
     card.querySelectorAll('[data-tcp-metric]').forEach((b) => b.addEventListener('click', () => { _topMetric = b.dataset.tcpMetric; renderTopClientsPodiumV30(); }));
+    startPodiumElectricAuraV328();
+  }
+  let _tcpAuraTimer = null;
+  function startPodiumElectricAuraV328() {
+    if (_tcpAuraTimer) { clearInterval(_tcpAuraTimer); _tcpAuraTimer = null; }
+    const cv = $('tcpElectricAuraCanvas');
+    if (!cv) return;
+    const ctx = cv.getContext('2d');
+    const drawSparks = () => {
+      if (!document.body.contains(cv)) { clearInterval(_tcpAuraTimer); _tcpAuraTimer = null; return; }
+      const W = cv.clientWidth || 298;
+      const H = cv.clientHeight || 328;
+      if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+      ctx.clearRect(0, 0, W, H);
+      // Draw subtle crackling electric arcs peeking just out of the left, right & top edges behind the card
+      const pad = 16;
+      const drawArc = (x1, y1, x2, y2, jitter, color, width) => {
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        const steps = 6;
+        for (let s = 1; s < steps; s++) {
+          const t = s / steps;
+          const mx = x1 + (x2 - x1) * t + (Math.random() - 0.5) * jitter;
+          const my = y1 + (y2 - y1) * t + (Math.random() - 0.5) * jitter;
+          ctx.lineTo(mx, my);
+        }
+        ctx.lineTo(x2, y2);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
+        ctx.shadowColor = '#38bdf8';
+        ctx.shadowBlur = 10;
+        ctx.stroke();
+      };
+      // 3-4 short subtle crackling sparks along left & right edges
+      const count = 3 + Math.floor(Math.random() * 2);
+      for (let k = 0; k < count; k++) {
+        const isLeft = k % 2 === 0;
+        const edgeX = isLeft ? pad : W - pad;
+        const outX = isLeft ? pad - (6 + Math.random() * 9) : W - pad + (6 + Math.random() * 9);
+        const yStart = pad + 24 + Math.random() * (H - pad * 2 - 70);
+        const yEnd = yStart + 28 + Math.random() * 44;
+        drawArc(edgeX, yStart, outX, (yStart + yEnd) / 2, 7, 'rgba(56, 189, 248, 0.72)', 2.4);
+        drawArc(outX, (yStart + yEnd) / 2, edgeX, yEnd, 6, 'rgba(224, 242, 254, 0.92)', 1.2);
+      }
+    };
+    drawSparks();
+    _tcpAuraTimer = setInterval(drawSparks, 120);
   }
   async function loadTopClientsPodiumV30() {
     try {
@@ -4194,20 +4256,39 @@
       ? mainList.map((item, idx) => buildCardHtml(item, idx, 'main')).join('')
       : `<div class="muted" style="font-size:0.84rem;grid-column:1/-1;">${_daySvcTab === 'active' && overdueList.length ? 'Todos os atendimentos desta data já encerraram o horário — finalize ou cancele abaixo.' : `Nenhum atendimento em <strong>${_daySvcTab === 'active' ? 'Em Execução' : (_daySvcTab === 'done' ? 'Finalizados' : 'Cancelados')}</strong> para ${_daySvcDateStr}.`}</div>`;
 
-    // 2) Separate bottom section: Overdue Concluídos awaiting Finalizar or Cancelar
+    // 2) Separate bottom section: ALWAYS visible right below Serviços do Dia & above Últimos Serviços!
+    const allOpenSource = (state.appointments && state.appointments.length) ? state.appointments : (v21OwnerDesktopBypass ? (_demoQueueCache || []) : []);
+    const globalOverdue = allOpenSource
+      .filter((a) => {
+        const st = String(a.status || 'agendado').toLowerCase();
+        return st !== 'concluido' && st !== 'cancelado';
+      })
+      .map((a) => {
+        const dt = String(a.scheduled_at || todayStr).slice(0, 10);
+        const dateBr = dt.length === 10 ? `${dt.slice(8, 10)}/${dt.slice(5, 7)}` : '';
+        const hm = String(a.scheduled_at || '').slice(11, 16) || '00:00';
+        const [hh, mm] = hm.split(':').map((x) => parseInt(x, 10) || 0);
+        const startMin = hh * 60 + mm;
+        const endMin = startMin + Number(a.duration_min || 40);
+        const endHm = `${pad2(Math.floor(endMin / 60) % 24)}:${pad2(endMin % 60)}`;
+        const isOver = dt < todayStr || (dt === todayStr && nowMin > endMin);
+        return { a, slot: { phase: isOver ? 'overdue' : 'future', dateBr, hm, endHm, startMin, endMin } };
+      })
+      .filter((x) => x.slot.phase === 'overdue')
+      .sort((x, y) => String(x.a.scheduled_at || '').localeCompare(String(y.a.scheduled_at || '')));
+
+    const activeOverdue = overdueList.length ? overdueList : globalOverdue;
     const overCard = $('overdueServicesCard');
     const overGrid = $('overdueServicesGrid');
     const overBadge = $('overdueCountBadge');
     if (overCard && overGrid) {
-      if (_daySvcTab === 'active' && overdueList.length) {
-        overCard.classList.remove('hidden');
-        if (overBadge) overBadge.textContent = String(overdueList.length);
-        overGrid.innerHTML = overdueList.map((item, idx) => buildCardHtml(item, idx, 'over')).join('');
-      } else {
-        overCard.classList.add('hidden');
-        overGrid.innerHTML = '';
-      }
+      overCard.classList.remove('hidden');
+      if (overBadge) overBadge.textContent = String(activeOverdue.length);
+      overGrid.innerHTML = activeOverdue.length
+        ? activeOverdue.map((item, idx) => buildCardHtml(item, idx, 'over')).join('')
+        : '<div class="muted" style="font-size:0.82rem;grid-column:1/-1;">✅ Nenhum atendimento concluído aguardando finalização no momento (0/5).</div>';
     }
+    const effectiveOverdue = activeOverdue;
 
     const bindCardButtons = (container) => {
       if (!container) return;
@@ -4215,10 +4296,10 @@
         b.addEventListener('click', async () => {
           const [which, rawIdx] = String(b.dataset.actFinish).split(':');
           const idx = Number(rawIdx);
-          const item = which === 'over' ? overdueList[idx] : mainList[idx];
+          const item = which === 'over' ? effectiveOverdue[idx] : mainList[idx];
           if (!item) return;
           // Strict queue rule: if ANY overdue exists, ONLY the 1st (oldest) overdue can be finalized!
-          if (overdueList.length > 0 && !(which === 'over' && idx === 0)) {
+          if (effectiveOverdue.length > 0 && !(which === 'over' && idx === 0)) {
             await showUbMiniDialog({
               title: 'Ordem da Fila',
               message: 'Finalize ou cancele os serviços anteriores já concluídos e encerrados.',
@@ -4233,14 +4314,14 @@
       container.querySelectorAll('[data-act-cancel]').forEach((b) => {
         b.addEventListener('click', () => {
           const [which, rawIdx] = String(b.dataset.actCancel).split(':');
-          const item = which === 'over' ? overdueList[Number(rawIdx)] : mainList[Number(rawIdx)];
+          const item = which === 'over' ? effectiveOverdue[Number(rawIdx)] : mainList[Number(rawIdx)];
           if (item) openCancelDayServiceModalV32(item.a);
         });
       });
       container.querySelectorAll('[data-act-print]').forEach((b) => {
         b.addEventListener('click', () => {
           const [which, rawIdx] = String(b.dataset.actPrint).split(':');
-          const item = which === 'over' ? overdueList[Number(rawIdx)] : mainList[Number(rawIdx)];
+          const item = which === 'over' ? effectiveOverdue[Number(rawIdx)] : mainList[Number(rawIdx)];
           if (item && typeof openPrintCompletedServiceModalV325 === 'function') {
             openPrintCompletedServiceModalV325(item.a, item.slot);
           }

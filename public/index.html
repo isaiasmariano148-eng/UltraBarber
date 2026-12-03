@@ -1032,57 +1032,60 @@
           <div id="partnersList" class="list" style="margin-top:12px;"></div>
         </div>
 
-        <div class="card">
-          <h2>🎨 Layouts &amp; Estilo Visual</h2>
-          <p class="muted">Escolha o tema visual da sua barbearia (aplicado na hora em todas as telas):</p>
-          <select id="themeSelect" class="hidden" title="Tema de Cores">
-            <option value="barber-gold">Barbearia Gold</option>
-            <option value="esmeralda-fosca">Esmeralda Fosca</option>
-            <option value="noite-nexus">Noite Nexus</option>
-            <option value="mogno-classico">Mogno Clássico</option>
-            <option value="daylight">Claro Daylight</option>
-          </select>
-          <div class="layout-chips" id="layoutChips">
-            <button type="button" class="layout-chip" data-layout-theme="barber-gold">Barbearia Gold</button>
-            <button type="button" class="layout-chip" data-layout-theme="esmeralda-fosca">Esmeralda Fosca</button>
-            <button type="button" class="layout-chip" data-layout-theme="noite-nexus">Noite Nexus</button>
-            <button type="button" class="layout-chip" data-layout-theme="mogno-classico">Mogno Clássico</button>
-            <button type="button" class="layout-chip" data-layout-theme="daylight">Claro Daylight</button>
-          </div>
-          <div class="form-row" style="margin-top:12px;">
-            <label class="field">Estilo do Nome no Topo
-              <select id="shopNameGradientSelect">
-                <option value="is-neon-nexus">Nexus Neon (Ciano &amp; Ouro)</option>
-                <option value="is-neon-gold">Ouro Metálico Imperial</option>
-                <option value="is-neon-silver">Prata &amp; Ciano Elétrico</option>
-                <option value="is-neon-emerald">Esmeralda Neon</option>
-                <option value="is-neon-clean">Branco Puro Clássico</option>
+        <div class="card card-full-horizontal">
+          <div class="layouts-horiz-grid">
+            <div>
+              <h2>🎨 Layouts &amp; Estilo Visual</h2>
+              <p class="muted">Escolha o tema visual da sua barbearia (aplicado na hora em todas as telas):</p>
+              <select id="themeSelect" class="hidden" title="Tema de Cores">
+                <option value="barber-gold">Barbearia Gold</option>
+                <option value="esmeralda-fosca">Esmeralda Fosca</option>
+                <option value="noite-nexus">Noite Nexus</option>
+                <option value="mogno-classico">Mogno Clássico</option>
+                <option value="daylight">Claro Daylight</option>
               </select>
-            </label>
-            <label class="field">Símbolo ao lado do Nome
-              <select id="shopIconSelect">
-                <option value="mustache">Bigode Clássico</option>
-                <option value="barberpole">Poste de Barbeiro (3D)</option>
-                <option value="crown">Coroa Real</option>
-                <option value="scissors">Tesoura Profissional</option>
-                <option value="razor">Navalha Imperial</option>
-                <option value="clipper">Máquina de Corte</option>
-                <option value="skull">Caveira Old School</option>
-                <option value="diamond">Diamante VIP</option>
-                <option value="flame">Chama Neon</option>
-                <option value="lion">Brasão Real</option>
-                <option value="star">Estrela Premium</option>
-                <option value="none">Sem símbolo</option>
-              </select>
-            </label>
-          </div>
-          <div id="shopPreviewBox" class="shop-preview-box">
-            <small class="muted">Prévia ao vivo do topo:</small>
-            <div class="shop-preview-live"><span id="shopPreviewIcon"></span><span id="shopPreviewText" class="brand-shop-title is-neon-nexus">Barbearia Império Real</span></div>
-          </div>
-          <hr style="border:0;border-top:1px solid var(--border);margin:14px 0;">
-          <h2>🔐 Senhas Separadas &amp; Senha Mestra (#)</h2>
-          <p class="muted"><strong># Senha Mestra:</strong> usada para autorizar alterações de senhas/PINs, exclusões críticas e edições de vendas. Na distribuição final, Caixa e Cadastro de Barbeiro exigem PINs separados.</p>
+              <div class="layout-chips" id="layoutChips">
+                <button type="button" class="layout-chip" data-layout-theme="barber-gold">Barbearia Gold</button>
+                <button type="button" class="layout-chip" data-layout-theme="esmeralda-fosca">Esmeralda Fosca</button>
+                <button type="button" class="layout-chip" data-layout-theme="noite-nexus">Noite Nexus</button>
+                <button type="button" class="layout-chip" data-layout-theme="mogno-classico">Mogno Clássico</button>
+                <button type="button" class="layout-chip" data-layout-theme="daylight">Claro Daylight</button>
+              </div>
+              <div class="form-row" style="margin-top:12px;">
+                <label class="field">Estilo do Nome no Topo
+                  <select id="shopNameGradientSelect">
+                    <option value="is-neon-nexus">Nexus Neon (Ciano &amp; Ouro)</option>
+                    <option value="is-neon-gold">Ouro Metálico Imperial</option>
+                    <option value="is-neon-silver">Prata &amp; Ciano Elétrico</option>
+                    <option value="is-neon-emerald">Esmeralda Neon</option>
+                    <option value="is-neon-clean">Branco Puro Clássico</option>
+                  </select>
+                </label>
+                <label class="field">Símbolo ao lado do Nome
+                  <select id="shopIconSelect">
+                    <option value="mustache">Bigode Clássico</option>
+                    <option value="barberpole">Poste de Barbeiro (3D)</option>
+                    <option value="crown">Coroa Real</option>
+                    <option value="scissors">Tesoura Profissional</option>
+                    <option value="razor">Navalha Imperial</option>
+                    <option value="clipper">Máquina de Corte</option>
+                    <option value="skull">Caveira Old School</option>
+                    <option value="diamond">Diamante VIP</option>
+                    <option value="flame">Chama Neon</option>
+                    <option value="lion">Brasão Real</option>
+                    <option value="star">Estrela Premium</option>
+                    <option value="none">Sem símbolo</option>
+                  </select>
+                </label>
+              </div>
+              <div id="shopPreviewBox" class="shop-preview-box">
+                <small class="muted">Prévia ao vivo do topo:</small>
+                <div class="shop-preview-live"><span id="shopPreviewIcon"></span><span id="shopPreviewText" class="brand-shop-title is-neon-nexus">Barbearia Império Real</span></div>
+              </div>
+            </div>
+            <div class="layouts-horiz-sep">
+              <h2>🔐 Senhas Separadas &amp; Senha Mestra (#)</h2>
+              <p class="muted"><strong># Senha Mestra:</strong> usada para autorizar alterações de senhas/PINs, exclusões críticas e edições de vendas. Na distribuição final, Caixa e Cadastro de Barbeiro exigem PINs separados.</p>
           <div class="form-row" style="margin-bottom:10px;">
             <label class="field">Senha Caixa &amp; Comissões
               <input id="pinFinanceInput" type="password" placeholder="PIN financeiro (4+)">
@@ -1113,6 +1116,8 @@
             <button id="btnCheckUpdate" class="btn btn-sm" type="button">↻ Verificar Atualização Online Agora</button>
             <a href="/privacidade.html" class="btn btn-sm btn-ghost">Privacidade</a>
             <a href="/termos.html" class="btn btn-sm btn-ghost">Termos</a>
+          </div>
+            </div>
           </div>
         </div>
       </div>

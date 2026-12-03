@@ -517,12 +517,13 @@
 
   function renderPlans() {
     const curPlan = String((state.user && state.user.plan) || 'free').toLowerCase();
-    const tierClassMap = { free: 'plan-tier-free', pro: 'plan-tier-pro', equipe: 'plan-tier-master', pro_master: 'plan-tier-master', empresas: 'plan-tier-enterprise' };
-    $('plansGrid').innerHTML = state.plans.map((p) => {
+    const tierClassMap = { free: 'plan-tier-free', pro: 'plan-tier-pro', team: 'plan-tier-master', equipe: 'plan-tier-master', pro_master: 'plan-tier-master', master: 'plan-tier-master', empresas: 'plan-tier-enterprise', enterprise: 'plan-tier-enterprise' };
+    const idxFallback = ['plan-tier-free', 'plan-tier-pro', 'plan-tier-master', 'plan-tier-enterprise'];
+    $('plansGrid').innerHTML = state.plans.map((p, idx) => {
       const pid = String(p.id || '').toLowerCase();
       const isFree = p.price_cents === 0 || pid === 'free';
-      const isCurrent = (pid === curPlan) || (curPlan === 'pro_master' && pid === 'equipe');
-      const tierCls = tierClassMap[pid] || 'plan-tier-free';
+      const isCurrent = (pid === curPlan) || (curPlan === 'pro_master' && (pid === 'team' || pid === 'equipe'));
+      const tierCls = tierClassMap[pid] || idxFallback[idx] || 'plan-tier-free';
       const activeBadge = isCurrent ? `<span class="plan-active-pill">${isFree ? '✓ Gratuito Ativo' : '✓ Plano Ativo'}</span>` : '';
       const btnHtml = isFree
         ? `<button class="btn" data-open-support-only="1" type="button">♥ Apoiar o UltraBarber</button>`
@@ -3206,41 +3207,32 @@
     syncShopPreviewBox();
   });
 
-  // V2.11: 18 Game-Inspired Compact Framed Loyalty Insignias (from Visitante 0 -> ULTRABARBER 100+!)
-  const I_STAR = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.5l2.8 5.7 6.3.9-4.5 4.4 1.1 6.2L12 16.7l-5.7 3 1.1-6.2-4.5-4.4 6.3-.9z"/></svg>';
-  const I_SHIELD = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2L4 5.5v6.2c0 5.1 3.4 9.5 8 10.8 4.6-1.3 8-5.7 8-10.8V5.5L12 2z"/></svg>';
-  const I_SWORD = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M20.5 3.5l-5.2 1.1-7.8 7.8-2.2-2.2-1.8 1.8 2.6 2.6-2.6 2.6 1.8 1.8 2.6-2.6 2.6 2.6 1.8-1.8-2.2-2.2 7.8-7.8z"/></svg>';
-  const I_CROWN = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 18h18v2.5H3V18zm0-2L5 7l5 4.2L12 4.5l2 6.7L19 7l2 9H3z"/></svg>';
-  const I_BOLT = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M13 2L4 14h6.5L9.5 22 20 10h-6.5z"/></svg>';
-  const I_GEM = '<svg viewBox="0 0 24 24" fill="currentColor"><polygon points="12,2 21,9 12,22 3,9"/></svg>';
-  const I_FLAME = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M13 2c.4 4.5-3.2 6.5-3.2 10 0 2 1.4 3.4 3.2 3.4 2 0 3.5-1.6 3.5-4 0-1.8-.8-3.2-1.6-4.2 2.8 1.4 4.8 4.4 4.8 7.8 0 4-3 7-7.2 7S5.3 19 5.3 15C5.3 9.8 9.6 6.4 13 2z"/></svg>';
-  const I_MEDAL = '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="9.5" r="6"/><path d="M8.5 15.5L7 22l5-2.2L17 22l-1.5-6.5z"/></svg>';
-
+  // V2.13: 18 Game-Inspired Compact Framed Loyalty Insignias — 18 UNIQUE SVG Icons, NO numbers on pill, Clickable Detail Modal!
   const INSIGNIA_TIERS_V211 = [
-    { min: 100, name: 'ULTRABARBER', bg: 'linear-gradient(135deg,#f59e0b,#fef08a,#b45309)', border: '#fde047', glow: 'rgba(250,204,21,0.85)', text: '#fef08a', fx: 'fx-shimmer fx-ultra', icon: '<img src="/icon-192.png" alt="UltraBarber">' },
-    { min: 95,  name: 'Imortal',     bg: 'linear-gradient(135deg,#581c87,#a855f7,#ec4899)', border: '#f0abfc', glow: 'rgba(192,132,252,0.8)',  text: '#f5d0fe', fx: 'fx-shimmer fx-electric', icon: I_CROWN },
-    { min: 85,  name: 'Lendário',    bg: 'linear-gradient(135deg,#9a3412,#f97316,#fde047)', border: '#fdba74', glow: 'rgba(249,115,22,0.75)', text: '#ffedd5', fx: 'fx-shimmer fx-electric', icon: I_FLAME },
-    { min: 75,  name: 'Master',      bg: 'linear-gradient(135deg,#0891b2,#38bdf8,#818cf8)', border: '#bae6fd', glow: 'rgba(56,189,248,0.8)',  text: '#e0f2fe', fx: 'fx-shimmer fx-electric', icon: I_GEM },
-    { min: 65,  name: 'Elétrico',    bg: 'linear-gradient(135deg,#0284c7,#06b6d4,#67e8f9)', border: '#67e8f9', glow: 'rgba(34,211,238,0.85)', text: '#cffafe', fx: 'fx-shimmer fx-electric', icon: I_BOLT },
-    { min: 55,  name: 'Campeão',     bg: 'linear-gradient(135deg,#991b1b,#ef4444,#fb7185)', border: '#fca5a5', glow: 'rgba(239,68,68,0.7)',   text: '#fee2e2', fx: 'fx-shimmer', icon: I_CROWN },
-    { min: 46,  name: 'Conquistador',bg: 'linear-gradient(135deg,#6d28d9,#8b5cf6,#c4b5fd)', border: '#c4b5fd', glow: 'rgba(139,92,246,0.65)', text: '#ede9fe', fx: 'fx-shimmer', icon: I_SWORD },
-    { min: 38,  name: 'Cavaleiro',   bg: 'linear-gradient(135deg,#b45309,#f59e0b,#f43f5e)', border: '#fcd34d', glow: 'rgba(245,158,11,0.6)',  text: '#fef3c7', fx: 'fx-shimmer', icon: I_SHIELD },
-    { min: 30,  name: 'VIP Ouro',    bg: 'linear-gradient(135deg,#ca8a04,#facc15,#fef08a)', border: '#fef08a', glow: 'rgba(250,204,21,0.65)', text: '#fef9c3', fx: 'fx-shimmer', icon: I_CROWN },
-    { min: 25,  name: 'Estrategista',bg: 'linear-gradient(135deg,#1d4ed8,#3b82f6,#60a5fa)', border: '#93c5fd', glow: 'rgba(59,130,246,0.55)', text: '#dbeafe', fx: 'fx-shimmer', icon: I_BOLT },
-    { min: 20,  name: 'Super Fiel',  bg: 'linear-gradient(135deg,#0f766e,#14b8a6,#5eead4)', border: '#5eead4', glow: 'rgba(20,184,166,0.55)', text: '#ccfbf1', fx: 'fx-shimmer', icon: I_MEDAL },
-    { min: 16,  name: 'Guardião',    bg: 'linear-gradient(135deg,#15803d,#22c55e,#86efac)', border: '#86efac', glow: 'rgba(34,197,94,0.5)',   text: '#dcfce7', fx: 'fx-shimmer', icon: I_SHIELD },
-    { min: 12,  name: 'Veterano',    bg: 'linear-gradient(135deg,#64748b,#cbd5e1,#f8fafc)', border: '#e2e8f0', glow: 'rgba(203,213,225,0.45)',text: '#f1f5f9', fx: 'fx-shimmer', icon: I_MEDAL },
-    { min: 8,   name: 'Fiel',        bg: 'linear-gradient(135deg,#475569,#94a3b8)',         border: '#cbd5e1', glow: 'rgba(148,163,184,0.35)',text: '#e2e8f0', fx: '', icon: I_STAR },
-    { min: 5,   name: 'Frequente',   bg: 'linear-gradient(135deg,#92400e,#d97706)',         border: '#fbbf24', glow: 'rgba(217,119,6,0.35)',  text: '#fde68a', fx: '', icon: I_SHIELD },
-    { min: 3,   name: 'Recruta',     bg: 'linear-gradient(135deg,#9a3412,#ea580c)',         border: '#fdba74', glow: 'rgba(234,88,12,0.3)',   text: '#fed7aa', fx: '', icon: I_SWORD },
-    { min: 1,   name: 'Estreante',   bg: 'linear-gradient(135deg,#0369a1,#0ea5e9)',         border: '#7dd3fc', glow: 'rgba(14,165,233,0.35)', text: '#bae6fd', fx: '', icon: I_STAR },
-    { min: 0,   name: 'Novo',        bg: 'linear-gradient(135deg,#334155,#64748b)',         border: '#94a3b8', glow: 'rgba(148,163,184,0.2)', text: '#cbd5e1', fx: '', icon: I_STAR }
+    { min: 100, name: 'ULTRABARBER', desc: 'Insígnia suprema! Cliente lendário que atingiu 100 ou mais cortes/serviços na barbearia.', bg: 'linear-gradient(135deg,#f59e0b,#fef08a,#b45309)', border: '#fde047', glow: 'rgba(250,204,21,0.9)', text: '#fef08a', fx: 'fx-shimmer fx-ultra', icon: '<img src="/icon-192.png" alt="UltraBarber">' },
+    { min: 95,  name: 'Imortal',     desc: 'Cliente conquistou esta insígnia somando 95 ou mais cortes/serviços!', bg: 'linear-gradient(135deg,#4c1d95,#9333ea,#ec4899)', border: '#f0abfc', glow: 'rgba(192,132,252,0.85)', text: '#f5d0fe', fx: 'fx-shimmer fx-electric', icon: '<svg viewBox="0 0 24 24" fill="none"><path d="M12 3l3 5 6-2-3 7 3 5-9 3-9-3 3-5-3-7 6 2 3-5z" fill="#f5d0fe" stroke="#ffffff" stroke-width="1.2"/></svg>' },
+    { min: 85,  name: 'Lendário',    desc: 'Cliente conquistou esta insígnia somando 85 ou mais cortes/serviços!', bg: 'linear-gradient(135deg,#9a3412,#f97316,#fde047)', border: '#fdba74', glow: 'rgba(249,115,22,0.8)',  text: '#ffedd5', fx: 'fx-shimmer fx-electric', icon: '<svg viewBox="0 0 24 24" fill="none"><path d="M13 2c.5 4.5-3.2 6.5-3.2 10 0 2 1.4 3.4 3.2 3.4 2 0 3.5-1.6 3.5-4 0-1.8-.8-3.2-1.6-4.2 2.8 1.4 4.8 4.4 4.8 7.8 0 4-3 7-7.2 7S5.3 19 5.3 15C5.3 9.8 9.6 6.4 13 2z" fill="#fef08a"/></svg>' },
+    { min: 75,  name: 'Master',      desc: 'Cliente conquistou esta insígnia somando 75 ou mais cortes/serviços!', bg: 'linear-gradient(135deg,#0891b2,#38bdf8,#818cf8)', border: '#bae6fd', glow: 'rgba(56,189,248,0.85)', text: '#e0f2fe', fx: 'fx-shimmer fx-electric', icon: '<svg viewBox="0 0 24 24" fill="none"><polygon points="12,2 21,9 12,22 3,9" fill="#e0f2fe" stroke="#ffffff" stroke-width="1.2"/><line x1="3" y1="9" x2="21" y2="9" stroke="#0284c7" stroke-width="1.3"/></svg>' },
+    { min: 65,  name: 'Elétrico',    desc: 'Cliente conquistou esta insígnia somando 65 ou mais cortes/serviços!', bg: 'linear-gradient(135deg,#0284c7,#06b6d4,#67e8f9)', border: '#67e8f9', glow: 'rgba(34,211,238,0.9)',  text: '#cffafe', fx: 'fx-shimmer fx-electric', icon: '<svg viewBox="0 0 24 24" fill="none"><path d="M14 2L4 13.5h6.5L9 22l11-12h-6.5L14 2z" fill="#fef08a" stroke="#ffffff" stroke-width="1"/></svg>' },
+    { min: 55,  name: 'Campeão',     desc: 'Cliente conquistou esta insígnia somando 55 ou mais cortes/serviços!', bg: 'linear-gradient(135deg,#991b1b,#ef4444,#fb7185)', border: '#fca5a5', glow: 'rgba(239,68,68,0.75)',  text: '#fee2e2', fx: 'fx-shimmer', icon: '<svg viewBox="0 0 24 24" fill="none"><path d="M6 4h12v5a6 6 0 0 1-12 0V4zM4 5h2v3a3 3 0 0 1-2-3zm16 0h-2v3a3 3 0 0 0 2-3zM10 15h4v4h-4zM8 19h8v2H8z" fill="#fef08a"/></svg>' },
+    { min: 46,  name: 'Conquistador',desc: 'Cliente conquistou esta insígnia somando 46 ou mais cortes/serviços!', bg: 'linear-gradient(135deg,#6d28d9,#8b5cf6,#c4b5fd)', border: '#c4b5fd', glow: 'rgba(139,92,246,0.7)',  text: '#ede9fe', fx: 'fx-shimmer', icon: '<svg viewBox="0 0 24 24" fill="none"><path d="M5 3v18M5 4h13l-3 4.5 3 4.5H5" stroke="#fde047" stroke-width="2" fill="#f5d0fe" stroke-linejoin="round"/></svg>' },
+    { min: 38,  name: 'Cavaleiro',   desc: 'Cliente conquistou esta insígnia somando 38 ou mais cortes/serviços!', bg: 'linear-gradient(135deg,#b45309,#f59e0b,#f43f5e)', border: '#fcd34d', glow: 'rgba(245,158,11,0.65)', text: '#fef3c7', fx: 'fx-shimmer', icon: '<svg viewBox="0 0 24 24" fill="none"><path d="M6 20v-7a6 6 0 0 1 12 0v7H6zm3-8h6v3H9v-3zM12 3v4" stroke="#fffbeb" stroke-width="1.6" fill="#fef08a"/></svg>' },
+    { min: 30,  name: 'VIP Ouro',    desc: 'Cliente VIP! Conquistou esta insígnia somando 30 ou mais cortes/serviços!', bg: 'linear-gradient(135deg,#ca8a04,#facc15,#fef08a)', border: '#fef08a', glow: 'rgba(250,204,21,0.7)',  text: '#fef9c3', fx: 'fx-shimmer', icon: '<svg viewBox="0 0 24 24" fill="none"><path d="M3 18h18v2.5H3V18zm0-2L5 7l5 4.2L12 4.5l2 6.7L19 7l2 9H3z" fill="#78350f"/></svg>' },
+    { min: 25,  name: 'Estrategista',desc: 'Cliente conquistou esta insígnia somando 25 ou mais cortes/serviços!', bg: 'linear-gradient(135deg,#1d4ed8,#3b82f6,#60a5fa)', border: '#93c5fd', glow: 'rgba(59,130,246,0.6)',  text: '#dbeafe', fx: 'fx-shimmer', icon: '<svg viewBox="0 0 24 24" fill="none"><path d="M7 20h10v-2H7v2zm1-3h8l-1-8h2V5h-2v2h-2V5h-2v2H9V5H7v4h2l-1 8z" fill="#eff6ff"/></svg>' },
+    { min: 20,  name: 'Super Fiel',  desc: 'Cliente Super Fiel! Somou 20 ou mais cortes/serviços na barbearia.', bg: 'linear-gradient(135deg,#0f766e,#14b8a6,#5eead4)', border: '#5eead4', glow: 'rgba(20,184,166,0.6)',  text: '#ccfbf1', fx: 'fx-shimmer', icon: '<svg viewBox="0 0 24 24" fill="none"><path d="M12 21s-7.5-4.8-9-9.2C1.8 8.2 4.4 5 7.8 5c1.9 0 3.4 1 4.2 2.4C12.8 6 14.3 5 16.2 5 19.6 5 22.2 8.2 21 11.8 19.5 16.2 12 21 12 21z" fill="#f0fdfa"/></svg>' },
+    { min: 16,  name: 'Guardião',    desc: 'Cliente conquistou esta insígnia somando 16 ou mais cortes/serviços!', bg: 'linear-gradient(135deg,#15803d,#22c55e,#86efac)', border: '#86efac', glow: 'rgba(34,197,94,0.55)',  text: '#dcfce7', fx: 'fx-shimmer', icon: '<svg viewBox="0 0 24 24" fill="none"><path d="M12 2L4 5.5v6.2c0 5.1 3.4 9.5 8 10.8 4.6-1.3 8-5.7 8-10.8V5.5L12 2z" fill="#f0fdf4"/><path d="M9 12l2 2 4-4" stroke="#15803d" stroke-width="2.2" stroke-linecap="round"/></svg>' },
+    { min: 12,  name: 'Veterano',    desc: 'Cliente Veterano! Somou 12 ou mais cortes/serviços na barbearia.', bg: 'linear-gradient(135deg,#475569,#cbd5e1,#f8fafc)', border: '#e2e8f0', glow: 'rgba(203,213,225,0.5)', text: '#f1f5f9', fx: 'fx-shimmer', icon: '<svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="9.5" r="5.5" fill="#1e293b" stroke="#ffffff" stroke-width="1.5"/><path d="M8.5 15.5L7 22l5-2.2L17 22l-1.5-6.5" fill="#38bdf8"/></svg>' },
+    { min: 8,   name: 'Fiel',        desc: 'Cliente Fiel! Somou 8 ou mais cortes/serviços com a equipe.', bg: 'linear-gradient(135deg,#0f766e,#0284c7)',         border: '#7dd3fc', glow: 'rgba(56,189,248,0.45)', text: '#e0f2fe', fx: '', icon: '<svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="8" stroke="#e0f2fe" stroke-width="1.8"/><polygon points="12,6 15,12 12,18 9,12" fill="#fde047"/></svg>' },
+    { min: 5,   name: 'Frequente',   desc: 'Cliente Frequente! Somou 5 ou mais cortes/serviços na barbearia.', bg: 'linear-gradient(135deg,#92400e,#d97706)',         border: '#fbbf24', glow: 'rgba(217,119,6,0.45)',  text: '#fde68a', fx: '', icon: '<svg viewBox="0 0 24 24" fill="none"><path d="M4 9l8-5 8 5-8 5-8-5zm0 5l8 5 8-5" stroke="#fef3c7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>' },
+    { min: 3,   name: 'Recruta',     desc: 'Cliente conquistou esta insígnia somando 3 ou mais cortes/serviços!', bg: 'linear-gradient(135deg,#9a3412,#ea580c)',         border: '#fdba74', glow: 'rgba(234,88,12,0.4)',   text: '#fed7aa', fx: '', icon: '<svg viewBox="0 0 24 24" fill="none"><path d="M5 14l7-5 7 5M5 19l7-5 7 5" stroke="#ffedd5" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>' },
+    { min: 1,   name: 'Estreante',   desc: 'Conquistou o selo de primeiro corte/serviço realizado na barbearia!', bg: 'linear-gradient(135deg,#0369a1,#0ea5e9)',         border: '#7dd3fc', glow: 'rgba(14,165,233,0.45)', text: '#bae6fd', fx: '', icon: '<svg viewBox="0 0 24 24" fill="none"><circle cx="7" cy="7.5" r="2.8" stroke="#f0f9ff" stroke-width="1.8"/><circle cx="7" cy="16.5" r="2.8" stroke="#f0f9ff" stroke-width="1.8"/><path d="M20 5L9.2 14.5M14.5 13.5L20 19M9.2 9.5L12.5 12" stroke="#f0f9ff" stroke-width="1.8" stroke-linecap="round"/></svg>' },
+    { min: 0,   name: 'Novo',        desc: 'Novo cliente cadastrado — ainda nenhum corte ou serviço realizado.', bg: 'linear-gradient(135deg,#334155,#64748b)',         border: '#94a3b8', glow: 'rgba(148,163,184,0.25)',text: '#cbd5e1', fx: '', icon: '<svg viewBox="0 0 24 24" fill="none"><path d="M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2L12 3z" fill="#e2e8f0"/></svg>' }
   ];
 
   function buildInsigniaHtmlV211(tier, visitsNum) {
     const style = `--rank-bg:${tier.bg};--rank-border:${tier.border};--rank-glow:${tier.glow};--rank-text:${tier.text};`;
-    const countTxt = typeof visitsNum === 'number' ? ` (${visitsNum})` : ` (${tier.min}+)`;
-    return `<span class="client-insignia ${tier.fx}" style="${style}" title="${tier.name} — a partir de ${tier.min} cortes"><span class="ub-rank-frame">${tier.icon}</span><span>${tier.name}${countTxt}</span></span>`;
+    const actualV = typeof visitsNum === 'number' ? visitsNum : tier.min;
+    return `<span class="client-insignia ${tier.fx}" style="${style}" data-insignia-key="${tier.name}" data-insignia-visits="${actualV}" title="Clique para ver detalhes da conquista ${tier.name}"><span class="ub-rank-frame">${tier.icon}</span><span>${tier.name}</span></span>`;
   }
 
   getClientInsignia = (visits) => {
@@ -3248,10 +3240,34 @@
     const tier = INSIGNIA_TIERS_V211.find((t) => n >= t.min) || INSIGNIA_TIERS_V211[INSIGNIA_TIERS_V211.length - 1];
     const style = `--rank-bg:${tier.bg};--rank-border:${tier.border};--rank-glow:${tier.glow};--rank-text:${tier.text};`;
     return {
-      cls: `${tier.fx}" style="${style}`,
-      label: `<span class="ub-rank-frame">${tier.icon}</span><span>${tier.name} (${n})</span>`
+      cls: `${tier.fx}" style="${style}" data-insignia-key="${tier.name}" data-insignia-visits="${n}" title="Clique para ver detalhes da conquista ${tier.name}`,
+      label: `<span class="ub-rank-frame">${tier.icon}</span><span>${tier.name}</span>`
     };
   };
+
+  // Global click handler: clicking ANY insignia opens its achievement explanation modal!
+  document.addEventListener('click', (e) => {
+    const badge = e.target.closest?.('[data-insignia-key]');
+    if (!badge) return;
+    e.stopPropagation();
+    const key = badge.getAttribute('data-insignia-key');
+    const vCount = Number(badge.getAttribute('data-insignia-visits') || 0);
+    const tier = INSIGNIA_TIERS_V211.find((t) => t.name === key);
+    if (!tier) return;
+    const style = `--rank-bg:${tier.bg};--rank-border:${tier.border};--rank-glow:${tier.glow};--rank-text:${tier.text};`;
+    if ($('detailModalTitle')) $('detailModalTitle').textContent = `🏆 Conquista: ${tier.name}`;
+    if ($('detailModalBody')) {
+      $('detailModalBody').innerHTML = `
+        <div style="text-align:center;padding:12px 6px;">
+          <div style="display:inline-flex;transform:scale(2.1);margin:14px 0 22px;">
+            <span class="client-insignia ${tier.fx}" style="${style}"><span class="ub-rank-frame">${tier.icon}</span><span>${tier.name}</span></span>
+          </div>
+          <p style="font-size:0.96rem;font-weight:700;margin:0 0 6px;color:#f8fafc;">${esc(tier.desc)}</p>
+          <p class="muted" style="font-size:0.82rem;margin:0;">Meta desta patente: <strong>${tier.min === 0 ? 'Cadastro inicial (0 cortes)' : `A partir de ${tier.min} ${tier.min === 1 ? 'corte/serviço' : 'cortes/serviços'}`}</strong>${vCount > 0 ? ` · Total atual: <strong>${vCount}</strong>` : ''}</p>
+        </div>`;
+    }
+    openModal('modalDetail');
+  });
 
   function renderInsigniasShowcaseV211() {
     const box = $('insigniasShowcaseBox');
@@ -3261,7 +3277,7 @@
     const ordered = [...INSIGNIA_TIERS_V211].reverse();
     box.innerHTML = `
       <div class="insignias-showcase-title">
-        <span>🏆 Prévia das 18 Insígnias de Conquista (Ex.: Isaías Mariano — do 0 cortes até 100+ ULTRABARBER)</span>
+        <span>🏆 Prévia das 18 Insígnias (clique em qualquer uma para ver a mensagem da conquista!)</span>
       </div>
       <div class="insignias-showcase-grid">
         ${ordered.map((t) => buildInsigniaHtmlV211(t)).join('')}
@@ -3389,13 +3405,23 @@
       x.classList.toggle('is-active', x.getAttribute('data-checkout-cycle') === _chkPlan.cycle);
     });
     const cycleInfo = calc.months === 1
-      ? `<strong>Pagamento Recorrente Mensal</strong> (Cartão ou Pix mensal · renovação todo mês).`
-      : `<strong>Plano Fechado ${calc.months} meses (${calc.discountPct}% OFF)</strong> · equivale a <strong>${fmtMoney(calc.monthlyCents)}/mês</strong>.`;
+      ? `<strong>Mensal:</strong> no <strong>Cartão</strong> a cobrança é recorrente (1x/mês). No <strong>Pix</strong> você paga apenas 1 mês avulso (30 dias, sem débito automático).`
+      : `<strong>Plano Fechado ${calc.months} meses (${calc.discountPct}% OFF · ${fmtMoney(calc.monthlyCents)}/mês):</strong> pagamento único pelo período inteiro — <strong>NÃO cobra todo mês</strong>; renovação opcional somente ao encerrar os ${calc.months} meses.`;
     if ($('planCheckoutSummary')) {
       $('planCheckoutSummary').innerHTML = `
         <div style="font-size:0.82rem;color:#cbd5e1;margin-bottom:4px;">Plano selecionado: <strong style="color:#fde047;">${esc(_chkPlan.name)}</strong></div>
-        <div style="font-size:1.35rem;font-weight:900;color:#7dd3fc;margin:4px 0;">Valor fixo: ${fmtMoney(calc.totalCents)} ${calc.months === 1 ? '/ mês' : `(total ${calc.months} meses)`}</div>
+        <div style="font-size:1.35rem;font-weight:900;color:#7dd3fc;margin:4px 0;">Valor fixo: ${fmtMoney(calc.totalCents)} ${calc.months === 1 ? '/ mês' : `(único · ${calc.months} meses)`}</div>
         <div style="font-size:0.78rem;color:#94a3b8;">${cycleInfo}</div>`;
+    }
+    if ($('btnCheckoutCard')) {
+      $('btnCheckoutCard').textContent = calc.months === 1
+        ? '💳 Cartão (Mensal Recorrente)'
+        : `💳 Cartão (${calc.months} Meses · Renova só no fim)`;
+    }
+    if ($('btnCheckoutPix')) {
+      $('btnCheckoutPix').textContent = calc.months === 1
+        ? '⚡ Pix Avulso (1 Mês)'
+        : `⚡ Pix à Vista (${calc.months} Meses · ${calc.discountPct}% OFF)`;
     }
     $('checkoutPixResult')?.classList.add('hidden');
   }

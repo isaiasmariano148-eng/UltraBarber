@@ -1549,3 +1549,117 @@ body.is-auth-screen .topbar-bg-photo { opacity: 0.08; }
 .insignias-showcase-grid .client-insignia {
   margin-left: 0 !important;
 }
+
+/* === UltraBarber v2.12.0: Zero Spinner Arrows Global + Plan Cards Neon/Gold/Electric + Hover Lift === */
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none !important;
+  margin: 0 !important;
+}
+input[type="number"] {
+  -moz-appearance: textfield !important;
+  appearance: textfield !important;
+}
+
+.plan-card {
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.24s cubic-bezier(.2,.8,.2,1), box-shadow 0.24s ease, border-color 0.24s ease;
+}
+.plan-card:hover {
+  transform: translateY(-6px);
+}
+/* 1. Free: Cinza Grafite limpo */
+.plan-card.plan-tier-free {
+  background: linear-gradient(160deg, rgba(30, 41, 59, 0.88), rgba(15, 23, 42, 0.94));
+  border: 1px solid rgba(148, 163, 184, 0.32);
+}
+.plan-card.plan-tier-free:hover {
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+}
+/* 2. Pro: Azul-Ciano Neon vibrante */
+.plan-card.plan-tier-pro {
+  background: linear-gradient(155deg, rgba(8, 47, 73, 0.92), rgba(14, 116, 144, 0.42), rgba(15, 23, 42, 0.95));
+  border: 1.5px solid rgba(56, 189, 248, 0.72);
+  box-shadow: 0 0 18px rgba(14, 165, 233, 0.22), inset 0 1px 0 rgba(186, 230, 253, 0.25);
+}
+.plan-card.plan-tier-pro:hover {
+  box-shadow: 0 14px 32px rgba(14, 165, 233, 0.42), 0 0 22px rgba(56, 189, 248, 0.45);
+}
+.plan-card.plan-tier-pro .plan-price { color: #7dd3fc; text-shadow: 0 0 12px rgba(56, 189, 248, 0.5); }
+
+/* 3. Pro Master / Equipe: Dourado Chamativo Neon luxuoso */
+.plan-card.plan-tier-master {
+  background: linear-gradient(155deg, rgba(69, 26, 3, 0.92), rgba(180, 83, 9, 0.45), rgba(28, 25, 23, 0.96));
+  border: 1.5px solid rgba(250, 204, 21, 0.85);
+  box-shadow: 0 0 20px rgba(245, 158, 11, 0.3), inset 0 1px 0 rgba(254, 240, 138, 0.35);
+}
+.plan-card.plan-tier-master:hover {
+  box-shadow: 0 14px 34px rgba(245, 158, 11, 0.5), 0 0 24px rgba(250, 204, 21, 0.55);
+}
+.plan-card.plan-tier-master .plan-price { color: #fde047; text-shadow: 0 0 14px rgba(250, 204, 21, 0.6); }
+
+/* 4. Empresas / Rede Modular: Roxo-Elétrico Vívido com Raios Energéticos */
+.plan-card.plan-tier-enterprise {
+  background: linear-gradient(150deg, rgba(59, 7, 100, 0.94), rgba(126, 34, 206, 0.48), rgba(15, 23, 42, 0.96));
+  border: 1.5px solid #c084fc;
+  box-shadow: 0 0 22px rgba(168, 85, 247, 0.45), 0 0 8px rgba(56, 189, 248, 0.4);
+  animation: entElectricAura 2.4s ease-in-out infinite;
+}
+.plan-card.plan-tier-enterprise::before {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  background: conic-gradient(from 0deg, transparent 0%, #38bdf8 10%, transparent 20%, #e879f9 50%, transparent 60%, #fde047 85%, transparent 100%);
+  opacity: 0.22;
+  animation: entRaySpin 5s linear infinite;
+  pointer-events: none;
+}
+.plan-card.plan-tier-enterprise > * { position: relative; z-index: 1; }
+.plan-card.plan-tier-enterprise:hover {
+  box-shadow: 0 16px 38px rgba(168, 85, 247, 0.65), 0 0 28px rgba(56, 189, 248, 0.55);
+}
+.plan-card.plan-tier-enterprise .plan-price { color: #f0abfc; text-shadow: 0 0 14px rgba(217, 70, 239, 0.65); }
+@keyframes entElectricAura {
+  0%, 100% { box-shadow: 0 0 16px rgba(168, 85, 247, 0.4), 0 0 6px rgba(56, 189, 248, 0.35); }
+  50% { box-shadow: 0 0 28px rgba(192, 132, 252, 0.72), 0 0 14px rgba(56, 189, 248, 0.65); }
+}
+@keyframes entRaySpin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+/* Simulador Empresas / Rede Modular com moldura de destaque + hover elevado */
+.modular-sim-card {
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(30, 27, 75, 0.85), rgba(15, 23, 42, 0.94));
+  border: 1.5px solid rgba(192, 132, 252, 0.72);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.35), 0 0 16px rgba(168, 85, 247, 0.2);
+  transition: transform 0.24s cubic-bezier(.2,.8,.2,1), box-shadow 0.24s ease, border-color 0.24s ease;
+}
+.modular-sim-card:hover {
+  transform: translateY(-5px);
+  border-color: #fde047;
+  box-shadow: 0 14px 32px rgba(168, 85, 247, 0.4), 0 0 20px rgba(250, 204, 21, 0.3);
+}
+
+.plan-active-pill {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  background: rgba(34, 197, 94, 0.22);
+  color: #86efac;
+  border: 1px solid rgba(74, 222, 128, 0.55);
+}
+.plan-checkout-summary {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.8);
+  border: 1px solid rgba(250, 204, 21, 0.45);
+  font-size: 0.88rem;
+  line-height: 1.45;
+}

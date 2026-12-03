@@ -115,7 +115,13 @@
     });
   });
   $('btnGenSupportPix').addEventListener('click', () => {
-    generateSupportPix(Math.round(Number($('supportAmount').value || 0) * 100), 'APOIO');
+    const intReais = parseInt(String($('supportAmount')?.value || '').replace(/\D/g, ''), 10) || 0;
+    if (intReais < 1) {
+      showToast('Digite um valor inteiro a partir de R$ 1 para apoiar o UltraBarber.', true);
+      return;
+    }
+    if ($('supportAmount')) $('supportAmount').value = String(intReais);
+    generateSupportPix(intReais * 100, 'APOIO');
   });
   $('btnCopySupportPix').addEventListener('click', async () => {
     const code = $('supBrCode').textContent;
@@ -510,37 +516,73 @@
   }
 
   function renderPlans() {
-    const curPlan = (state.user && state.user.plan) || 'free';
+    const curPlan = String((state.user && state.user.plan) || 'free').toLowerCase();
+    const tierClassMap = { free: 'plan-tier-free', pro: 'plan-tier-pro', equipe: 'plan-tier-master', pro_master: 'plan-tier-master', empresas: 'plan-tier-enterprise' };
     $('plansGrid').innerHTML = state.plans.map((p) => {
-      const isCurrent = p.id === curPlan && !(state.license && state.license.trial_active);
+      const pid = String(p.id || '').toLowerCase();
+      const isFree = p.price_cents === 0 || pid === 'free';
+      const isCurrent = (pid === curPlan) || (curPlan === 'pro_master' && pid === 'equipe');
+      const tierCls = tierClassMap[pid] || 'plan-tier-free';
+      const activeBadge = isCurrent ? `<span class="plan-active-pill">${isFree ? '✓ Gratuito Ativo' : '✓ Plano Ativo'}</span>` : '';
+      const btnHtml = isFree
+        ? `<button class="btn" data-open-support-only="1" type="button">♥ Apoiar o UltraBarber</button>`
+        : `<button class="btn btn-primary" data-checkout-plan="${esc(p.id)}" data-plan-name="${esc(p.name)}" data-plan-cents="${p.price_cents}" type="button">${isCurrent ? '✓ Gerenciar / Renovar' : '⚡ Ativar ' + esc(p.name)}</button>`;
       return `
-        <div class="plan-card ${p.id === 'pro' ? 'featured' : ''}">
+        <div class="plan-card ${tierCls}">
           <div>
-            <span class="badge badge-gold">${esc(p.badge)}</span>
+            <span class="badge badge-gold">${esc(p.badge)}</span>${activeBadge}
             <h3 style="margin:6px 0 0;">${esc(p.name)}</h3>
-            <div class="plan-price">${p.price_cents === 0 ? 'R$ 0 / mês' : fmtMoney(p.price_cents) + ' / mês'}</div>
+            <div class="plan-price">${isFree ? 'R$ 0 / mês' : fmtMoney(p.price_cents) + ' / mês'}</div>
             <ul class="plan-list">${p.features.map((f) => `<li>${esc(f)}</li>`).join('')}</ul>
           </div>
-          ${isCurrent ? '<button class="btn" disabled type="button">Plano Atual</button>' : `<button class="btn btn-primary" data-choose-plan="${esc(p.id)}" data-plan-cents="${p.price_cents}" type="button">Ativar via Pix Oficial</button>`}
+          ${btnHtml}
         </div>`;
     }).join('');
+    $('plansGrid').querySelectorAll('[data-open-support-only]').forEach((b) => {
+      b.addEventListener('click', () => openModal('modalSupport'));
+    });
+    $('plansGrid').querySelectorAll('[data-checkout-plan]').forEach((b) => {
+      b.addEventListener('click', () => {
+        if (typeof window.__ubOpenPlanCheckout === 'function') {
+          window.__ubOpenPlanCheckout({
+            id: b.dataset.checkoutPlan,
+            name: b.dataset.planName,
+            monthlyCents: Number(b.dataset.planCents || 0),
+            cycle: typeof activePlanCycleV27 !== 'undefined' ? activePlanCycleV27 : 'monthly'
+          });
+        }
+      });
+    });
+    if (typeof applyPlanCycleDiscountUI === 'function') applyPlanCycleDiscountUI();
   }
 
   async function updateModularQuote() {
     try {
-      const res = await api(`/api/plans/modular?shops=${encodeURIComponent($('modShops').value)}&extra_barbers=${encodeURIComponent($('modExtraBarbers').value || 0)}`);
+      const rawExtra = String($('modExtraBarbers')?.value || '0').replace(/\D/g, '').slice(0, 3);
+      const extraNum = Math.min(100, parseInt(rawExtra || '0', 10) || 0);
+      if ($('modExtraBarbers') && $('modExtraBarbers').value !== '' && $('modExtraBarbers').value !== String(extraNum)) {
+        $('modExtraBarbers').value = String(extraNum);
+      }
+      const res = await api(`/api/plans/modular?shops=${encodeURIComponent($('modShops').value)}&extra_barbers=${encodeURIComponent(extraNum)}`);
       const q = res.quote;
       $('modQuoteDisplay').textContent = `${fmtMoney(q.total_price_cents)} / mês (${q.shops_count} barbearias · ${q.total_barbers} barbeiros)`;
       $('btnActivateModular').dataset.cents = String(q.total_price_cents);
+      $('btnActivateModular').dataset.summary = `Rede Modular (${q.shops_count} barbearias · ${q.total_barbers} barbeiros)`;
     } catch {}
   }
   $('modShops').addEventListener('change', updateModularQuote);
   $('modExtraBarbers').addEventListener('input', updateModularQuote);
   $('btnActivateModular').addEventListener('click', () => {
-    const cents = Number($('btnActivateModular').dataset.cents || 9990);
-    $('supportAmount').value = (cents / 100).toFixed(2);
-    openModal('modalSupport');
-    generateSupportPix(cents, 'EMPRESAS');
+    const cents = Number($('btnActivateModular').dataset.cents || 8990);
+    const label = $('btnActivateModular').dataset.summary || 'Empresas / Rede Modular';
+    if (typeof window.__ubOpenPlanCheckout === 'function') {
+      window.__ubOpenPlanCheckout({
+        id: 'empresas',
+        name: label,
+        monthlyCents: cents,
+        cycle: typeof activePlanCycleV27 !== 'undefined' ? activePlanCycleV27 : 'monthly'
+      });
+    }
   });
 
   function fillSettingsForm() {
@@ -1357,14 +1399,17 @@
     });
   });
 
-  // Shop Name Gradient & Icon live switcher
+  // Shop Name Gradient & Icon live switcher (clears any inline solid color so gradients ALWAYS show!)
   function applyShopStylePrefs() {
     const grad = localStorage.getItem('ub_shop_grad') || 'is-neon-nexus';
     const ico = localStorage.getItem('ub_shop_icon') || 'mustache';
     const titleEl = $('shopTitleHeader');
     if (titleEl) {
-      titleEl.className = `brand-shop-title ${grad}`;
+      titleEl.style.background = '';
+      titleEl.style.webkitBackgroundClip = '';
+      titleEl.style.backgroundClip = '';
       titleEl.style.color = '';
+      titleEl.className = `brand-shop-title ${grad}`;
     }
     const icoEl = $('shopHeaderIcon');
     if (icoEl) {
@@ -2892,12 +2937,17 @@
 
   // Live Preview Box in Planos & Config + Google Backup button + Red PIN validation
   function syncShopPreviewBox() {
-    const grad = localStorage.getItem('ub_shop_grad') || 'is-neon-nexus';
-    const ico = localStorage.getItem('ub_shop_icon') || 'mustache';
-    const name = $('setShopName')?.value || state.settings?.shop_name || 'Barbearia Império Real';
-    if ($('shopPreviewText')) {
-      $('shopPreviewText').textContent = name;
-      $('shopPreviewText').className = `brand-shop-title ${grad}`;
+    const grad = $('shopNameGradientSelect')?.value || localStorage.getItem('ub_shop_grad') || 'is-neon-nexus';
+    const ico = $('shopIconSelect')?.value || localStorage.getItem('ub_shop_icon') || 'mustache';
+    const name = ($('setShopName')?.value || state.settings?.shop_name || 'Barbearia Império Real').slice(0, 28);
+    const prevEl = $('shopPreviewText');
+    if (prevEl) {
+      prevEl.textContent = name;
+      prevEl.style.background = '';
+      prevEl.style.webkitBackgroundClip = '';
+      prevEl.style.backgroundClip = '';
+      prevEl.style.color = '';
+      prevEl.className = `brand-shop-title ${grad}`;
     }
     if ($('shopPreviewIcon')) {
       $('shopPreviewIcon').innerHTML = SHOP_ICONS_SVG[ico] || '';
@@ -2928,14 +2978,16 @@
     const mult = activePlanCycleV27 === 'annual' ? 0.82 : (activePlanCycleV27 === 'semiannual' ? 0.90 : 1);
     const months = activePlanCycleV27 === 'annual' ? 12 : (activePlanCycleV27 === 'semiannual' ? 6 : 1);
     const label = activePlanCycleV27 === 'annual' ? 'Anual (-18%)' : (activePlanCycleV27 === 'semiannual' ? 'Semestral (-10%)' : 'Mensal');
-    document.querySelectorAll('#plansGrid [data-choose-plan]').forEach((btn) => {
-      const baseCents = Number(btn.dataset.baseCents || btn.getAttribute('data-plan-cents') || 0);
-      if (!btn.dataset.baseCents) btn.dataset.baseCents = String(baseCents);
+    document.querySelectorAll('#plansGrid [data-checkout-plan]').forEach((btn) => {
+      const baseCents = Number(btn.getAttribute('data-plan-cents') || 0);
       if (baseCents > 0) {
         const effMonth = Math.round(baseCents * mult);
         const totalCycle = effMonth * months;
-        btn.setAttribute('data-plan-cents', String(totalCycle));
-        btn.textContent = months > 1 ? `Ativar ${label} · ${fmtMoney(totalCycle)}` : `Ativar Mensal · ${fmtMoney(baseCents)}`;
+        btn.textContent = months > 1 ? `⚡ Ativar ${label} · ${fmtMoney(totalCycle)}` : `⚡ Ativar Mensal · ${fmtMoney(baseCents)}`;
+        const priceEl = btn.closest('.plan-card')?.querySelector('.plan-price');
+        if (priceEl) {
+          priceEl.textContent = months > 1 ? `${fmtMoney(effMonth)} / mês (${fmtMoney(totalCycle)} total)` : `${fmtMoney(baseCents)} / mês`;
+        }
       }
     });
   }
@@ -3297,6 +3349,94 @@
       nyBox?.classList.add('hidden');
     }
   }
+
+  // V2.12: Support Integer-Only Input + Dedicated Plan Checkout Modal (Fixed Prices & Cycles!)
+  if ($('setShopName')) $('setShopName').maxLength = 28;
+  $('supportAmount')?.addEventListener('input', () => {
+    const raw = String($('supportAmount').value || '').replace(/\D/g, '').replace(/^0+/, '').slice(0, 5);
+    $('supportAmount').value = raw;
+  });
+  document.querySelectorAll('[data-support-int]').forEach((b) => {
+    b.addEventListener('click', () => {
+      const v = b.getAttribute('data-support-int');
+      if (v === 'free') {
+        if ($('supportAmount')) { $('supportAmount').value = ''; $('supportAmount').focus(); }
+      } else {
+        const n = parseInt(v, 10) || 10;
+        if ($('supportAmount')) $('supportAmount').value = String(n);
+        generateSupportPix(n * 100, 'APOIO');
+      }
+    });
+  });
+
+  let _chkPlan = { id: 'pro', name: 'Barbearia Pro', monthlyCents: 2990, cycle: 'monthly' };
+  function computePlanCheckoutCents() {
+    const mCents = Number(_chkPlan.monthlyCents || 2990);
+    if (_chkPlan.cycle === 'semiannual') {
+      const discMonthly = Math.round(mCents * 0.90);
+      return { months: 6, discountPct: 10, monthlyCents: discMonthly, totalCents: discMonthly * 6 };
+    }
+    if (_chkPlan.cycle === 'annual') {
+      const discMonthly = Math.round(mCents * 0.82);
+      return { months: 12, discountPct: 18, monthlyCents: discMonthly, totalCents: discMonthly * 12 };
+    }
+    return { months: 1, discountPct: 0, monthlyCents: mCents, totalCents: mCents };
+  }
+  function renderPlanCheckoutSummary() {
+    const calc = computePlanCheckoutCents();
+    if ($('planCheckoutTitle')) $('planCheckoutTitle').textContent = `👑 Ativar ${_chkPlan.name}`;
+    document.querySelectorAll('[data-checkout-cycle]').forEach((x) => {
+      x.classList.toggle('is-active', x.getAttribute('data-checkout-cycle') === _chkPlan.cycle);
+    });
+    const cycleInfo = calc.months === 1
+      ? `<strong>Pagamento Recorrente Mensal</strong> (Cartão ou Pix mensal · renovação todo mês).`
+      : `<strong>Plano Fechado ${calc.months} meses (${calc.discountPct}% OFF)</strong> · equivale a <strong>${fmtMoney(calc.monthlyCents)}/mês</strong>.`;
+    if ($('planCheckoutSummary')) {
+      $('planCheckoutSummary').innerHTML = `
+        <div style="font-size:0.82rem;color:#cbd5e1;margin-bottom:4px;">Plano selecionado: <strong style="color:#fde047;">${esc(_chkPlan.name)}</strong></div>
+        <div style="font-size:1.35rem;font-weight:900;color:#7dd3fc;margin:4px 0;">Valor fixo: ${fmtMoney(calc.totalCents)} ${calc.months === 1 ? '/ mês' : `(total ${calc.months} meses)`}</div>
+        <div style="font-size:0.78rem;color:#94a3b8;">${cycleInfo}</div>`;
+    }
+    $('checkoutPixResult')?.classList.add('hidden');
+  }
+  window.__ubOpenPlanCheckout = (planObj) => {
+    _chkPlan = {
+      id: planObj.id || 'pro',
+      name: planObj.name || 'Barbearia Pro',
+      monthlyCents: Number(planObj.monthlyCents || 2990),
+      cycle: planObj.cycle || 'monthly'
+    };
+    renderPlanCheckoutSummary();
+    openModal('modalPlanCheckout');
+  };
+  document.querySelectorAll('[data-checkout-cycle]').forEach((b) => {
+    b.addEventListener('click', () => {
+      _chkPlan.cycle = b.getAttribute('data-checkout-cycle') || 'monthly';
+      renderPlanCheckoutSummary();
+    });
+  });
+  $('btnCheckoutCard')?.addEventListener('click', () => {
+    const calc = computePlanCheckoutCents();
+    showToast(`Cartão Recorrente (${_chkPlan.name} · ${fmtMoney(calc.totalCents)}): será ativado automaticamente na integração de gateway de produção. Por enquanto, você pode ativar via Pix Oficial abaixo!`);
+  });
+  $('btnCheckoutPix')?.addEventListener('click', async () => {
+    const calc = computePlanCheckoutCents();
+    try {
+      const label = `${String(_chkPlan.id || 'PLANO').toUpperCase()}${calc.months}M`.slice(0, 15);
+      const r = await api('/api/pix/support', { method: 'POST', body: JSON.stringify({ amount_cents: calc.totalCents, label }) });
+      if ($('chkQrSvg')) $('chkQrSvg').innerHTML = r.qr_svg || '';
+      if ($('chkBrCode')) $('chkBrCode').textContent = r.br_code || '';
+      $('checkoutPixResult')?.classList.remove('hidden');
+      showToast(`✓ QR Pix Oficial gerado no valor exato de ${fmtMoney(calc.totalCents)}!`);
+    } catch (err) {
+      showToast(err.message || 'Erro ao gerar Pix do plano.', true);
+    }
+  });
+  $('btnCopyCheckoutPix')?.addEventListener('click', async () => {
+    const code = $('chkBrCode')?.textContent || '';
+    if (!code) return;
+    try { await navigator.clipboard.writeText(code); showToast('✓ Pix Copia e Cola do plano copiado!'); } catch {}
+  });
 
   // V2.9 Home Plan Promo Banner -> jumps straight to Planos & Config
   $('btnHomeOpenPlans')?.addEventListener('click', () => {

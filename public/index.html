@@ -1131,23 +1131,23 @@
         </div>
         <div id="plansGrid" class="grid-4" style="margin-bottom:14px;"></div>
 
-        <div style="padding:14px;border-radius:12px;background:var(--surface-2);border:1px solid var(--gold);">
+        <div id="modularSimulatorCard" class="modular-sim-card">
           <h3 style="margin:0 0 8px;">🏢 Simulador Plano Empresas / Rede Modular</h3>
           <div class="form-row">
             <label class="field">Quantidade de Barbearias
               <select id="modShops">
-                <option value="2">2 Barbearias (inclui 10 barbeiros)</option>
-                <option value="3">3 Barbearias (inclui 15 barbeiros)</option>
-                <option value="5">5 Barbearias (inclui 25 barbeiros)</option>
-                <option value="10">10 Barbearias (inclui 50 barbeiros)</option>
+                <option value="2">2 Barbearias (inclui 6 barbeiros)</option>
+                <option value="3">3 Barbearias (inclui 9 barbeiros)</option>
+                <option value="5">5 Barbearias (inclui 15 barbeiros)</option>
+                <option value="10">10 Barbearias (inclui 30 barbeiros)</option>
               </select>
             </label>
             <label class="field">Barbeiros Extras Sob Medida (+R$ 9,90/cada)
-              <input id="modExtraBarbers" type="number" min="0" max="100" value="0">
+              <input id="modExtraBarbers" type="text" inputmode="numeric" maxlength="3" value="0" placeholder="0">
             </label>
             <div style="display:flex;flex-direction:column;justify-content:flex-end;">
-              <div id="modQuoteDisplay" style="font-size:1.25rem;font-weight:900;color:var(--gold);margin-bottom:4px;">R$ 99,90 / mês</div>
-              <button id="btnActivateModular" class="btn btn-sm btn-primary" type="button">Ativar Rede via Pix Oficial</button>
+              <div id="modQuoteDisplay" style="font-size:1.22rem;font-weight:900;color:#fde047;margin-bottom:6px;">R$ 89,90 / mês (2 barbearias · 6 barbeiros)</div>
+              <button id="btnActivateModular" class="btn btn-sm btn-primary" type="button">⚡ Ativar Rede Modular</button>
             </div>
           </div>
           <p class="muted" style="font-size:0.75rem;margin:8px 0 0;">✓ Todos os planos incluem <strong>atualizações gratuitas e automáticas</strong> (sem custo adicional, sempre na versão mais recente) e suporte integrado Nexus IA.</p>
@@ -1186,26 +1186,27 @@
     </div>
   </div>
 
-  <!-- MODAL: APOIAR O PROJETO (PIX OFICIAL 08909025697 + QR SVG) -->
+  <!-- MODAL: APOIAR O PROJETO (EXCLUSIVO DOAÇÃO / APOIO EM VALORES INTEIROS) -->
   <div id="modalSupport" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-box">
       <div class="modal-head">
-        <h3>♥ Apoiar o UltraBarber / Ativar Plano</h3>
+        <h3>♥ Apoiar o UltraBarber</h3>
         <button class="btn btn-sm btn-ghost" data-close="modalSupport" type="button">✕</button>
       </div>
-      <p class="muted">Pix oficial do ecossistema Nexus (CPF <strong>08909025697</strong> · <strong>ISAIAS MARIANO</strong>).</p>
+      <p class="muted">Contribua voluntariamente com o projeto UltraBarber via Pix oficial (CPF <strong>08909025697</strong> · <strong>ISAIAS MARIANO</strong>). Valores inteiros em reais.</p>
       <div style="display:flex;flex-wrap:wrap;gap:7px;margin:8px 0;">
-        <button class="btn btn-sm" data-pix-preset="1000" type="button">R$ 10</button>
-        <button class="btn btn-sm" data-pix-preset="2990" type="button">Pro R$ 29,90</button>
-        <button class="btn btn-sm" data-pix-preset="5990" type="button">Equipe R$ 59,90</button>
-        <button class="btn btn-sm" data-pix-preset="0" type="button">Valor Livre</button>
+        <button class="btn btn-sm" data-support-int="5" type="button">R$ 5</button>
+        <button class="btn btn-sm" data-support-int="10" type="button">R$ 10</button>
+        <button class="btn btn-sm" data-support-int="50" type="button">R$ 50</button>
+        <button class="btn btn-sm" data-support-int="100" type="button">R$ 100</button>
+        <button class="btn btn-sm" data-support-int="free" type="button">Valor Livre</button>
       </div>
       <div class="form-row">
-        <label class="field">Valor (R$)
-          <input id="supportAmount" type="number" step="0.01" min="0" value="25.00">
+        <label class="field">Valor do Apoio (R$ inteiros)
+          <input id="supportAmount" type="text" inputmode="numeric" maxlength="5" value="10" placeholder="Ex: 10">
         </label>
         <div style="display:flex;align-items:flex-end;">
-          <button id="btnGenSupportPix" class="btn btn-primary" type="button" style="width:100%;">Gerar QR Pix Oficial</button>
+          <button id="btnGenSupportPix" class="btn btn-primary" type="button" style="width:100%;">Gerar QR Pix de Apoio</button>
         </div>
       </div>
       <div id="supportPixResult" class="qr-wrap hidden">
@@ -1213,6 +1214,33 @@
         <div id="supQrSvg" class="qr-svg-holder"></div>
         <div id="supBrCode" class="mono" style="font-size:0.74rem;"></div>
         <button id="btnCopySupportPix" class="btn btn-sm btn-primary" type="button">Copiar Pix Copia e Cola</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: ATIVAR PLANO PAGO (PRO / PRO MASTER / EMPRESAS — VALOR FIXO + CICLOS) -->
+  <div id="modalPlanCheckout" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3 id="planCheckoutTitle">👑 Ativar Plano UltraBarber</h3>
+        <button class="btn btn-sm btn-ghost" data-close="modalPlanCheckout" type="button">✕</button>
+      </div>
+      <p id="planCheckoutDesc" class="muted" style="margin-top:0;">Escolha o ciclo de pagamento abaixo. O valor é fixo conforme o plano selecionado.</p>
+      <div class="layout-chips" id="checkoutCycleChips" style="margin:8px 0 12px;">
+        <button type="button" class="layout-chip is-active" data-checkout-cycle="monthly">Mensal Recorrente</button>
+        <button type="button" class="layout-chip" data-checkout-cycle="semiannual">Semestral (10% OFF)</button>
+        <button type="button" class="layout-chip" data-checkout-cycle="annual">Anual (18% OFF)</button>
+      </div>
+      <div id="planCheckoutSummary" class="plan-checkout-summary"></div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;">
+        <button id="btnCheckoutCard" class="btn" type="button" style="flex:1;">💳 Cartão (Recorrente)</button>
+        <button id="btnCheckoutPix" class="btn btn-primary" type="button" style="flex:1;">⚡ Gerar QR Pix Oficial</button>
+      </div>
+      <div id="checkoutPixResult" class="qr-wrap hidden" style="margin-top:12px;">
+        <div style="font-weight:700;">Titular: <span>ISAIAS MARIANO</span> · CPF: <span class="mono">08909025697</span></div>
+        <div id="chkQrSvg" class="qr-svg-holder"></div>
+        <div id="chkBrCode" class="mono" style="font-size:0.74rem;"></div>
+        <button id="btnCopyCheckoutPix" class="btn btn-sm btn-primary" type="button">Copiar Pix Copia e Cola</button>
       </div>
     </div>
   </div>

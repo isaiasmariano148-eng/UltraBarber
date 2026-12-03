@@ -1689,3 +1689,73 @@ input[type="number"] {
   transform: translateY(-2px) scale(1.06);
   filter: brightness(1.12);
 }
+
+/* === UltraBarber v3.0.0: Pódio Top 3 Clientes (Diamante / Ouro / Prata) === */
+.top-clients-podium {
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.92), rgba(30, 41, 59, 0.72));
+  border: 1px solid rgba(250, 204, 21, 0.38);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+}
+.tcp-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.tcp-title {
+  font-size: 0.88rem;
+  font-weight: 800;
+  color: #fde047;
+}
+.tcp-controls { display: flex; flex-wrap: wrap; gap: 5px; }
+.tcp-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+@media (max-width: 720px) { .tcp-grid { grid-template-columns: 1fr; } }
+.tcp-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(15, 23, 42, 0.72);
+}
+.tcp-card.rank-1 {
+  background: linear-gradient(135deg, rgba(6, 182, 212, 0.25), rgba(139, 92, 246, 0.24));
+  border-color: #67e8f9;
+  box-shadow: 0 0 16px rgba(56, 189, 248, 0.35);
+}
+.tcp-card.rank-2 {
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.24), rgba(180, 83, 9, 0.22));
+  border-color: #fde047;
+  box-shadow: 0 0 14px rgba(250, 204, 21, 0.28);
+}
+.tcp-card.rank-3 {
+  background: linear-gradient(135deg, rgba(148, 163, 184, 0.22), rgba(71, 85, 105, 0.22));
+  border-color: #cbd5e1;
+}
+.tcp-avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid rgba(255, 255, 255, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 900;
+  font-size: 0.95rem;
+  background: rgba(255, 255, 255, 0.08);
+  flex-shrink: 0;
+}
+.tcp-badge { font-size: 0.68rem; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; }
+.tcp-name { font-size: 0.88rem; font-weight: 800; color: #f8fafc; }
+.tcp-stat { font-size: 0.74rem; color: #cbd5e1; }

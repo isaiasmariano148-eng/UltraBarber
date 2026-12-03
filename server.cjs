@@ -19,7 +19,7 @@ const {
 } = require('./license-guard.cjs');
 const os = require('node:os');
 
-const APP_VERSION = '2.13.0';
+const APP_VERSION = '3.0.0';
 const OWNER_FULL_MODE = process.env.UB_OWNER_FULL === '1';
 const SERVER_FINGERPRINT = crypto
   .createHash('sha256')
@@ -376,6 +376,7 @@ ensureColumn('shop_settings', 'accepted_pay_methods', "TEXT NOT NULL DEFAULT 'pi
 ensureColumn('sales', 'due_date', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('sales', 'auto_whatsapp_charge', 'INTEGER NOT NULL DEFAULT 0');
 ensureColumn('sales', 'alert_days_before', 'INTEGER NOT NULL DEFAULT 0');
+ensureColumn('sessions', 'partner_id', 'INTEGER DEFAULT NULL');
 ensureColumn('sales', 'payment_link_token', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('sales', 'last_reminder_sent_at', "TEXT NOT NULL DEFAULT ''");
 db.exec(`
@@ -429,6 +430,10 @@ function logAudit(uid, actor, action, targetType, targetId, details = '') {
 }
 
 const authHits = new Map();
+function getClientIp(req) {
+  const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  return fwd || req.socket?.remoteAddress || 'local';
+}
 function checkAuthRateLimit(ip) {
   if (process.env.UB_DISABLE_RATE_LIMIT === '1') return true;
   const now = Date.now();
@@ -437,6 +442,16 @@ function checkAuthRateLimit(ip) {
   arr.push(now);
   authHits.set(ip, arr);
   return true;
+}
+function isSafePublicHttpsUrl(rawUrl) {
+  try {
+    const u = new URL(String(rawUrl || '').trim());
+    if (u.protocol !== 'https:') return false;
+    const h = u.hostname.toLowerCase();
+    if (h === 'localhost' || h === '::1' || h === '0.0.0.0' || h.endsWith('.local') || h.endsWith('.internal')) return false;
+    if (/^(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)/.test(h)) return false;
+    return true;
+  } catch { return false; }
 }
 
 function parseCookies(req) {
@@ -503,13 +518,30 @@ function getSessionUser(req) {
   const token = parseCookies(req).ub_session;
   if (!token || token.length < 20) return null;
   const row = db
-    .prepare('SELECT u.id, u.email, u.name, u.shop_name, u.plan, u.password_hash, s.expires_at FROM sessions s JOIN users u ON u.id = s.uid WHERE s.token = ?')
+    .prepare('SELECT u.id, u.email, u.name, u.shop_name, u.plan, u.password_hash, s.expires_at, s.partner_id FROM sessions s JOIN users u ON u.id = s.uid WHERE s.token = ?')
     .get(token);
   if (!row || row.expires_at < Date.now()) {
     if (row) db.prepare('DELETE FROM sessions WHERE token = ?').run(token);
     return null;
   }
-  return { id: row.id, email: row.email, name: row.name, shop_name: row.shop_name, plan: row.plan, password_hash: row.password_hash, token };
+  let role = 'dono';
+  let permissions = { caixa: true, estoque: true, cadastros: true, config: true };
+  let displayName = row.name;
+  let displayEmail = row.email;
+  if (row.partner_id) {
+    const p = db.prepare('SELECT * FROM partners WHERE id = ? AND uid = ? AND active = 1').get(row.partner_id, row.id);
+    if (!p) {
+      db.prepare('DELETE FROM sessions WHERE token = ?').run(token);
+      return null;
+    }
+    role = p.role === 'gerente' ? 'gerente' : 'socio';
+    displayName = p.name;
+    displayEmail = p.email;
+    if (role === 'gerente') {
+      try { permissions = JSON.parse(p.permissions_json || '{}'); } catch { permissions = {}; }
+    }
+  }
+  return { id: row.id, email: displayEmail, name: displayName, shop_name: row.shop_name, plan: row.plan, password_hash: row.password_hash, role, permissions, partner_id: row.partner_id || null, token };
 }
 
 function getBarberSession(req) {
@@ -531,9 +563,9 @@ function getBarberSession(req) {
   return row;
 }
 
-function createOwnerSession(uid, req) {
+function createOwnerSession(uid, req, partnerId = null) {
   const token = crypto.randomBytes(32).toString('hex');
-  db.prepare('INSERT INTO sessions (token, uid, expires_at) VALUES (?, ?, ?)').run(token, uid, Date.now() + SESSION_TTL_MS);
+  db.prepare('INSERT INTO sessions (token, uid, expires_at, partner_id) VALUES (?, ?, ?, ?)').run(token, uid, Date.now() + SESSION_TTL_MS, partnerId);
   const isHttps = req.headers['x-forwarded-proto'] === 'https';
   return `ub_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}${isHttps ? '; Secure' : ''}`;
 }
@@ -672,7 +704,7 @@ function formatWaLink(phone, text) {
 
 async function dispatchOptionalWhatsappWebhook(uid, eventType, payload) {
   const s = db.prepare('SELECT whatsapp_webhook_url FROM shop_settings WHERE uid = ?').get(uid);
-  if (!s || !s.whatsapp_webhook_url || !/^https?:\/\//i.test(s.whatsapp_webhook_url)) return;
+  if (!s || !s.whatsapp_webhook_url || !isSafePublicHttpsUrl(s.whatsapp_webhook_url)) return;
   try {
     const ctrl = new AbortController();
     setTimeout(() => ctrl.abort(), 3000);
@@ -738,6 +770,22 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname === '/health' && method === 'GET') {
       return sendJson(res, 200, { ok: true, app: 'UltraBarber', version: APP_VERSION, db: 'sqlite-wal', pix_ready: true, owner_desktop_unlock: process.env.ULTRABARBER_OWNER_DESKTOP === '1', timestamp: nowIso() });
+    }
+
+    // Remote Version Control & Progressive Forced Update Policy (Nexus IA Control Layer)
+    if (pathname === '/api/app/version-policy' && method === 'GET') {
+      return sendJson(res, 200, {
+        ok: true,
+        latest_version: APP_VERSION,
+        min_supported_version: process.env.UB_MIN_SUPPORTED_VERSION || '2.0.0',
+        release_date: process.env.UB_RELEASE_DATE || '2026-12-03',
+        grace_days_soft: 30,
+        grace_days_hard: 90,
+        maintenance_lock: process.env.UB_MAINTENANCE_LOCK === '1',
+        maintenance_message: process.env.UB_MAINTENANCE_MSG || 'Atualize o UltraBarber para continuar usando com segurança.',
+        play_store_url: 'https://play.google.com/store/apps/details?id=br.com.nexus.ultrabarber.twa',
+        web_url: 'https://ultrabarber-oficial.vercel.app'
+      });
     }
 
     // Owner local desktop test mode (ONLY active when ULTRABARBER_OWNER_DESKTOP=1 — disabled in distribution/tests!)
@@ -807,21 +855,23 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
-    // Password recovery endpoint (Email or Registered WhatsApp/Phone)
+    // Password recovery endpoint (Rate-limited, zero account enumeration in production)
     if (pathname === '/api/auth/recover' && method === 'POST') {
+      if (!checkAuthRateLimit(getClientIp(req))) return sendJson(res, 429, { error: 'RATE_LIMIT_EXCEEDED' });
       const body = await readJsonBody(req);
       const identifier = cleanStr(body.identifier || '', 120).toLowerCase();
       if (!identifier || identifier.length < 4) return sendJson(res, 400, { error: 'Informe um e-mail ou telefone cadastrado.' });
-      const u = db.prepare('SELECT id, email, name FROM users WHERE lower(email) = ?').get(identifier)
-        || db.prepare('SELECT u.id, u.email, u.name FROM shop_settings s JOIN users u ON u.id = s.uid WHERE replace(replace(s.owner_whatsapp, "-", ""), " ", "") LIKE ?').get('%' + identifier.replace(/\D/g, '') + '%');
+      const isLocal = process.env.ULTRABARBER_OWNER_DESKTOP === '1';
+      let u = null;
+      if (isLocal) {
+        u = db.prepare('SELECT id, email, name FROM users WHERE lower(email) = ?').get(identifier)
+          || db.prepare('SELECT u.id, u.email, u.name FROM shop_settings s JOIN users u ON u.id = s.uid WHERE replace(replace(s.owner_whatsapp, "-", ""), " ", "") LIKE ?').get('%' + identifier.replace(/\D/g, '') + '%');
+      }
       const code = String(Math.floor(100000 + Math.random() * 900000));
       return sendJson(res, 200, {
         ok: true,
-        found: Boolean(u),
-        message: u
-          ? `Instruções de recuperação preparadas para ${u.email.replace(/(.{2}).+(@.+)/, '$1***$2')}. Em produção com SMTP/WhatsApp API configurado, o código é enviado automaticamente.`
-          : 'Se o e-mail ou telefone estiver cadastrado, você receberá as instruções de recuperação.',
-        local_preview_code: process.env.ULTRABARBER_OWNER_DESKTOP === '1' && u ? code : undefined
+        message: 'Se o e-mail ou telefone estiver cadastrado, você receberá as instruções de recuperação.',
+        local_preview_code: isLocal && u ? code : undefined
       });
     }
 
@@ -919,14 +969,14 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === '/api/auth/login' && method === 'POST') {
-      if (!checkAuthRateLimit(req.socket.remoteAddress || 'local')) return sendJson(res, 429, { error: 'RATE_LIMIT_EXCEEDED' });
+      if (!checkAuthRateLimit(getClientIp(req))) return sendJson(res, 429, { error: 'RATE_LIMIT_EXCEEDED' });
       const body = await readJsonBody(req);
       const email = cleanStr(body.email, 120).toLowerCase();
       const rawPwd = String(body.password || '');
       const user = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
       if (user && verifySecret(rawPwd, user.password_hash)) {
         ensureLicenseRow(user.id, user.plan);
-        return sendJson(res, 200, { ok: true, user: { id: user.id, email: user.email, name: user.name, shop_name: user.shop_name, plan: user.plan, role: 'dono' } }, { 'Set-Cookie': createOwnerSession(user.id, req) });
+        return sendJson(res, 200, { ok: true, user: { id: user.id, email: user.email, name: user.name, shop_name: user.shop_name, plan: user.plan, role: 'dono' } }, { 'Set-Cookie': createOwnerSession(user.id, req, null) });
       }
       const partner = db.prepare('SELECT * FROM partners WHERE email = ? AND active = 1').get(email);
       if (partner && verifySecret(rawPwd, partner.password_hash)) {
@@ -938,7 +988,7 @@ const server = http.createServer(async (req, res) => {
           return sendJson(res, 200, {
             ok: true,
             user: { id: owner.id, email: partner.email, name: partner.name, shop_name: owner.shop_name, plan: owner.plan, role: partner.role, permissions: perms }
-          }, { 'Set-Cookie': createOwnerSession(owner.id, req) });
+          }, { 'Set-Cookie': createOwnerSession(owner.id, req, partner.id) });
         }
       }
       return sendJson(res, 401, { error: 'E-mail ou senha incorretos.' });
@@ -966,18 +1016,27 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
-    // --- BARBER PORTAL API (/api/barber/*) — Read-Only Sales/Commissions + 3-Min Payout QR ---
+    // --- BARBER PORTAL API (/api/barber/*) — Strict Tenant-Isolated Login + Read-Only Commissions ---
     if (pathname === '/api/barber/login' && method === 'POST') {
-      if (!checkAuthRateLimit(req.socket.remoteAddress || 'local')) return sendJson(res, 429, { error: 'RATE_LIMIT_EXCEEDED' });
+      if (!checkAuthRateLimit(getClientIp(req))) return sendJson(res, 429, { error: 'RATE_LIMIT_EXCEEDED' });
       const body = await readJsonBody(req);
       const portalToken = cleanStr(body.token, 80);
       const barberCode = cleanStr(body.barber_code, 30);
+      const shopEmail = cleanStr(body.shop_email || '', 120).toLowerCase();
       const pin = String(body.pin || '');
       let barber = null;
       if (portalToken) {
         barber = db.prepare('SELECT * FROM barbers WHERE portal_token = ?').get(portalToken);
+      } else if (barberCode && shopEmail) {
+        const owner = db.prepare('SELECT id FROM users WHERE lower(email) = ?').get(shopEmail);
+        if (owner) barber = db.prepare('SELECT * FROM barbers WHERE uid = ? AND LOWER(barber_code) = LOWER(?) AND active = 1').get(owner.id, barberCode);
       } else if (barberCode) {
-        barber = db.prepare('SELECT * FROM barbers WHERE LOWER(barber_code) = LOWER(?) AND active = 1').get(barberCode);
+        const tenantCount = db.prepare('SELECT COUNT(DISTINCT uid) AS c FROM barbers WHERE active = 1').get().c;
+        if (tenantCount === 1) {
+          barber = db.prepare('SELECT * FROM barbers WHERE LOWER(barber_code) = LOWER(?) AND active = 1').get(barberCode);
+        } else {
+          return sendJson(res, 400, { error: 'Use o QR Code da sua barbearia ou informe o e-mail da barbearia junto ao código.' });
+        }
       }
       if (!barber) return sendJson(res, 404, { error: 'Barbeiro não encontrado.' });
       if (!barber.active || barber.deleted_at) {
@@ -1091,6 +1150,26 @@ const server = http.createServer(async (req, res) => {
       const user = getSessionUser(req);
       if (!user) return sendJson(res, 401, { error: 'AUTH_REQUIRED' });
       const uid = user.id;
+
+      // Server-side RBAC enforcement for limited Managers (gerente)
+      if (user.role === 'gerente') {
+        const p = user.permissions || {};
+        if ((pathname.startsWith('/api/cash') || pathname.startsWith('/api/commissions')) && !p.caixa) {
+          return sendJson(res, 403, { error: 'FORBIDDEN_ROLE_PERMISSION: Acesso ao Caixa/Comissões não liberado para este gerente.' });
+        }
+        if (pathname.startsWith('/api/inventory') && !p.estoque) {
+          return sendJson(res, 403, { error: 'FORBIDDEN_ROLE_PERMISSION: Acesso ao Estoque não liberado para este gerente.' });
+        }
+        if ((pathname.startsWith('/api/barbers') || pathname.startsWith('/api/services')) && method !== 'GET' && !p.cadastros) {
+          return sendJson(res, 403, { error: 'FORBIDDEN_ROLE_PERMISSION: Cadastro de Barbeiros/Serviços não liberado para este gerente.' });
+        }
+        if ((pathname.startsWith('/api/settings') || pathname === '/api/export/json') && !p.config) {
+          return sendJson(res, 403, { error: 'FORBIDDEN_ROLE_PERMISSION: Configurações/Planos não liberados para este gerente.' });
+        }
+        if (pathname.startsWith('/api/partners') || pathname === '/api/auth/account') {
+          return sendJson(res, 403, { error: 'FORBIDDEN_ROLE_PERMISSION: Apenas o Dono ou Sócio Pleno pode gerenciar acessos ou excluir a conta.' });
+        }
+      }
       const licRec = ensureLicenseRow(uid, user.plan);
       const license = evaluateLicense(licRec);
 
@@ -1911,7 +1990,51 @@ const server = http.createServer(async (req, res) => {
         });
       }
 
-      // --- Partners / Managers (Sócios & Gerentes com senha própria e permissões) ---
+      // --- Top 3 Clients Ranking (Month & Year — Most Active Visits vs Highest Total Spend!) ---
+      if (pathname === '/api/clients/top' && method === 'GET') {
+        const now = new Date();
+        const ym = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+        const yr = `${now.getFullYear()}`;
+        function queryTop(prefix, orderCol) {
+          return db.prepare(`
+            SELECT c.id, c.name, c.phone, c.avatar_data_url, c.total_visits,
+                   COUNT(s.id) AS period_visits,
+                   COALESCE(SUM(s.total_cents), 0) AS period_spent_cents
+            FROM sales s
+            JOIN clients c ON c.id = s.client_id AND c.uid = s.uid
+            WHERE s.uid = ? AND s.created_at LIKE ?
+            GROUP BY c.id
+            ORDER BY ${orderCol} DESC, period_spent_cents DESC
+            LIMIT 3
+          `).all(uid, `${prefix}%`);
+        }
+        return sendJson(res, 200, {
+          ok: true,
+          month_label: ym,
+          year_label: yr,
+          month_active: queryTop(ym, 'period_visits'),
+          month_spend: queryTop(ym, 'period_spent_cents'),
+          year_active: queryTop(yr, 'period_visits'),
+          year_spend: queryTop(yr, 'period_spent_cents')
+        });
+      }
+
+      // --- LGPD & Google Play Mandatory In-App Account Deletion ---
+      if (pathname === '/api/auth/account' && method === 'DELETE') {
+        if (user.role !== 'dono') return sendJson(res, 403, { error: 'Apenas o proprietário principal pode excluir a conta.' });
+        const body = await readJsonBody(req);
+        if (process.env.ULTRABARBER_OWNER_DESKTOP !== '1') {
+          if (!verifySecret(String(body.password || ''), user.password_hash)) {
+            return sendJson(res, 401, { error: 'Senha atual incorreta. Confirme sua senha para excluir a conta.' });
+          }
+        }
+        db.prepare('DELETE FROM sessions WHERE uid = ?').run(uid);
+        db.prepare('DELETE FROM barber_sessions WHERE uid = ?').run(uid);
+        db.prepare('DELETE FROM users WHERE id = ?').run(uid);
+        return sendJson(res, 200, { ok: true, deleted: true }, { 'Set-Cookie': 'ub_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0' });
+      }
+
+      // --- Partners / Managers (Sócios & Gerentes com senha própria, RBAC e revogação imediata) ---
       if (pathname === '/api/partners' && method === 'GET') {
         const rows = db.prepare('SELECT id, name, email, phone, role, permissions_json, active, created_at FROM partners WHERE uid = ? AND active = 1 ORDER BY id DESC').all(uid);
         return sendJson(res, 200, {
@@ -1934,8 +2057,8 @@ const server = http.createServer(async (req, res) => {
           return sendJson(res, 400, { error: 'Informe nome, e-mail válido e senha com 6+ caracteres para o sócio/gerente.' });
         }
         const existsU = db.prepare('SELECT id FROM users WHERE email = ?').get(email);
-        const existsP = db.prepare('SELECT id FROM partners WHERE email = ? AND active = 1').get(email);
-        if (existsU || existsP) return sendJson(res, 409, { error: 'Este e-mail já possui acesso cadastrado.' });
+        const existsActiveP = db.prepare('SELECT id FROM partners WHERE email = ? AND active = 1').get(email);
+        if (existsU || existsActiveP) return sendJson(res, 409, { error: 'Este e-mail já possui acesso cadastrado.' });
         const perms = role === 'socio'
           ? { caixa: true, estoque: true, cadastros: true, config: true }
           : {
@@ -1945,14 +2068,26 @@ const server = http.createServer(async (req, res) => {
               config: Boolean(body.permissions?.config)
             };
         const ts = nowIso();
-        const info = db.prepare('INSERT INTO partners (uid, name, email, phone, role, permissions_json, password_hash, active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)')
-          .run(uid, name, email, phone, role, JSON.stringify(perms), hashSecret(password), ts);
-        return sendJson(res, 201, { ok: true, id: Number(info.lastInsertRowid), name, email, phone, role, permissions: perms });
+        const revokedSame = db.prepare('SELECT id FROM partners WHERE email = ? AND uid = ? AND active = 0').get(email, uid);
+        let pid;
+        if (revokedSame) {
+          db.prepare('UPDATE partners SET name = ?, phone = ?, role = ?, permissions_json = ?, password_hash = ?, active = 1, created_at = ? WHERE id = ?')
+            .run(name, phone, role, JSON.stringify(perms), hashSecret(password), ts, revokedSame.id);
+          pid = revokedSame.id;
+        } else {
+          const info = db.prepare('INSERT INTO partners (uid, name, email, phone, role, permissions_json, password_hash, active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)')
+            .run(uid, name, email, phone, role, JSON.stringify(perms), hashSecret(password), ts);
+          pid = Number(info.lastInsertRowid);
+        }
+        return sendJson(res, 201, { ok: true, id: pid, name, email, phone, role, permissions: perms });
       }
 
       if (pathname.startsWith('/api/partners/') && method === 'DELETE') {
         const pid = toInt(pathname.split('/')[3], 0);
-        if (pid > 0) db.prepare('UPDATE partners SET active = 0 WHERE id = ? AND uid = ?').run(pid, uid);
+        if (pid > 0) {
+          db.prepare('UPDATE partners SET active = 0 WHERE id = ? AND uid = ?').run(pid, uid);
+          db.prepare('DELETE FROM sessions WHERE partner_id = ?').run(pid);
+        }
         return sendJson(res, 200, { ok: true });
       }
 

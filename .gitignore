@@ -7,3 +7,8 @@
 dist/UltraBarber-v1.0.0-win-portable/
 node_modules/
 .env
+
+android-twa/.gradle/
+android-twa/app/build/
+android-twa/*.aab
+android-twa/local.properties

@@ -1058,14 +1058,7 @@
       return;
     }
 
-    const planBtn = e.target.closest('[data-choose-plan]');
-    if (planBtn) {
-      const planId = planBtn.getAttribute('data-choose-plan').toUpperCase();
-      const cents = Number(planBtn.getAttribute('data-plan-cents') || 0);
-      $('supportAmount').value = (cents / 100).toFixed(2);
-      openModal('modalSupport');
-      generateSupportPix(cents, `PLANO${planId}`);
-    }
+    // Legacy [data-choose-plan] removed in v3.0.0 — paid plans exclusively use #modalPlanCheckout
   });
 
   // --- Boot ---
@@ -1099,8 +1092,8 @@
 
   // --- V2.1 Enhancements: Pro Master Neon Badge, Shop Backdrop, Cash Eye Privacy, Notifications,
   //     Layout Chips, Separate Area PINs (Owner Desktop Bypass), Christmas Santa Hat + Snow (Dec 20-26 + Preview), Birthday Balloons ---
-  const V21_PREVIEW_SEASONAL = true; // Preview ativo agora para o dono visualizar; em produção automática roda de 20/12 a 26/12 (sai 26->27/12)
-  const V21_PREVIEW_BIRTHDAY_NAME = 'Isaías';
+  const V21_PREVIEW_SEASONAL = false; // Em produção segue rigorosamente o calendário; prévia só ativa se v21OwnerDesktopBypass=true
+  const V21_PREVIEW_BIRTHDAY_NAME = '';
   let v21OwnerDesktopBypass = false;
   let cashHidden = localStorage.getItem('ub_cash_eye_hidden') === '1';
   let lastCashInTxt = 'R$ 0,00';
@@ -1264,7 +1257,7 @@
   function initSeasonalChristmas() {
     const now = new Date();
     const isDecWindow = now.getMonth() === 11 && now.getDate() >= 20 && now.getDate() <= 26;
-    if (!isDecWindow && !V21_PREVIEW_SEASONAL) return;
+    if (!isDecWindow && !v21OwnerDesktopBypass && !V21_PREVIEW_SEASONAL) return;
     $('ubSantaHat')?.classList.remove('hidden');
     const cv = $('ubSnowCanvas');
     if (cv) cv.classList.remove('hidden');
@@ -1332,7 +1325,8 @@
     const names = [];
     if (state.settings?.owner_birthday === todayDDMM && state.user?.name) names.push(state.user.name);
     (state.barbers || []).forEach((b) => { if (b.birthday === todayDDMM) names.push(b.name); });
-    if (!names.length && V21_PREVIEW_BIRTHDAY_NAME) names.push(V21_PREVIEW_BIRTHDAY_NAME);
+    const activeBdayPreview = v21OwnerDesktopBypass ? 'Isaías' : V21_PREVIEW_BIRTHDAY_NAME;
+    if (!names.length && activeBdayPreview) names.push(activeBdayPreview);
     if (!names.length) return;
     if ($('bdayNames')) $('bdayNames').textContent = names.join(' — ');
     $('birthdayWidget')?.classList.remove('hidden');
@@ -2629,7 +2623,7 @@
     let arr = state.clients.map((c, idx) => ({ ...c, _seq: idx + 1 }));
     if (q) arr = arr.filter((c) => `${c._seq} ${c.name} ${c.phone || ''}`.toLowerCase().includes(q));
     if (sortBy === 'name') arr.sort((a, b) => String(a.name).localeCompare(String(b.name), 'pt-BR'));
-    else if (sortBy === 'loyalty') arr.sort((a, b) => (b.visits || 0) - (a.visits || 0));
+    else if (sortBy === 'loyalty') arr.sort((a, b) => (b.total_visits ?? b.visits ?? 0) - (a.total_visits ?? a.visits ?? 0));
     else arr.sort((a, b) => b.id - a.id);
 
     const totalPages = Math.max(1, Math.ceil(arr.length / CLIENTS_PER_PAGE));
@@ -2639,8 +2633,9 @@
     const localBdays = JSON.parse(localStorage.getItem('ub_client_bdays') || '{}');
 
     box.innerHTML = slice.length ? slice.map((c) => {
-      const ins = getClientInsignia(c.visits || 0);
-      const av = localAvatars[c.id] ? `<img src="${localAvatars[c.id]}" class="client-avatar-mini" alt="">` : '';
+      const visitsCount = Number(c.total_visits ?? c.visits ?? 0);
+      const ins = getClientInsignia(visitsCount);
+      const av = (localAvatars[c.id] || c.avatar_data_url) ? `<img src="${localAvatars[c.id] || c.avatar_data_url}" class="client-avatar-mini" alt="">` : '';
       const bd = localBdays[c.id] || c.birthday || '';
       const num = String(c._seq).padStart(2, '0');
       return `<div class="list-item">
@@ -2648,11 +2643,11 @@
           ${av}
           <div>
             <div class="item-title">${num} — ${esc(c.name)} <span class="client-insignia ${ins.cls}">${ins.label}</span></div>
-            <div class="item-meta">${c.phone ? esc(formatBrPhone(c.phone)) : 'Sem WhatsApp'}${bd ? ` · Aniversário: ${esc(bd)}` : ''} · ${c.visits || 0} cortes${c.pending_cents > 0 ? ` · Fiado: ${fmtMoney(c.pending_cents)}` : ''}</div>
+            <div class="item-meta">${c.phone ? esc(formatBrPhone(c.phone)) : 'Sem WhatsApp'}${bd ? ` · Aniversário: ${esc(bd)}` : ''} · ${visitsCount} cortes${c.pending_cents > 0 ? ` · Fiado: ${fmtMoney(c.pending_cents)}` : ''}</div>
           </div>
         </div>
         <div class="item-actions">
-          <button class="btn btn-sm" data-client-hist="${c.id}" type="button">Histórico</button>
+          <button class="btn btn-sm" data-cli-history="${c.id}" type="button">Histórico</button>
         </div>
       </div>`;
     }).join('') : '<div class="muted">Nenhum cliente encontrado.</div>';
@@ -3464,9 +3459,137 @@
     try { await navigator.clipboard.writeText(code); showToast('✓ Pix Copia e Cola do plano copiado!'); } catch {}
   });
 
+  // V3.0.0: Top 3 Clients Podium (Diamante / Ouro / Prata — Mês & Ano · Mais Ativos vs Maior Gasto)
+  let _topClientsData = null;
+  let _topPeriod = 'month';
+  let _topMetric = 'active';
+  function renderTopClientsPodiumV30() {
+    const card = $('topClientsPodiumCard');
+    if (!card || !_topClientsData) return;
+    const key = `${_topPeriod}_${_topMetric}`;
+    const list = _topClientsData[key] || [];
+    const localAvatars = JSON.parse(localStorage.getItem('ub_client_avatars') || '{}');
+    const medals = [
+      { cls: 'rank-1', label: '1º · 💎 Diamante' },
+      { cls: 'rank-2', label: '2º · 👑 Ouro' },
+      { cls: 'rank-3', label: '3º · 🥈 Prata' }
+    ];
+    card.classList.remove('hidden');
+    card.innerHTML = `
+      <div class="tcp-head">
+        <div class="tcp-title">🏆 Top 3 Clientes da Barbearia (${_topPeriod === 'month' ? 'Este Mês' : 'Este Ano'})</div>
+        <div class="tcp-controls">
+          <button type="button" class="btn btn-sm ${_topPeriod === 'month' ? 'btn-primary' : ''}" data-tcp-period="month">Do Mês</button>
+          <button type="button" class="btn btn-sm ${_topPeriod === 'year' ? 'btn-primary' : ''}" data-tcp-period="year">Do Ano</button>
+          <button type="button" class="btn btn-sm ${_topMetric === 'active' ? 'btn-primary' : ''}" data-tcp-metric="active">Mais Ativos</button>
+          <button type="button" class="btn btn-sm ${_topMetric === 'spend' ? 'btn-primary' : ''}" data-tcp-metric="spend">Maior Gasto</button>
+        </div>
+      </div>
+      ${list.length ? `<div class="tcp-grid">${list.map((c, i) => {
+        const m = medals[i] || medals[2];
+        const avSrc = localAvatars[c.id] || c.avatar_data_url || '';
+        const avHtml = avSrc ? `<img src="${avSrc}" class="tcp-avatar" alt="${esc(c.name)}">` : `<div class="tcp-avatar">${esc(String(c.name || '?')[0].toUpperCase())}</div>`;
+        return `<div class="tcp-card ${m.cls}">
+          ${avHtml}
+          <div>
+            <div class="tcp-badge">${m.label}</div>
+            <div class="tcp-name">${esc(c.name)}</div>
+            <div class="tcp-stat">${c.period_visits} atend. · ${fmtMoney(c.period_spent_cents)}</div>
+          </div>
+        </div>`;
+      }).join('')}</div>` : '<div class="muted" style="font-size:0.8rem;">Conclua vendas vinculadas a clientes cadastrados para formar o Pódio Top 3 (Diamante, Ouro e Prata).</div>'}`;
+    card.querySelectorAll('[data-tcp-period]').forEach((b) => b.addEventListener('click', () => { _topPeriod = b.dataset.tcpPeriod; renderTopClientsPodiumV30(); }));
+    card.querySelectorAll('[data-tcp-metric]').forEach((b) => b.addEventListener('click', () => { _topMetric = b.dataset.tcpMetric; renderTopClientsPodiumV30(); }));
+  }
+  async function loadTopClientsPodiumV30() {
+    try {
+      const r = await api('/api/clients/top');
+      if (r && r.ok) { _topClientsData = r; renderTopClientsPodiumV30(); }
+    } catch {}
+  }
+
+  // V3.0.0: Google Play Billing Policy Compliance inside Android TWA (keeps chair Pix 100% active!)
+  function applyTwaPlayBillingComplianceV30() {
+    if (location.search.includes('twa=1') || (document.referrer && document.referrer.startsWith('android-app://'))) {
+      localStorage.setItem('ub_twa_mode', '1');
+    }
+    const isTwa = localStorage.getItem('ub_twa_mode') === '1' && !v21OwnerDesktopBypass;
+    if (!isTwa) return;
+    $('homePlanPromoBanner')?.classList.add('hidden');
+    $('btnSupport')?.classList.add('hidden');
+    $('modularSimulatorCard')?.classList.add('hidden');
+    document.querySelectorAll('#plansGrid [data-checkout-plan], #plansGrid [data-open-support-only]').forEach((b) => {
+      b.classList.add('hidden');
+    });
+  }
+
+  // V3.0.0: Remote Version Control & Progressive Forced Update Gate (30d soft -> 90d hard lock)
+  function cmpSemverV30(a, b) {
+    const pa = String(a || '0.0.0').split('.').map((n) => parseInt(n, 10) || 0);
+    const pb = String(b || '0.0.0').split('.').map((n) => parseInt(n, 10) || 0);
+    for (let i = 0; i < 3; i++) {
+      if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0);
+    }
+    return 0;
+  }
+  async function checkVersionPolicyV30() {
+    try {
+      const pol = await api('/api/app/version-policy');
+      if (!pol || !pol.ok) return;
+      const clientVer = localStorage.getItem('ub_installed_ver') || _knownServerVer || pol.latest_version;
+      if (!localStorage.getItem('ub_installed_ver')) localStorage.setItem('ub_installed_ver', clientVer);
+      if (cmpSemverV30(clientVer, pol.latest_version) < 0) {
+        if (!localStorage.getItem('ub_outdated_since')) localStorage.setItem('ub_outdated_since', String(Date.now()));
+      } else {
+        localStorage.removeItem('ub_outdated_since');
+        localStorage.setItem('ub_installed_ver', pol.latest_version);
+      }
+      const outdatedSince = Number(localStorage.getItem('ub_outdated_since') || 0);
+      const daysOutdated = outdatedSince ? Math.floor((Date.now() - outdatedSince) / 86400000) : 0;
+      const mustBlock = Boolean(pol.maintenance_lock) || cmpSemverV30(clientVer, pol.min_supported_version) < 0 || daysOutdated >= (pol.grace_days_hard || 90);
+      if (mustBlock && !v21OwnerDesktopBypass) {
+        if ($('forcedUpdateMsg')) $('forcedUpdateMsg').textContent = pol.maintenance_message || 'Atualize o UltraBarber para continuar usando.';
+        $('forcedUpdateGate')?.classList.remove('hidden');
+      } else if (daysOutdated >= (pol.grace_days_soft || 30)) {
+        const left = Math.max(1, (pol.grace_days_hard || 90) - daysOutdated);
+        showToast(`🔄 Nova versão ${pol.latest_version} disponível! Atualize em até ${left} dia(s) para continuar usando sem interrupção.`);
+      }
+    } catch {}
+  }
+  $('btnApplyForcedUpdate')?.addEventListener('click', async () => {
+    try {
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((r) => r.unregister()));
+      }
+      if ('caches' in window) {
+        const ks = await caches.keys();
+        await Promise.all(ks.map((k) => caches.delete(k)));
+      }
+      localStorage.removeItem('ub_outdated_since');
+      localStorage.removeItem('ub_installed_ver');
+    } catch {}
+    location.reload();
+  });
+
+  // V3.0.0: LGPD & Google Play Mandatory In-App Account Deletion
+  $('btnDeleteAccountLgpd')?.addEventListener('click', async () => {
+    const ok = confirm('ATENÇÃO (LGPD): Deseja excluir PERMANENTEMENTE sua conta e todos os dados da barbearia? Esta ação não pode ser desfeita.');
+    if (!ok) return;
+    const pwd = v21OwnerDesktopBypass ? '' : (prompt('Digite sua senha atual para confirmar a exclusão definitiva:') || '');
+    if (!v21OwnerDesktopBypass && !pwd) return;
+    try {
+      await api('/api/auth/account', { method: 'DELETE', body: JSON.stringify({ password: pwd }) });
+      showToast('Conta e dados excluídos definitivamente conforme a LGPD.');
+      setTimeout(() => location.reload(), 900);
+    } catch (err) {
+      showToast(err.message || 'Não foi possível excluir a conta.', true);
+    }
+  });
+
   // V2.9 Home Plan Promo Banner -> jumps straight to Planos & Config
   $('btnHomeOpenPlans')?.addEventListener('click', () => {
-    const btn = document.querySelector('.tab[data-tab="config"]');
+    const btn = document.querySelector('.tab-btn[data-tab="config"]');
     if (btn) btn.click();
     setTimeout(() => $('plansGrid')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120);
   });
@@ -3627,8 +3750,11 @@
     renderMonthlyCalendar();
     renderClientsV26();
     renderInsigniasShowcaseV211();
+    loadTopClientsPodiumV30();
     loadPartnersV29();
     initSeasonalHomePromoV210();
+    applyTwaPlayBillingComplianceV30();
+    checkVersionPolicyV30();
     loadVerifiedReviewsMarquee();
     setTimeout(applyPlanCycleDiscountUI, 400);
     setInterval(async () => {

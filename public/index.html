@@ -623,6 +623,7 @@
             <span>Imprimir insígnias nos comprovantes</span>
           </label>
         </div>
+        <div id="topClientsPodiumCard" class="top-clients-podium hidden"></div>
         <div id="insigniasShowcaseBox" class="insignias-showcase hidden"></div>
         <div id="clientsList" class="list"></div>
         <div id="clientsPager" class="clients-pager"></div>
@@ -1116,6 +1117,7 @@
             <button id="btnCheckUpdate" class="btn btn-sm" type="button">↻ Verificar Atualização Online Agora</button>
             <a href="/privacidade.html" class="btn btn-sm btn-ghost">Privacidade</a>
             <a href="/termos.html" class="btn btn-sm btn-ghost">Termos</a>
+            <button id="btnDeleteAccountLgpd" class="btn btn-sm btn-danger" type="button" style="margin-left:4px;">🗑 Excluir Minha Conta (LGPD)</button>
           </div>
             </div>
           </div>
@@ -1408,6 +1410,16 @@
   </aside>
 
   <div id="toast" class="toast hidden" role="status"></div>
+  <!-- OVERLAY: ATUALIZAÇÃO OBRIGATÓRIA (CONTROLE REMOTO NEXUS IA) -->
+  <div id="forcedUpdateGate" class="modal-backdrop hidden" role="alertdialog" aria-modal="true" style="z-index:99999;">
+    <div class="modal-box" style="text-align:center;max-width:440px;">
+      <div style="font-size:2.4rem;margin-bottom:8px;">🔄</div>
+      <h3 style="margin:0 0 8px;">Atualize para continuar usando</h3>
+      <p id="forcedUpdateMsg" class="muted" style="margin-bottom:14px;">Uma nova versão obrigatória de segurança do UltraBarber está disponível. Conecte-se à internet e atualize agora para continuar com seus dados protegidos.</p>
+      <button id="btnApplyForcedUpdate" type="button" class="btn btn-primary" style="width:100%;">⚡ Atualizar UltraBarber Agora</button>
+    </div>
+  </div>
+
   <script src="/app.js"></script>
 </body>
 </html>

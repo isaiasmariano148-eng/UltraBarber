@@ -3469,7 +3469,7 @@
     try { await navigator.clipboard.writeText(code); showToast('✓ Pix Copia e Cola do plano copiado!'); } catch {}
   });
 
-  // V3.0.0: Top 3 Clients Podium (Diamante / Ouro / Prata — Mês & Ano · Mais Ativos vs Maior Gasto)
+  // V3.1.0: Top 3 Clients Podium — Estilo Nexus Quadradinho (1º Diamante pulsante+raios no centro, 2º Ouro esq, 3º Prata dir, fogos)
   let _topClientsData = null;
   let _topPeriod = 'month';
   let _topMetric = 'active';
@@ -3479,15 +3479,23 @@
     const key = `${_topPeriod}_${_topMetric}`;
     const list = _topClientsData[key] || [];
     const localAvatars = JSON.parse(localStorage.getItem('ub_client_avatars') || '{}');
+    const clientMap = new Map((state.clients || []).map((cl) => [cl.id, cl]));
     const medals = [
-      { cls: 'rank-1', label: '1º · 💎 Diamante' },
-      { cls: 'rank-2', label: '2º · 👑 Ouro' },
-      { cls: 'rank-3', label: '3º · 🥈 Prata' }
+      { cls: 'rank-1', label: '1º LUGAR · 💎 DIAMANTE', stars: '★★★★★', tag: '🏆 Campeão' },
+      { cls: 'rank-2', label: '2º LUGAR · 👑 OURO', stars: '★★★★★', tag: '🔥 Destaque' },
+      { cls: 'rank-3', label: '3º LUGAR · 🥈 PRATA', stars: '★★★★☆', tag: '⭐ Fiel' }
     ];
     card.classList.remove('hidden');
     card.innerHTML = `
+      <div class="tcp-fireworks" aria-hidden="true">
+        <span class="tcp-fw fw-1">🎆</span>
+        <span class="tcp-fw fw-2">🎇</span>
+        <span class="tcp-fw fw-3">🎆</span>
+        <span class="tcp-fw fw-4">✨</span>
+        <span class="tcp-fw fw-5">✨</span>
+      </div>
       <div class="tcp-head">
-        <div class="tcp-title">🏆 Top 3 Clientes da Barbearia (${_topPeriod === 'month' ? 'Este Mês' : 'Este Ano'})</div>
+        <div class="tcp-title">TOP 3 CLIENTES</div>
         <div class="tcp-controls">
           <button type="button" class="btn btn-sm ${_topPeriod === 'month' ? 'btn-primary' : ''}" data-tcp-period="month">Do Mês</button>
           <button type="button" class="btn btn-sm ${_topPeriod === 'year' ? 'btn-primary' : ''}" data-tcp-period="year">Do Ano</button>
@@ -3495,19 +3503,29 @@
           <button type="button" class="btn btn-sm ${_topMetric === 'spend' ? 'btn-primary' : ''}" data-tcp-metric="spend">Maior Gasto</button>
         </div>
       </div>
-      ${list.length ? `<div class="tcp-grid">${list.map((c, i) => {
+      ${list.length ? `<div class="tcp-grid">${list.slice(0, 3).map((c, i) => {
         const m = medals[i] || medals[2];
+        const fullCli = clientMap.get(c.id) || {};
+        const cutStyle = (c.notes || fullCli.notes || 'Corte & Barba Clássico').trim();
+        const visits = Number(c.period_visits || 0);
+        const totalVisits = Number(fullCli.total_visits || visits);
+        const insigBadges = [m.tag];
+        if (totalVisits >= 10) insigBadges.push('💎 VIP 10+');
+        else if (totalVisits >= 5) insigBadges.push('⚡ Frequente');
+        if (Number(c.period_spent_cents || 0) >= 15000) insigBadges.push('👑 Premium');
         const avSrc = localAvatars[c.id] || c.avatar_data_url || '';
         const avHtml = avSrc ? `<img src="${avSrc}" class="tcp-avatar" alt="${esc(c.name)}">` : `<div class="tcp-avatar">${esc(String(c.name || '?')[0].toUpperCase())}</div>`;
-        return `<div class="tcp-card ${m.cls}">
+        return `<div class="tcp-card ${m.cls}" data-cli-history="${c.id}" title="Ver histórico de ${esc(c.name)}">
+          ${i === 0 ? '<span class="tcp-bolts" aria-hidden="true">⚡</span>' : ''}
+          <div class="tcp-badge">${m.label}</div>
           ${avHtml}
-          <div>
-            <div class="tcp-badge">${m.label}</div>
-            <div class="tcp-name">${esc(c.name)}</div>
-            <div class="tcp-stat">${c.period_visits} atend. · ${fmtMoney(c.period_spent_cents)}</div>
-          </div>
+          <div class="tcp-name">${esc(c.name)}</div>
+          <div class="tcp-cut">✂ ${esc(cutStyle)}</div>
+          <div class="tcp-stars" aria-label="Avaliação">${m.stars}</div>
+          <div class="tcp-insignias">${insigBadges.map((b) => `<span class="tcp-insig-pill">${esc(b)}</span>`).join('')}</div>
+          <div class="tcp-stat">${visits} atend. · ${fmtMoney(c.period_spent_cents)}</div>
         </div>`;
-      }).join('')}</div>` : '<div class="muted" style="font-size:0.8rem;">Conclua vendas vinculadas a clientes cadastrados para formar o Pódio Top 3 (Diamante, Ouro e Prata).</div>'}`;
+      }).join('')}</div>` : '<div class="muted" style="font-size:0.82rem;text-align:center;">Conclua vendas vinculadas a clientes cadastrados para formar o Pódio Top 3 (Diamante, Ouro e Prata).</div>'}`;
     card.querySelectorAll('[data-tcp-period]').forEach((b) => b.addEventListener('click', () => { _topPeriod = b.dataset.tcpPeriod; renderTopClientsPodiumV30(); }));
     card.querySelectorAll('[data-tcp-metric]').forEach((b) => b.addEventListener('click', () => { _topMetric = b.dataset.tcpMetric; renderTopClientsPodiumV30(); }));
   }
@@ -4033,10 +4051,11 @@
     }
 
     const enriched = filtered.map((a) => ({ a, slot: classifyTimeSlot(a) }));
-    const firstOverdueIdx = _daySvcTab === 'active' ? enriched.findIndex((x) => x.slot.phase === 'overdue') : -1;
+    const overdueList = _daySvcTab === 'active' ? enriched.filter((x) => x.slot.phase === 'overdue') : [];
+    const mainList = _daySvcTab === 'active' ? enriched.filter((x) => x.slot.phase !== 'overdue') : enriched;
     let nextFutureMarked = false;
 
-    grid.innerHTML = enriched.length ? enriched.map(({ a, slot }, idx) => {
+    const buildCardHtml = ({ a, slot }, idx, listPrefix) => {
       const st = String(a.status || 'agendado').toLowerCase();
       let cardCls = '', pill = '';
       if (st === 'cancelado') {
@@ -4058,7 +4077,7 @@
         pill = '<span class="nx-status-pill queued">● Aguardando</span>';
       }
       const ins = getClientInsignia(a.client_total_visits || 0);
-      return `<div class="nx-svc-card ${cardCls}" data-day-card-idx="${idx}">
+      return `<div class="nx-svc-card ${cardCls}">
         <div class="nx-svc-top">${pill}<span class="nx-svc-time">📅 ${esc(slot.dateBr)} · ${esc(slot.hm)}–${esc(slot.endHm)}</span></div>
         <div class="nx-svc-client">${esc(a.client_name || 'Cliente')} <span class="client-insignia ${ins.cls}">${ins.label}</span></div>
         <div class="nx-svc-meta">
@@ -4066,32 +4085,63 @@
           ${st === 'cancelado' && a.cancel_reason ? `<div style="color:#fca5a5;margin-top:3px;">Motivo: <strong>${esc(a.cancel_reason)}</strong></div>` : ''}
         </div>
         ${_daySvcTab === 'active' ? `<div class="nx-svc-actions">
-          <button type="button" class="btn btn-sm btn-primary" data-act-finish="${idx}" style="flex:1;">✅ Finalizar Serviço</button>
-          <button type="button" class="btn btn-sm btn-danger" data-act-cancel="${idx}">❌ Cancelar</button>
+          <button type="button" class="btn btn-sm btn-primary" data-act-finish="${listPrefix}:${idx}" style="flex:1;">✅ Finalizar Serviço</button>
+          <button type="button" class="btn btn-sm btn-danger" data-act-cancel="${listPrefix}:${idx}">❌ Cancelar</button>
         </div>` : ''}
       </div>`;
-    }).join('') : `<div class="muted" style="font-size:0.84rem;grid-column:1/-1;">Nenhum atendimento em <strong>${_daySvcTab === 'active' ? 'Em Execução' : (_daySvcTab === 'done' ? 'Finalizados' : 'Cancelados')}</strong> para ${_daySvcDateStr}.</div>`;
+    };
 
-    grid.querySelectorAll('[data-act-finish]').forEach((b) => {
-      b.addEventListener('click', async () => {
-        const idx = Number(b.dataset.actFinish);
-        const item = enriched[idx];
-        if (firstOverdueIdx !== -1 && idx !== firstOverdueIdx) {
-          const prevName = enriched[firstOverdueIdx]?.a?.client_name || 'anterior';
-          await showUbMiniDialog({
-            title: '⚠️ Atendimento Anterior Pendente',
-            message: `Finalize ou cancele os atendimentos anteriores já encerrados (começando por ${prevName}) antes de concluir este serviço.`,
-            confirmText: 'OK',
-            alertOnly: true
-          });
-          return;
-        }
-        openFinishDayServiceModalV32(item.a);
+    // 1) Top grid: active/upcoming (ZERO duplication with overdue section below!)
+    grid.innerHTML = mainList.length
+      ? mainList.map((item, idx) => buildCardHtml(item, idx, 'main')).join('')
+      : `<div class="muted" style="font-size:0.84rem;grid-column:1/-1;">${_daySvcTab === 'active' && overdueList.length ? 'Todos os atendimentos desta data já encerraram o horário — finalize ou cancele abaixo.' : `Nenhum atendimento em <strong>${_daySvcTab === 'active' ? 'Em Execução' : (_daySvcTab === 'done' ? 'Finalizados' : 'Cancelados')}</strong> para ${_daySvcDateStr}.`}</div>`;
+
+    // 2) Separate bottom section: Overdue Concluídos awaiting Finalizar or Cancelar
+    const overCard = $('overdueServicesCard');
+    const overGrid = $('overdueServicesGrid');
+    const overBadge = $('overdueCountBadge');
+    if (overCard && overGrid) {
+      if (_daySvcTab === 'active' && overdueList.length) {
+        overCard.classList.remove('hidden');
+        if (overBadge) overBadge.textContent = String(overdueList.length);
+        overGrid.innerHTML = overdueList.map((item, idx) => buildCardHtml(item, idx, 'over')).join('');
+      } else {
+        overCard.classList.add('hidden');
+        overGrid.innerHTML = '';
+      }
+    }
+
+    const bindCardButtons = (container) => {
+      if (!container) return;
+      container.querySelectorAll('[data-act-finish]').forEach((b) => {
+        b.addEventListener('click', async () => {
+          const [which, rawIdx] = String(b.dataset.actFinish).split(':');
+          const idx = Number(rawIdx);
+          const item = which === 'over' ? overdueList[idx] : mainList[idx];
+          if (!item) return;
+          // Strict queue rule: if ANY overdue exists, ONLY the 1st (oldest) overdue can be finalized!
+          if (overdueList.length > 0 && !(which === 'over' && idx === 0)) {
+            await showUbMiniDialog({
+              title: 'Ordem da Fila',
+              message: 'Finalize ou cancele os serviços anteriores já concluídos e encerrados.',
+              confirmText: 'OK',
+              alertOnly: true
+            });
+            return;
+          }
+          openFinishDayServiceModalV32(item.a);
+        });
       });
-    });
-    grid.querySelectorAll('[data-act-cancel]').forEach((b) => {
-      b.addEventListener('click', () => openCancelDayServiceModalV32(enriched[Number(b.dataset.actCancel)].a));
-    });
+      container.querySelectorAll('[data-act-cancel]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const [which, rawIdx] = String(b.dataset.actCancel).split(':');
+          const item = which === 'over' ? overdueList[Number(rawIdx)] : mainList[Number(rawIdx)];
+          if (item) openCancelDayServiceModalV32(item.a);
+        });
+      });
+    };
+    bindCardButtons(grid);
+    bindCardButtons(overGrid);
   }
 
   function initDayServicesV32() {

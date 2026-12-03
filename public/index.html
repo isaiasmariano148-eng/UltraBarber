@@ -464,11 +464,22 @@
           <input id="daySvcSearch" type="search" placeholder="🔍 Buscar cliente, barbeiro ou serviço..." style="max-width:260px;font-size:0.82rem;">
         </div>
         <div id="dayServicesGrid" class="nexus-agent-cards-grid"></div>
-        <div class="day-svc-rule-note">ℹ️ <strong>Ordem da Fila:</strong> Finalize ou cancele os serviços anteriores já concluídos/encerrados antes de concluir os próximos. Limite máximo de <strong>5 atendimentos encerrados em aberto</strong> (ao atingir 5, novos agendamentos ficam pausados até dar baixa para no máximo 4).</div>
+        <div class="day-svc-rule-note">ℹ️ <strong>Ordem da Fila:</strong> Finalize ou cancele os serviços anteriores já concluídos e encerrados antes de concluir os próximos (limite máximo de <strong>5</strong> encerrados em aberto).</div>
+      </div>
+
+      <!-- SERVIÇOS ENCERRADOS AGUARDANDO FINALIZAR / CANCELAR (SEPARADO, ZERO DUPLICAÇÃO!) -->
+      <div class="card hidden" id="overdueServicesCard" style="border-color:rgba(245,158,11,0.55);">
+        <div class="day-svc-head" style="margin-bottom:8px;">
+          <div>
+            <h2 style="margin:0;color:#fde047;font-size:1rem;">⏰ Concluídos — Aguardando Finalizar ou Cancelar (<span id="overdueCountBadge">0</span>/5)</h2>
+            <p class="muted" style="font-size:0.76rem;margin:2px 0 0;">Finalize ou cancele na ordem acima para liberar a finalização dos atendimentos seguintes.</p>
+          </div>
+        </div>
+        <div id="overdueServicesGrid" class="nexus-agent-cards-grid"></div>
       </div>
 
       <div class="card">
-        <h2>Últimas Vendas / Comandas</h2>
+        <h2 style="margin-bottom:8px;">Últimas Vendas / Comandas <small class="muted" style="font-weight:400;font-size:0.75rem;">(role para ver até 10)</small></h2>
         <div id="salesList" class="list"></div>
       </div>
 

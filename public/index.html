@@ -441,6 +441,31 @@
         </div>
       </div>
 
+      <!-- SERVIÇOS DO DIA (Estilo Cards Nexus Agentes & Skills — Em Execução / Finalizados / Cancelados) -->
+      <div class="card" id="dayServicesCard">
+        <div class="day-svc-head">
+          <div>
+            <h2 style="margin:0;">📋 Serviços &amp; Atendimentos do Dia</h2>
+            <p class="muted" style="font-size:0.8rem;margin:2px 0 0;">Fila ordenada por horário. Clique no cliente para confirmar serviços extras, finalizar pagamento ou registrar cancelamento com motivo.</p>
+          </div>
+          <div class="day-svc-tabs">
+            <button type="button" class="btn btn-sm btn-primary" data-day-tab="active">⚡ Em Execução</button>
+            <button type="button" class="btn btn-sm" data-day-tab="done">✅ Finalizados</button>
+            <button type="button" class="btn btn-sm" data-day-tab="canceled">❌ Cancelados</button>
+          </div>
+        </div>
+        <div class="day-svc-toolbar">
+          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+            <button id="btnDayPrev" type="button" class="btn btn-sm">← Dia Anterior</button>
+            <input id="daySvcDate" type="date" style="max-width:155px;font-size:0.82rem;">
+            <button id="btnDayNext" type="button" class="btn btn-sm">Próximo Dia →</button>
+            <button id="btnDayToday" type="button" class="btn btn-sm">Hoje</button>
+          </div>
+          <input id="daySvcSearch" type="search" placeholder="🔍 Buscar cliente, barbeiro ou serviço..." style="max-width:260px;font-size:0.82rem;">
+        </div>
+        <div id="dayServicesGrid" class="nexus-agent-cards-grid"></div>
+      </div>
+
       <div class="card">
         <h2>Últimas Vendas / Comandas</h2>
         <div id="salesList" class="list"></div>
@@ -758,6 +783,17 @@
                   <input id="barberPin" type="password" placeholder="Mín. 4 dígitos (ex: 1234)">
                   <button type="button" class="pwd-eye-btn" data-toggle-pwd="barberPin" aria-label="Visualizar senha do barbeiro"></button>
                 </div>
+              </label>
+            </div>
+            <div class="form-row">
+              <label class="field">E-mail de Acesso (Portal do Barbeiro)
+                <input id="barberEmail" type="email" maxlength="120" placeholder="barbeiro@email.com">
+              </label>
+              <label class="field">CPF (Acesso ao Portal)
+                <input id="barberCpf" type="text" maxlength="14" placeholder="000.000.000-00">
+              </label>
+              <label class="field">Telefone / WhatsApp (Acesso)
+                <input id="barberPhone" type="tel" maxlength="20" placeholder="(32) 99999-8888">
               </label>
             </div>
             <div class="form-row">
@@ -1089,10 +1125,16 @@
               <p class="muted"><strong># Senha Mestra:</strong> usada para autorizar alterações de senhas/PINs, exclusões críticas e edições de vendas. Na distribuição final, Caixa e Cadastro de Barbeiro exigem PINs separados.</p>
           <div class="form-row" style="margin-bottom:10px;">
             <label class="field">Senha Caixa &amp; Comissões
-              <input id="pinFinanceInput" type="password" placeholder="PIN financeiro (4+)">
+              <div class="pwd-wrap">
+                <input id="pinFinanceInput" type="password" placeholder="PIN financeiro (4+)">
+                <button type="button" class="pwd-eye-btn" data-toggle-pwd="pinFinanceInput" aria-label="Mostrar PIN financeiro"></button>
+              </div>
             </label>
             <label class="field">Senha Cadastro de Barbeiro
-              <input id="pinBarberAdminInput" type="password" placeholder="PIN equipe (4+)">
+              <div class="pwd-wrap">
+                <input id="pinBarberAdminInput" type="password" placeholder="PIN equipe (4+)">
+                <button type="button" class="pwd-eye-btn" data-toggle-pwd="pinBarberAdminInput" aria-label="Mostrar PIN equipe"></button>
+              </div>
             </label>
             <div style="display:flex;align-items:flex-end;">
               <button id="btnSaveAreaPins" class="btn btn-sm btn-primary" type="button" style="width:100%;">Salvar PINs</button>
@@ -1102,10 +1144,16 @@
           <form id="adminPinForm" style="margin-bottom:14px;">
             <div class="form-row">
               <label class="field">Senha Atual (ou senha de login)
-                <input id="curAdminPin" type="password" required placeholder="••••••">
+                <div class="pwd-wrap">
+                  <input id="curAdminPin" type="password" required placeholder="••••••">
+                  <button type="button" class="pwd-eye-btn" data-toggle-pwd="curAdminPin" aria-label="Mostrar senha atual"></button>
+                </div>
               </label>
               <label class="field">Nova Senha Mestra (4+ dígitos)
-                <input id="newAdminPin" type="password" minlength="4" required placeholder="Nova senha mestra">
+                <div class="pwd-wrap">
+                  <input id="newAdminPin" type="password" minlength="4" required placeholder="Nova senha mestra">
+                  <button type="button" class="pwd-eye-btn" data-toggle-pwd="newAdminPin" aria-label="Mostrar nova senha mestra"></button>
+                </div>
               </label>
             </div>
             <button class="btn btn-primary" type="submit">Definir Senha Mestra</button>
@@ -1209,8 +1257,8 @@
         <button class="btn btn-sm" data-support-int="free" type="button">Valor Livre</button>
       </div>
       <div class="form-row">
-        <label class="field">Valor do Apoio (R$ inteiros)
-          <input id="supportAmount" type="text" inputmode="numeric" maxlength="5" value="10" placeholder="Ex: 10">
+        <label class="field">Valor do Apoio (R$ inteiros · até R$ 1.000.000)
+          <input id="supportAmount" type="text" inputmode="numeric" maxlength="7" value="10" placeholder="Ex: 10">
         </label>
         <div style="display:flex;align-items:flex-end;">
           <button id="btnGenSupportPix" class="btn btn-primary" type="button" style="width:100%;">Gerar QR Pix de Apoio</button>

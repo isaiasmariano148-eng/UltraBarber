@@ -1767,3 +1767,115 @@ body.is-twa-mode [data-checkout-plan],
 body.is-twa-mode [data-open-support-only] {
   display: none !important;
 }
+
+/* === UltraBarber v3.2.0: Cards Nexus Agentes & Skills para Serviços do Dia === */
+.day-svc-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.day-svc-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.day-svc-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.nexus-agent-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(265px, 1fr));
+  gap: 12px;
+}
+.nx-svc-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 13px 14px;
+  border-radius: 14px;
+  background: linear-gradient(155deg, rgba(15, 23, 42, 0.92), rgba(30, 41, 59, 0.78));
+  border: 1.5px solid rgba(56, 189, 248, 0.45);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+.nx-svc-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 12px 26px rgba(56, 189, 248, 0.26);
+  border-color: #fde047;
+}
+.nx-svc-card.is-live {
+  border-color: #22c55e;
+  box-shadow: 0 0 18px rgba(34, 197, 94, 0.28);
+}
+.nx-svc-card.is-done {
+  border-color: rgba(250, 204, 21, 0.48);
+  background: linear-gradient(155deg, rgba(20, 30, 48, 0.88), rgba(28, 25, 23, 0.88));
+}
+.nx-svc-card.is-canceled {
+  border-color: rgba(239, 68, 68, 0.55);
+  background: linear-gradient(155deg, rgba(45, 16, 24, 0.86), rgba(15, 23, 42, 0.92));
+}
+.nx-svc-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+.nx-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+}
+.nx-status-pill.live {
+  background: rgba(34, 197, 94, 0.2);
+  color: #86efac;
+  border: 1px solid rgba(74, 222, 128, 0.55);
+}
+.nx-status-pill.queued {
+  background: rgba(56, 189, 248, 0.18);
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.48);
+}
+.nx-status-pill.done {
+  background: rgba(250, 204, 21, 0.18);
+  color: #fde047;
+  border: 1px solid rgba(250, 204, 21, 0.45);
+}
+.nx-status-pill.canceled {
+  background: rgba(239, 68, 68, 0.2);
+  color: #fca5a5;
+  border: 1px solid rgba(248, 113, 113, 0.55);
+}
+.nx-svc-time {
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: #fde047;
+}
+.nx-svc-client {
+  font-size: 0.95rem;
+  font-weight: 800;
+  color: #f8fafc;
+}
+.nx-svc-meta {
+  font-size: 0.78rem;
+  color: #cbd5e1;
+  line-height: 1.4;
+}
+.nx-svc-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}

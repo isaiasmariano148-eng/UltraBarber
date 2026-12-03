@@ -19,7 +19,7 @@ const {
 } = require('./license-guard.cjs');
 const os = require('node:os');
 
-const APP_VERSION = '3.1.0';
+const APP_VERSION = '3.2.0';
 const OWNER_FULL_MODE = process.env.UB_OWNER_FULL === '1';
 const SERVER_FINGERPRINT = crypto
   .createHash('sha256')
@@ -444,6 +444,10 @@ ensureColumn('sales', 'due_date', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('sales', 'auto_whatsapp_charge', 'INTEGER NOT NULL DEFAULT 0');
 ensureColumn('sales', 'alert_days_before', 'INTEGER NOT NULL DEFAULT 0');
 ensureColumn('sessions', 'partner_id', 'INTEGER DEFAULT NULL');
+ensureColumn('barbers', 'email', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('barbers', 'cpf', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('appointments', 'cancel_reason', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('appointments', 'canceled_at', 'TEXT DEFAULT NULL');
 ensureColumn('sales', 'payment_link_token', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('sales', 'last_reminder_sent_at', "TEXT NOT NULL DEFAULT ''");
 db.exec(`
@@ -1126,21 +1130,36 @@ const server = http.createServer(async (req, res) => {
       if (!checkAuthRateLimit(getClientIp(req))) return sendJson(res, 429, { error: 'RATE_LIMIT_EXCEEDED' });
       const body = await readJsonBody(req);
       const portalToken = cleanStr(body.token, 80);
-      const barberCode = cleanStr(body.barber_code, 30);
+      const identifier = cleanStr(body.identifier || body.barber_code || '', 120).trim();
       const shopEmail = cleanStr(body.shop_email || '', 120).toLowerCase();
       const pin = String(body.pin || '');
       let barber = null;
       if (portalToken) {
         barber = db.prepare('SELECT * FROM barbers WHERE portal_token = ?').get(portalToken);
-      } else if (barberCode && shopEmail) {
-        const owner = db.prepare('SELECT id FROM users WHERE lower(email) = ?').get(shopEmail);
-        if (owner) barber = db.prepare('SELECT * FROM barbers WHERE uid = ? AND LOWER(barber_code) = LOWER(?) AND active = 1').get(owner.id, barberCode);
-      } else if (barberCode) {
-        const tenantCount = db.prepare('SELECT COUNT(DISTINCT uid) AS c FROM barbers WHERE active = 1').get().c;
-        if (tenantCount === 1) {
-          barber = db.prepare('SELECT * FROM barbers WHERE LOWER(barber_code) = LOWER(?) AND active = 1').get(barberCode);
-        } else {
-          return sendJson(res, 400, { error: 'Use o QR Code da sua barbearia ou informe o e-mail da barbearia junto ao código.' });
+      } else if (identifier) {
+        const low = identifier.toLowerCase();
+        const digits = identifier.replace(/\D/g, '');
+        if (low.includes('@')) {
+          barber = db.prepare('SELECT * FROM barbers WHERE LOWER(email) = ? AND active = 1').get(low);
+        } else if (digits.length === 11 || digits.length === 10) {
+          barber = db.prepare(`
+            SELECT * FROM barbers
+            WHERE active = 1 AND (
+              replace(replace(replace(cpf, '.', ''), '-', ''), ' ', '') = ?
+              OR replace(replace(replace(replace(phone, '(', ''), ')', ''), '-', ''), ' ', '') = ?
+            )
+          `).get(digits, digits);
+        }
+        if (!barber && shopEmail) {
+          const owner = db.prepare('SELECT id FROM users WHERE lower(email) = ?').get(shopEmail);
+          if (owner) barber = db.prepare('SELECT * FROM barbers WHERE uid = ? AND LOWER(barber_code) = LOWER(?) AND active = 1').get(owner.id, identifier);
+        } else if (!barber) {
+          const tenantCount = db.prepare('SELECT COUNT(DISTINCT uid) AS c FROM barbers WHERE active = 1').get().c;
+          if (tenantCount === 1) {
+            barber = db.prepare('SELECT * FROM barbers WHERE LOWER(barber_code) = LOWER(?) AND active = 1').get(identifier);
+          } else {
+            return sendJson(res, 400, { error: 'Informe seu E-mail, CPF ou Telefone cadastrado (ou escaneie o QR Code da barbearia).' });
+          }
         }
       }
       if (!barber) return sendJson(res, 404, { error: 'Barbeiro não encontrado.' });
@@ -1407,7 +1426,7 @@ const server = http.createServer(async (req, res) => {
 
       // --- BARBERS CRUD (Code, PIN, QR Portal, Immutable Soft-Delete, Printable Statement) ---
       if (pathname === '/api/barbers' && method === 'GET') {
-        const rows = db.prepare('SELECT id, uid, barber_code, name, specialty, phone, pix_key, commission_pct, portal_token, active, deleted_at, created_at FROM barbers WHERE uid = ? ORDER BY active DESC, id ASC').all(uid);
+        const rows = db.prepare('SELECT id, uid, barber_code, name, specialty, phone, email, cpf, pix_key, commission_pct, portal_token, active, deleted_at, created_at FROM barbers WHERE uid = ? ORDER BY active DESC, id ASC').all(uid);
         const enriched = rows.map((b) => ({ ...b, ...getBarberBalances(uid, b.id) }));
         return sendJson(res, 200, { ok: true, barbers: enriched });
       }
@@ -1430,9 +1449,9 @@ const server = http.createServer(async (req, res) => {
         const comm = Math.max(0, Math.min(100, toInt(body.commission_pct, 50)));
         const portalToken = crypto.randomBytes(16).toString('hex');
         const info = db
-          .prepare('INSERT INTO barbers (uid, barber_code, name, specialty, phone, pix_key, commission_pct, pin_hash, portal_token, active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)')
-          .run(uid, code, name, cleanStr(body.specialty || 'Corte e Barba', 100), cleanStr(body.phone, 30), cleanStr(body.pix_key, 100), comm, hashSecret(pin), portalToken, nowIso());
-        const b = db.prepare('SELECT id, uid, barber_code, name, specialty, phone, pix_key, commission_pct, portal_token, active, deleted_at, created_at FROM barbers WHERE id = ?').get(Number(info.lastInsertRowid));
+          .prepare('INSERT INTO barbers (uid, barber_code, name, specialty, phone, email, cpf, pix_key, commission_pct, pin_hash, portal_token, active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)')
+          .run(uid, code, name, cleanStr(body.specialty || 'Corte e Barba', 100), cleanStr(body.phone, 30), cleanStr(body.email || '', 120).toLowerCase(), cleanStr(body.cpf || '', 20), cleanStr(body.pix_key, 100), comm, hashSecret(pin), portalToken, nowIso());
+        const b = db.prepare('SELECT id, uid, barber_code, name, specialty, phone, email, cpf, pix_key, commission_pct, portal_token, active, deleted_at, created_at FROM barbers WHERE id = ?').get(Number(info.lastInsertRowid));
         return sendJson(res, 201, { ok: true, barber: b });
       }
 
@@ -1448,10 +1467,12 @@ const server = http.createServer(async (req, res) => {
         if (clash) return sendJson(res, 409, { error: `Código "${code}" já usado por outro barbeiro.` });
         const comm = Math.max(0, Math.min(100, toInt(body.commission_pct ?? cur.commission_pct, cur.commission_pct)));
         const pinHash = body.pin && String(body.pin).length >= 4 ? hashSecret(String(body.pin)) : cur.pin_hash;
-        db.prepare('UPDATE barbers SET barber_code=?, name=?, specialty=?, phone=?, pix_key=?, commission_pct=?, pin_hash=? WHERE id=? AND uid=?')
-          .run(code, name, cleanStr(body.specialty ?? cur.specialty, 100), cleanStr(body.phone ?? cur.phone, 30), cleanStr(body.pix_key ?? cur.pix_key, 100), comm, pinHash, id, uid);
+        const emailVal = body.email !== undefined ? cleanStr(body.email, 120).toLowerCase() : (cur.email || '');
+        const cpfVal = body.cpf !== undefined ? cleanStr(body.cpf, 20) : (cur.cpf || '');
+        db.prepare('UPDATE barbers SET barber_code=?, name=?, specialty=?, phone=?, email=?, cpf=?, pix_key=?, commission_pct=?, pin_hash=? WHERE id=? AND uid=?')
+          .run(code, name, cleanStr(body.specialty ?? cur.specialty, 100), cleanStr(body.phone ?? cur.phone, 30), emailVal, cpfVal, cleanStr(body.pix_key ?? cur.pix_key, 100), comm, pinHash, id, uid);
         logAudit(uid, user.email, 'EDIT_BARBER', 'barber', id, `code=${code}, comm=${comm}%`);
-        const updated = db.prepare('SELECT id, uid, barber_code, name, specialty, phone, pix_key, commission_pct, portal_token, active, deleted_at, created_at FROM barbers WHERE id = ?').get(id);
+        const updated = db.prepare('SELECT id, uid, barber_code, name, specialty, phone, email, cpf, pix_key, commission_pct, portal_token, active, deleted_at, created_at FROM barbers WHERE id = ?').get(id);
         return sendJson(res, 200, { ok: true, barber: updated });
       }
 
@@ -1830,7 +1851,9 @@ const server = http.createServer(async (req, res) => {
                  COALESCE(c.name, a.client_label, 'Cliente Avulso') AS client_name,
                  COALESCE(c.phone, a.client_phone, '') AS resolved_phone,
                  COALESCE(c.loyalty_points, 0) AS client_points,
-                 s.name AS service_name
+                 COALESCE(c.total_visits, 0) AS client_total_visits,
+                 s.name AS service_name,
+                 s.price_cents AS service_price_cents
           FROM appointments a
           JOIN barbers b ON b.id = a.barber_id
           LEFT JOIN clients c ON c.id = a.client_id
@@ -2093,6 +2116,29 @@ const server = http.createServer(async (req, res) => {
           inventory: db.prepare('SELECT * FROM inventory WHERE uid = ?').all(uid),
           audit_log: db.prepare('SELECT * FROM audit_log WHERE uid = ?').all(uid)
         });
+      }
+
+      // --- Appointment Cancel with Saved Reason + Complete Flow (v3.2.0) ---
+      const apptCancelMatch = pathname.match(/^\/api\/appointments\/(\d+)\/cancel$/);
+      if (apptCancelMatch && method === 'POST') {
+        const aid = Number(apptCancelMatch[1]);
+        const body = await readJsonBody(req);
+        const reason = cleanStr(body.reason || 'Cancelamento avulso', 200);
+        const ts = nowIso();
+        const cur = db.prepare('SELECT id, client_label FROM appointments WHERE id = ? AND uid = ?').get(aid, uid);
+        if (!cur) return sendJson(res, 404, { error: 'Agendamento não encontrado.' });
+        db.prepare("UPDATE appointments SET status = 'cancelado', cancel_reason = ?, canceled_at = ? WHERE id = ? AND uid = ?").run(reason, ts, aid, uid);
+        logAudit(uid, user.email, 'CANCEL_APPOINTMENT', 'appointment', aid, `motivo=${reason}`);
+        return sendJson(res, 200, { ok: true, id: aid, status: 'cancelado', cancel_reason: reason, canceled_at: ts });
+      }
+
+      const apptDoneMatch = pathname.match(/^\/api\/appointments\/(\d+)\/complete$/);
+      if (apptDoneMatch && method === 'POST') {
+        const aid = Number(apptDoneMatch[1]);
+        const cur = db.prepare('SELECT id FROM appointments WHERE id = ? AND uid = ?').get(aid, uid);
+        if (!cur) return sendJson(res, 404, { error: 'Agendamento não encontrado.' });
+        db.prepare("UPDATE appointments SET status = 'concluido' WHERE id = ? AND uid = ?").run(aid, uid);
+        return sendJson(res, 200, { ok: true, id: aid, status: 'concluido' });
       }
 
       // --- Top 3 Clients Ranking (Month & Year — Most Active Visits vs Highest Total Spend!) ---

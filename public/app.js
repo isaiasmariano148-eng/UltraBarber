@@ -742,6 +742,9 @@
         barber_code: $('barberCode').value,
         commission_pct: Number($('barberComm').value),
         pin: $('barberPin').value || undefined,
+        email: $('barberEmail')?.value.trim() || '',
+        cpf: $('barberCpf')?.value.trim() || '',
+        phone: $('barberPhone')?.value.trim() || '',
         specialty: $('barberSpec').value,
         pix_key: $('barberPix').value
       };
@@ -754,6 +757,9 @@
   });
   function resetBarberForm() {
     $('barberEditId').value = ''; $('barberName').value = ''; $('barberCode').value = ''; $('barberPin').value = ''; $('barberSpec').value = ''; $('barberPix').value = '';
+    if ($('barberEmail')) $('barberEmail').value = '';
+    if ($('barberCpf')) $('barberCpf').value = '';
+    if ($('barberPhone')) $('barberPhone').value = '';
     $('barberFormTitle').textContent = 'Cadastrar Barbeiro (com Código & Senha Própria)';
     $('btnCancelBarberEdit').classList.add('hidden');
   }
@@ -983,6 +989,9 @@
       if (b) {
         $('barberEditId').value = b.id; $('barberName').value = b.name; $('barberCode').value = b.barber_code;
         $('barberComm').value = b.commission_pct; $('barberSpec').value = b.specialty; $('barberPix').value = b.pix_key || '';
+        if ($('barberEmail')) $('barberEmail').value = b.email || '';
+        if ($('barberCpf')) $('barberCpf').value = b.cpf || '';
+        if ($('barberPhone')) $('barberPhone').value = b.phone || '';
         $('barberFormTitle').textContent = `Editando Barbeiro: [${b.barber_code}] ${b.name}`;
         $('btnCancelBarberEdit').classList.remove('hidden');
       }
@@ -1256,7 +1265,7 @@
   // Seasonal Christmas Hat on "B" of Barber + Slow Falling/Accumulating/Fading Snow (Dec 20–26 auto, + preview now)
   function initSeasonalChristmas() {
     const now = new Date();
-    const isDecWindow = now.getMonth() === 11 && now.getDate() >= 20 && now.getDate() <= 26;
+    const isDecWindow = now.getMonth() === 11 && now.getDate() >= 20 && now.getDate() <= 31;
     if (!isDecWindow && !v21OwnerDesktopBypass && !V21_PREVIEW_SEASONAL) return;
     $('ubSantaHat')?.classList.remove('hidden');
     const cv = $('ubSnowCanvas');
@@ -3364,8 +3373,9 @@
   // V2.12: Support Integer-Only Input + Dedicated Plan Checkout Modal (Fixed Prices & Cycles!)
   if ($('setShopName')) $('setShopName').maxLength = 28;
   $('supportAmount')?.addEventListener('input', () => {
-    const raw = String($('supportAmount').value || '').replace(/\D/g, '').replace(/^0+/, '').slice(0, 5);
-    $('supportAmount').value = raw;
+    const raw = String($('supportAmount').value || '').replace(/\D/g, '').replace(/^0+/, '').slice(0, 7);
+    const num = parseInt(raw || '0', 10);
+    $('supportAmount').value = num > 1000000 ? '1000000' : raw;
   });
   document.querySelectorAll('[data-support-int]').forEach((b) => {
     b.addEventListener('click', () => {
@@ -3651,6 +3661,321 @@
     setTimeout(pulseNexusBase, 15000);
   }
 
+  // V3.2.0: Strict Brazilian CPF/CNPJ/Email(CapsLock)/Phone/UUID Pix Validator (blocks invalid submits!)
+  function isValidBrCpf(raw) {
+    const d = String(raw || '').replace(/\D/g, '');
+    if (d.length !== 11 || /^(\d)\1{10}$/.test(d)) return false;
+    let s = 0;
+    for (let i = 0; i < 9; i++) s += parseInt(d[i], 10) * (10 - i);
+    let r = (s * 10) % 11; if (r === 10) r = 0;
+    if (r !== parseInt(d[9], 10)) return false;
+    s = 0;
+    for (let i = 0; i < 10; i++) s += parseInt(d[i], 10) * (11 - i);
+    r = (s * 10) % 11; if (r === 10) r = 0;
+    return r === parseInt(d[10], 10);
+  }
+  function isValidBrCnpj(raw) {
+    const d = String(raw || '').replace(/\D/g, '');
+    if (d.length !== 14 || /^(\d)\1{13}$/.test(d)) return false;
+    const calc = (len) => {
+      let s = 0, pos = len - 7;
+      for (let i = len; i >= 1; i--) {
+        s += parseInt(d[len - i], 10) * pos--;
+        if (pos < 2) pos = 9;
+      }
+      const res = s % 11;
+      return res < 2 ? 0 : 11 - res;
+    };
+    return calc(12) === parseInt(d[12], 10) && calc(13) === parseInt(d[13], 10);
+  }
+  function validateStrictPixKeyV32(type, val) {
+    const v = String(val || '').trim();
+    if (!v) return { ok: true }; // optional field
+    if (type === 'cpf') {
+      if (!isValidBrCpf(v)) return { ok: false, msg: 'CPF inválido (verifique dígitos ou sequência repetida). Preencha corretamente ou deixe em branco.' };
+    } else if (type === 'cnpj') {
+      if (!isValidBrCnpj(v)) return { ok: false, msg: 'CNPJ inválido (14 dígitos reais). Preencha corretamente ou deixe em branco.' };
+    } else if (type === 'email') {
+      if (/[A-Z]/.test(v)) return { ok: false, msg: 'Verifique o Caps Lock — digite o e-mail Pix tudo em letras minúsculas.' };
+      if (!/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(v)) return { ok: false, msg: 'E-mail Pix inválido. Preencha corretamente ou deixe em branco.' };
+    } else if (type === 'phone') {
+      const d = v.replace(/\D/g, '');
+      if (d.length < 10 || d.length > 11 || /^(\d)\1+$/.test(d)) return { ok: false, msg: 'Telefone Pix inválido (DDD + 8 ou 9 dígitos). Preencha corretamente ou deixe em branco.' };
+    } else if (type === 'random') {
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v)) return { ok: false, msg: 'Chave Aleatória inválida (formato UUID 36 caracteres). Preencha corretamente ou deixe em branco.' };
+    }
+    return { ok: true };
+  }
+  $('barberForm')?.addEventListener('submit', (e) => {
+    const check = validateStrictPixKeyV32($('barberPixType')?.value || 'cpf', $('barberPix')?.value || '');
+    if (!check.ok) { e.preventDefault(); e.stopImmediatePropagation(); $('barberPix')?.classList.add('is-invalid'); showToast(check.msg, true); return; }
+    $('barberPix')?.classList.remove('is-invalid');
+    const bCpf = ($('barberCpf')?.value || '').trim();
+    if (bCpf && !isValidBrCpf(bCpf)) { e.preventDefault(); e.stopImmediatePropagation(); $('barberCpf')?.classList.add('is-invalid'); showToast('CPF do barbeiro inválido. Corrija ou deixe em branco.', true); return; }
+    $('barberCpf')?.classList.remove('is-invalid');
+  }, true);
+  $('settingsForm')?.addEventListener('submit', (e) => {
+    const raw = String($('setPixKey')?.value || '').trim();
+    if (!raw) return;
+    const firstKey = raw.split(';')[0].trim();
+    const check = validateStrictPixKeyV32($('setPixType')?.value || 'cpf', firstKey);
+    if (!check.ok) { e.preventDefault(); e.stopImmediatePropagation(); $('setPixKey')?.classList.add('is-invalid'); showToast(check.msg, true); }
+    else $('setPixKey')?.classList.remove('is-invalid');
+  }, true);
+
+  // V3.2.0: Strict 6-Month Rolling Date Bounds on Block Form (#blockStart today..+6m, #blockEnd start..+6m)
+  function applyBlockDateBoundsV32() {
+    const sEl = $('blockStart'), eEl = $('blockEnd');
+    if (!sEl || !eEl) return;
+    const fmtDT = (d) => {
+      const p = (n) => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+    };
+    const now = new Date();
+    const todayMin = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0);
+    const maxStart = new Date(todayMin); maxStart.setMonth(maxStart.getMonth() + 6);
+    sEl.min = fmtDT(todayMin);
+    sEl.max = fmtDT(maxStart);
+    const syncEndBounds = () => {
+      const base = sEl.value ? new Date(sEl.value) : todayMin;
+      if (isNaN(base.getTime())) return;
+      const maxEnd = new Date(base); maxEnd.setMonth(maxEnd.getMonth() + 6);
+      eEl.min = fmtDT(base);
+      eEl.max = fmtDT(maxEnd);
+    };
+    syncEndBounds();
+    sEl.addEventListener('change', syncEndBounds);
+    $('blockForm')?.addEventListener('submit', (e) => {
+      const d1 = new Date(sEl.value), d2 = new Date(eEl.value);
+      if (isNaN(d1.getTime()) || isNaN(d2.getTime()) || d1 < todayMin || d1 > maxStart) {
+        e.preventDefault(); e.stopImmediatePropagation();
+        showToast('A data de início do bloqueio deve estar entre hoje e no máximo 6 meses à frente.', true);
+        return;
+      }
+      const maxEndForD1 = new Date(d1); maxEndForD1.setMonth(maxEndForD1.getMonth() + 6);
+      if (d2 <= d1 || d2 > maxEndForD1) {
+        e.preventDefault(); e.stopImmediatePropagation();
+        showToast('A data de fim deve ser após o início e no máximo 6 meses depois do início.', true);
+      }
+    }, true);
+  }
+
+  // V3.2.0: Day Services & Appointments Queue (Nexus Agents & Skills Cards — Em Execução / Finalizados / Cancelados)
+  let _daySvcTab = 'active';
+  let _daySvcDateStr = (() => { const d = new Date(); const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; })();
+  function getDemoDayQueueV32() {
+    const dt = _daySvcDateStr;
+    return [
+      { id: -101, _demo: true, client_name: 'Lucas Ferreira', client_total_visits: 32, barber_name: 'Isaías Mariano', barber_id: state.barbers?.[0]?.id || 1, service_name: 'Corte Degradê + Barba', service_id: state.services?.[0]?.id || 1, service_price_cents: 6500, scheduled_at: `${dt}T09:30`, status: 'agendado' },
+      { id: -102, _demo: true, client_name: 'Rafael Mendes', client_total_visits: 105, barber_name: 'Isaías Mariano', barber_id: state.barbers?.[0]?.id || 1, service_name: 'Combo VIP Navalhado', service_id: state.services?.[0]?.id || 1, service_price_cents: 9000, scheduled_at: `${dt}T10:15`, status: 'agendado' },
+      { id: -103, _demo: true, client_name: 'Bruno Oliveira', client_total_visits: 14, barber_name: 'Isaías Mariano', barber_id: state.barbers?.[0]?.id || 1, service_name: 'Corte Social', service_id: state.services?.[0]?.id || 1, service_price_cents: 4000, scheduled_at: `${dt}T14:00`, status: 'agendado' },
+      { id: -104, _demo: true, client_name: 'Diego Costa', client_total_visits: 68, barber_name: 'Isaías Mariano', barber_id: state.barbers?.[0]?.id || 1, service_name: 'Barba Completa + Sobrancelha', service_id: state.services?.[0]?.id || 1, service_price_cents: 5500, scheduled_at: `${dt}T16:30`, status: 'agendado' }
+    ];
+  }
+  function openFinishDayServiceModalV32(ap) {
+    if (!$('detailModalTitle') || !$('detailModalBody')) return;
+    let extraItems = [];
+    const baseCents = Number(ap.service_price_cents || 4500);
+    function renderFinishBody() {
+      const totalCents = baseCents + extraItems.reduce((s, x) => s + x.price_cents, 0);
+      const svcOpts = (state.services || []).map((s) => `<option value="svc:${s.id}:${s.price_cents}:${esc(s.name)}">Serviço: ${esc(s.name)} (${fmtMoney(s.price_cents)})</option>`).join('');
+      const prodOpts = (state.inventory || []).map((p) => `<option value="prod:${p.id}:${p.sale_price_cents}:${esc(p.name)}">Produto: ${esc(p.name)} (${fmtMoney(p.sale_price_cents)})</option>`).join('');
+      $('detailModalTitle').textContent = `✅ Finalizar Atendimento — ${ap.client_name}`;
+      $('detailModalBody').innerHTML = `
+        <div style="font-size:0.86rem;line-height:1.5;margin-bottom:10px;">
+          <div><strong>Cliente:</strong> ${esc(ap.client_name)} · <strong>Barbeiro:</strong> ${esc(ap.barber_name || 'Barbeiro')}</div>
+          <div><strong>Serviço previsto:</strong> ${esc(ap.service_name || 'Atendimento')} (${fmtMoney(baseCents)})</div>
+          ${extraItems.length ? `<div style="margin-top:6px;"><strong>Extras adicionados:</strong> ${extraItems.map((x, idx) => `<span class="badge">${esc(x.name)} (${fmtMoney(x.price_cents)}) <button type="button" data-rm-extra="${idx}" style="background:none;border:0;color:#fca5a5;cursor:pointer;">✕</button></span>`).join(' ')}</div>` : ''}
+          <div style="font-size:1.18rem;font-weight:900;color:#fde047;margin-top:8px;">Total a Receber: ${fmtMoney(totalCents)}</div>
+        </div>
+        <div style="padding:10px;border-radius:10px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1);margin-bottom:10px;">
+          <div style="font-size:0.8rem;font-weight:700;margin-bottom:6px;">Adicionar mais serviços ou produtos?</div>
+          <div style="display:flex;gap:6px;">
+            <select id="finExtraSelect" style="flex:1;"><option value="">Selecione um serviço ou produto extra...</option>${svcOpts}${prodOpts}</select>
+            <button id="btnAddFinExtra" type="button" class="btn btn-sm btn-primary">+ Adicionar</button>
+          </div>
+        </div>
+        <label class="field" style="margin-bottom:12px;">Forma de Pagamento / Recebimento
+          <select id="finPayMethod">
+            <option value="pix">Pix (Pago Agora)</option>
+            <option value="cartao_credito">Cartão de Crédito (Pago Agora)</option>
+            <option value="cartao_debito">Cartão de Débito (Pago Agora)</option>
+            <option value="dinheiro">Dinheiro (Pago Agora)</option>
+            <option value="fiado">Fiado / Pendente (Saldo Devedor)</option>
+          </select>
+        </label>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button id="btnConfirmFinishSvc" type="button" class="btn btn-primary" style="flex:1;">✓ Concluir Serviço e Receber</button>
+          <button type="button" class="btn" data-close="modalDetail">Voltar / Editar</button>
+        </div>`;
+      $('btnAddFinExtra')?.addEventListener('click', () => {
+        const val = $('finExtraSelect')?.value || '';
+        if (!val) return;
+        const [kind, id, cents, ...rest] = val.split(':');
+        extraItems.push({ kind, id: Number(id), price_cents: Number(cents || 0), name: rest.join(':') });
+        renderFinishBody();
+      });
+      $('detailModalBody').querySelectorAll('[data-rm-extra]').forEach((b) => {
+        b.addEventListener('click', () => { extraItems.splice(Number(b.dataset.rmExtra), 1); renderFinishBody(); });
+      });
+      $('btnConfirmFinishSvc')?.addEventListener('click', async () => {
+        const payVal = $('finPayMethod')?.value || 'pix';
+        const isFiado = payVal === 'fiado';
+        if (!confirm(`Deseja concluir o atendimento de ${ap.client_name} no valor de ${fmtMoney(totalCents)} (${isFiado ? 'Fiado' : payVal.toUpperCase()})?`)) return;
+        try {
+          if (!ap._demo && ap.id > 0) {
+            const items = [{ item_type: 'service', ref_id: ap.service_id || 0, name: ap.service_name || 'Serviço', qty: 1, unit_price_cents: baseCents }];
+            extraItems.forEach((x) => items.push({ item_type: x.kind === 'prod' ? 'product' : 'service', ref_id: x.id || 0, name: x.name, qty: 1, unit_price_cents: x.price_cents }));
+            await api('/api/sales', {
+              method: 'POST',
+              body: JSON.stringify({
+                barber_id: ap.barber_id,
+                client_id: ap.client_id || null,
+                client_label: ap.client_name,
+                payment_method: isFiado ? 'pix' : payVal,
+                payment_status: isFiado ? 'pendente' : 'pago',
+                items
+              })
+            });
+            await api(`/api/appointments/${ap.id}/complete`, { method: 'POST', body: '{}' });
+            await refreshAll();
+          } else {
+            ap.status = 'concluido';
+          }
+          closeModal('modalDetail');
+          showToast(`✅ Serviço de ${ap.client_name} concluído e registrado!`);
+          renderDayServicesV32();
+        } catch (err) { showToast(err.message || 'Erro ao concluir serviço.', true); }
+      });
+    }
+    renderFinishBody();
+    openModal('modalDetail');
+  }
+
+  function openCancelDayServiceModalV32(ap) {
+    if (!$('detailModalTitle') || !$('detailModalBody')) return;
+    $('detailModalTitle').textContent = `❌ Cancelar Atendimento — ${ap.client_name}`;
+    $('detailModalBody').innerHTML = `
+      <p class="muted" style="margin-top:0;">Escolha ou digite o motivo do cancelamento. O registro ficará salvo na aba <strong>Cancelados</strong> para controle da barbearia.</p>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;">
+        <button type="button" class="btn btn-sm" data-quick-reason="Cliente faltou / Não compareceu">Cliente faltou</button>
+        <button type="button" class="btn btn-sm" data-quick-reason="Cancelamento avulso">Cancelamento avulso</button>
+        <button type="button" class="btn btn-sm" data-quick-reason="Motivo de força maior">Força maior</button>
+        <button type="button" class="btn btn-sm" data-quick-reason="Sem justificativa">Sem justificativa</button>
+      </div>
+      <label class="field" style="margin-bottom:12px;">Motivo do Cancelamento
+        <input id="cancelReasonInput" type="text" maxlength="180" placeholder="Digite o motivo ou clique numa opção acima..." required>
+      </label>
+      <div style="display:flex;gap:8px;">
+        <button id="btnConfirmCancelSvc" type="button" class="btn btn-danger" style="flex:1;">Confirmar Cancelamento</button>
+        <button type="button" class="btn" data-close="modalDetail">Voltar</button>
+      </div>`;
+    $('detailModalBody').querySelectorAll('[data-quick-reason]').forEach((b) => {
+      b.addEventListener('click', () => { if ($('cancelReasonInput')) $('cancelReasonInput').value = b.dataset.quickReason; });
+    });
+    $('btnConfirmCancelSvc')?.addEventListener('click', async () => {
+      const reason = ($('cancelReasonInput')?.value || '').trim() || 'Cancelamento sem justificativa';
+      try {
+        if (!ap._demo && ap.id > 0) {
+          await api(`/api/appointments/${ap.id}/cancel`, { method: 'POST', body: JSON.stringify({ reason }) });
+          await refreshAll();
+        } else {
+          ap.status = 'cancelado';
+          ap.cancel_reason = reason;
+        }
+        closeModal('modalDetail');
+        showToast(`Cancelamento registrado (${reason}).`);
+        renderDayServicesV32();
+      } catch (err) { showToast(err.message || 'Erro ao cancelar.', true); }
+    });
+    openModal('modalDetail');
+  }
+
+  let _demoQueueCache = null;
+  function renderDayServicesV32() {
+    const grid = $('dayServicesGrid');
+    if (!grid) return;
+    if ($('daySvcDate') && !$('daySvcDate').value) $('daySvcDate').value = _daySvcDateStr;
+    const q = ($('daySvcSearch')?.value || '').trim().toLowerCase();
+    const realDay = (state.appointments || []).filter((a) => String(a.scheduled_at || '').startsWith(_daySvcDateStr));
+    if (v21OwnerDesktopBypass && !realDay.length && !_demoQueueCache) _demoQueueCache = getDemoDayQueueV32();
+    const source = realDay.length ? realDay : (v21OwnerDesktopBypass ? (_demoQueueCache || []) : []);
+
+    let filtered = source.filter((a) => {
+      const st = String(a.status || 'agendado').toLowerCase();
+      if (_daySvcTab === 'active') return st !== 'concluido' && st !== 'cancelado';
+      if (_daySvcTab === 'done') return st === 'concluido';
+      return st === 'cancelado';
+    });
+    if (q) filtered = filtered.filter((a) => `${a.client_name} ${a.barber_name} ${a.service_name} ${a.cancel_reason || ''}`.toLowerCase().includes(q));
+    filtered.sort((a, b) => String(a.scheduled_at || '').localeCompare(String(b.scheduled_at || '')));
+
+    const nowHm = (() => { const d = new Date(); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; })();
+    grid.innerHTML = filtered.length ? filtered.map((a, idx) => {
+      const hm = String(a.scheduled_at || '').slice(11, 16) || '--:--';
+      const st = String(a.status || 'agendado').toLowerCase();
+      const isLive = _daySvcTab === 'active' && (idx === 0 || hm <= nowHm);
+      const cardCls = st === 'cancelado' ? 'is-canceled' : (st === 'concluido' ? 'is-done' : (isLive ? 'is-live' : ''));
+      const pill = st === 'cancelado'
+        ? '<span class="nx-status-pill canceled">● Cancelado</span>'
+        : (st === 'concluido'
+          ? '<span class="nx-status-pill done">● Concluído</span>'
+          : (isLive ? '<span class="nx-status-pill live">● Em Atendimento</span>' : '<span class="nx-status-pill queued">● Na Fila</span>'));
+      const ins = getClientInsignia(a.client_total_visits || 0);
+      return `<div class="nx-svc-card ${cardCls}" data-day-card-idx="${idx}">
+        <div class="nx-svc-top">${pill}<span class="nx-svc-time">🕒 ${esc(hm)}</span></div>
+        <div class="nx-svc-client">${esc(a.client_name || 'Cliente')} <span class="client-insignia ${ins.cls}">${ins.label}</span></div>
+        <div class="nx-svc-meta">
+          <div>✂ <strong>${esc(a.service_name || 'Serviço a definir')}</strong> · ${esc(a.barber_name || 'Barbeiro')}</div>
+          ${st === 'cancelado' && a.cancel_reason ? `<div style="color:#fca5a5;margin-top:3px;">Motivo: <strong>${esc(a.cancel_reason)}</strong></div>` : ''}
+        </div>
+        ${_daySvcTab === 'active' ? `<div class="nx-svc-actions">
+          <button type="button" class="btn btn-sm btn-primary" data-act-finish="${idx}" style="flex:1;">✅ Finalizar Serviço</button>
+          <button type="button" class="btn btn-sm btn-danger" data-act-cancel="${idx}">❌ Cancelar</button>
+        </div>` : ''}
+      </div>`;
+    }).join('') : `<div class="muted" style="font-size:0.84rem;grid-column:1/-1;">Nenhum atendimento em <strong>${_daySvcTab === 'active' ? 'Em Execução' : (_daySvcTab === 'done' ? 'Finalizados' : 'Cancelados')}</strong> para ${_daySvcDateStr}.</div>`;
+
+    grid.querySelectorAll('[data-act-finish]').forEach((b) => {
+      b.addEventListener('click', () => openFinishDayServiceModalV32(filtered[Number(b.dataset.actFinish)]));
+    });
+    grid.querySelectorAll('[data-act-cancel]').forEach((b) => {
+      b.addEventListener('click', () => openCancelDayServiceModalV32(filtered[Number(b.dataset.actCancel)]));
+    });
+  }
+
+  function initDayServicesV32() {
+    document.querySelectorAll('[data-day-tab]').forEach((b) => {
+      b.addEventListener('click', () => {
+        _daySvcTab = b.dataset.dayTab;
+        document.querySelectorAll('[data-day-tab]').forEach((x) => x.classList.toggle('btn-primary', x === b));
+        renderDayServicesV32();
+      });
+    });
+    const shiftDay = (delta) => {
+      const d = new Date(`${_daySvcDateStr}T12:00:00`);
+      d.setDate(d.getDate() + delta);
+      const p = (n) => String(n).padStart(2, '0');
+      _daySvcDateStr = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+      if ($('daySvcDate')) $('daySvcDate').value = _daySvcDateStr;
+      _demoQueueCache = null;
+      renderDayServicesV32();
+    };
+    $('btnDayPrev')?.addEventListener('click', () => shiftDay(-1));
+    $('btnDayNext')?.addEventListener('click', () => shiftDay(1));
+    $('btnDayToday')?.addEventListener('click', () => {
+      const d = new Date(); const p = (n) => String(n).padStart(2, '0');
+      _daySvcDateStr = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+      if ($('daySvcDate')) $('daySvcDate').value = _daySvcDateStr;
+      _demoQueueCache = null;
+      renderDayServicesV32();
+    });
+    $('daySvcDate')?.addEventListener('change', (e) => { _daySvcDateStr = e.target.value; _demoQueueCache = null; renderDayServicesV32(); });
+    $('daySvcSearch')?.addEventListener('input', renderDayServicesV32);
+    applyBlockDateBoundsV32();
+    renderDayServicesV32();
+  }
+
   // V2.9 Home Plan Promo Banner -> jumps straight to Planos & Config
   $('btnHomeOpenPlans')?.addEventListener('click', () => {
     const btn = document.querySelector('.tab-btn[data-tab="config"]');
@@ -3820,6 +4145,7 @@
     applyTwaPlayBillingComplianceV30();
     checkVersionPolicyV30();
     startNexusResilientConnectorV31();
+    initDayServicesV32();
     loadVerifiedReviewsMarquee();
     setTimeout(applyPlanCycleDiscountUI, 400);
     setInterval(async () => {

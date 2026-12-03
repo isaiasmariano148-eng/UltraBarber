@@ -30,13 +30,16 @@
   <main id="barberLoginView" class="container auth-wrap">
     <div class="card">
       <h2>✂ Acesso do Barbeiro</h2>
-      <p class="muted">Entre escaneando o QR Code gerado pela barbearia ou informando seu código particular + sua senha pessoal.</p>
+      <p class="muted">Entre escaneando o QR Code da barbearia ou informando seu <strong>E-mail, CPF ou Telefone</strong> cadastrado + sua senha pessoal.</p>
       <form id="barberLoginForm">
-        <label class="field" style="margin-bottom:10px;">Código Particular do Barbeiro (ou via QR Code)
-          <input id="bCodeInput" type="text" placeholder="Ex: 01">
+        <label class="field" style="margin-bottom:10px;">E-mail, CPF ou Telefone (ou via QR Code)
+          <input id="bCodeInput" type="text" placeholder="Ex: barbeiro@email.com, CPF ou (32) 99999-8888" required>
         </label>
-        <label class="field" style="margin-bottom:14px;">Sua Senha Pessoal (PIN)
-          <input id="bPinInput" type="password" required placeholder="••••">
+        <label class="field" style="margin-bottom:14px;">Sua Senha Pessoal (mín. 4 dígitos)
+          <div class="pwd-wrap">
+            <input id="bPinInput" type="password" required placeholder="••••">
+            <button type="button" class="pwd-eye-btn" data-toggle-pwd="bPinInput" aria-label="Mostrar senha"></button>
+          </div>
         </label>
         <button class="btn btn-primary" type="submit" style="width:100%;">Entrar no Meu Portal</button>
       </form>
@@ -85,7 +88,10 @@
             </label>
           </div>
           <label class="field" style="margin-bottom:10px;">Confirme com sua Senha Pessoal (PIN)
-            <input id="payoutPin" type="password" required placeholder="Sua senha de barbeiro">
+            <div class="pwd-wrap">
+              <input id="payoutPin" type="password" required placeholder="Sua senha de barbeiro">
+              <button type="button" class="pwd-eye-btn" data-toggle-pwd="payoutPin" aria-label="Mostrar senha"></button>
+            </div>
           </label>
           <button class="btn btn-primary" type="submit" style="width:100%;">Gerar QR Code de Baixa (3 min)</button>
         </form>

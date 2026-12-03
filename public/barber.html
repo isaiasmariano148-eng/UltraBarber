@@ -42,6 +42,34 @@
           </div>
         </label>
         <button class="btn btn-primary" type="submit" style="width:100%;">Entrar no Meu Portal</button>
+        <div style="text-align:center;margin-top:10px;">
+          <button id="btnOpenBarberRecover" type="button" class="btn btn-sm btn-ghost">Esqueci minha senha — Recuperar por E-mail</button>
+        </div>
+      </form>
+
+      <form id="barberRecoverForm" class="hidden" style="margin-top:6px;">
+        <h3 style="margin:0 0 6px;">🔑 Recuperar Senha do Barbeiro</h3>
+        <p class="muted" style="font-size:0.82rem;margin-top:0;">Informe o e-mail cadastrado pelo dono da barbearia. Ao alterar sua senha, o dono recebe um alerta automático de segurança.</p>
+        <label class="field" style="margin-bottom:8px;">Seu E-mail Cadastrado
+          <input id="bRecEmail" type="email" required placeholder="barbeiro@email.com">
+        </label>
+        <button id="btnSendBarberRecCode" type="button" class="btn btn-sm btn-primary" style="width:100%;margin-bottom:10px;">Enviar Código de 6 Dígitos</button>
+        <div id="bRecStep2" class="hidden">
+          <div id="bRecMsg" class="muted" style="font-size:0.8rem;margin-bottom:8px;color:#fde047;"></div>
+          <label class="field" style="margin-bottom:8px;">Código de 6 Dígitos
+            <input id="bRecCode" type="text" inputmode="numeric" maxlength="6" placeholder="000000">
+          </label>
+          <label class="field" style="margin-bottom:10px;">Nova Senha Pessoal (mín. 4 dígitos)
+            <div class="pwd-wrap">
+              <input id="bRecNewPin" type="password" minlength="4" placeholder="Crie sua nova senha">
+              <button type="button" class="pwd-eye-btn" data-toggle-pwd="bRecNewPin" aria-label="Mostrar nova senha"></button>
+            </div>
+          </label>
+          <button type="submit" class="btn btn-primary" style="width:100%;">Salvar Nova Senha</button>
+        </div>
+        <div style="text-align:center;margin-top:10px;">
+          <button id="btnBackBarberLogin" type="button" class="btn btn-sm btn-ghost">← Voltar ao Login</button>
+        </div>
       </form>
     </div>
   </main>

@@ -19,7 +19,7 @@ const {
 } = require('./license-guard.cjs');
 const os = require('node:os');
 
-const APP_VERSION = '3.2.0';
+const APP_VERSION = '3.2.1';
 const OWNER_FULL_MODE = process.env.UB_OWNER_FULL === '1';
 const SERVER_FINGERPRINT = crypto
   .createHash('sha256')
@@ -195,6 +195,28 @@ CREATE TABLE IF NOT EXISTS partners (
   permissions_json TEXT NOT NULL DEFAULT '{}',
   password_hash TEXT NOT NULL,
   active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  FOREIGN KEY (uid) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS barber_pwd_resets (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  uid INTEGER NOT NULL,
+  barber_id INTEGER NOT NULL,
+  code_hash TEXT NOT NULL,
+  expires_at INTEGER NOT NULL,
+  used INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS owner_alerts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  uid INTEGER NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'security',
+  title TEXT NOT NULL,
+  details TEXT NOT NULL,
+  barber_id INTEGER DEFAULT NULL,
+  read_flag INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   FOREIGN KEY (uid) REFERENCES users(id) ON DELETE CASCADE
 );
@@ -1177,6 +1199,54 @@ const server = http.createServer(async (req, res) => {
       );
     }
 
+    // --- Barber Password Recovery by Email + Automatic Security Alert to Owner Central (v3.2.1) ---
+    if (pathname === '/api/barber/recover/request' && method === 'POST') {
+      if (!checkAuthRateLimit(getClientIp(req))) return sendJson(res, 429, { error: 'RATE_LIMIT_EXCEEDED' });
+      const body = await readJsonBody(req);
+      const email = cleanStr(body.email || '', 120).toLowerCase();
+      if (!email || !email.includes('@')) return sendJson(res, 400, { error: 'Informe o e-mail cadastrado pelo dono da barbearia.' });
+      const isLocal = process.env.ULTRABARBER_OWNER_DESKTOP === '1';
+      const barber = db.prepare('SELECT * FROM barbers WHERE LOWER(email) = ? AND active = 1').get(email);
+      let previewCode;
+      if (barber) {
+        const code = String(Math.floor(100000 + Math.random() * 900000));
+        db.prepare('INSERT INTO barber_pwd_resets (uid, barber_id, code_hash, expires_at, used, created_at) VALUES (?, ?, ?, ?, 0, ?)')
+          .run(barber.uid, barber.id, hashSecret(code), Date.now() + 15 * 60 * 1000, nowIso());
+        if (isLocal) previewCode = code;
+      }
+      return sendJson(res, 200, {
+        ok: true,
+        message: 'Se o e-mail estiver cadastrado como barbeiro ativo, enviamos um código de 6 dígitos para redefinir sua senha.',
+        local_preview_code: previewCode
+      });
+    }
+
+    if (pathname === '/api/barber/recover/confirm' && method === 'POST') {
+      if (!checkAuthRateLimit(getClientIp(req))) return sendJson(res, 429, { error: 'RATE_LIMIT_EXCEEDED' });
+      const body = await readJsonBody(req);
+      const email = cleanStr(body.email || '', 120).toLowerCase();
+      const code = cleanStr(body.code || '', 12);
+      const newPin = String(body.new_pin || '');
+      if (!email || !code || newPin.length < 4) {
+        return sendJson(res, 400, { error: 'Informe e-mail, código de 6 dígitos e nova senha (mín. 4 caracteres).' });
+      }
+      const barber = db.prepare('SELECT * FROM barbers WHERE LOWER(email) = ? AND active = 1').get(email);
+      if (!barber) return sendJson(res, 400, { error: 'Código inválido ou expirado.' });
+      const rec = db.prepare('SELECT * FROM barber_pwd_resets WHERE barber_id = ? AND used = 0 AND expires_at >= ? ORDER BY id DESC LIMIT 1').get(barber.id, Date.now());
+      if (!rec || !verifySecret(code, rec.code_hash)) {
+        return sendJson(res, 400, { error: 'Código inválido ou expirado.' });
+      }
+      const ts = nowIso();
+      db.prepare('UPDATE barber_pwd_resets SET used = 1 WHERE id = ?').run(rec.id);
+      db.prepare('UPDATE barbers SET pin_hash = ? WHERE id = ?').run(hashSecret(newPin), barber.id);
+      db.prepare('DELETE FROM barber_sessions WHERE barber_id = ?').run(barber.id);
+      const details = `Barbeiro ${barber.name} (Cód: ${barber.barber_code || '-'} · E-mail: ${barber.email || '-'} · Tel: ${barber.phone || '-'} · CPF: ${barber.cpf || '-'}) alterou a senha de acesso via recuperação por e-mail em ${ts}. Verifique a atividade e, se necessário, altere a senha ou bloqueie o acesso em Barbeiros & Serviços.`;
+      db.prepare('INSERT INTO owner_alerts (uid, kind, title, details, barber_id, read_flag, created_at) VALUES (?, ?, ?, ?, ?, 0, ?)')
+        .run(barber.uid, 'barber_pwd_reset', `🔐 Alteração de Senha — Barbeiro ${barber.name}`, details, barber.id, ts);
+      logAudit(barber.uid, barber.email || barber.name, 'BARBER_PWD_RECOVERED', 'barber', barber.id, details);
+      return sendJson(res, 200, { ok: true, message: 'Senha do barbeiro redefinida com sucesso! O dono da barbearia foi notificado por segurança.' });
+    }
+
     if (pathname === '/api/barber/logout' && method === 'POST') {
       const token = parseCookies(req).ub_barber_session;
       if (token) db.prepare('DELETE FROM barber_sessions WHERE token = ?').run(token);
@@ -2129,6 +2199,16 @@ const server = http.createServer(async (req, res) => {
           inventory: db.prepare('SELECT * FROM inventory WHERE uid = ?').all(uid),
           audit_log: db.prepare('SELECT * FROM audit_log WHERE uid = ?').all(uid)
         });
+      }
+
+      // --- Owner Security Alerts (e.g., Barber password recovery notifications) ---
+      if (pathname === '/api/owner-alerts' && method === 'GET') {
+        const rows = db.prepare('SELECT * FROM owner_alerts WHERE uid = ? ORDER BY id DESC LIMIT 30').all(uid);
+        return sendJson(res, 200, { ok: true, alerts: rows });
+      }
+      if (pathname === '/api/owner-alerts/read-all' && method === 'POST') {
+        db.prepare('UPDATE owner_alerts SET read_flag = 1 WHERE uid = ?').run(uid);
+        return sendJson(res, 200, { ok: true });
       }
 
       // --- Top 3 Clients Ranking (Month & Year — Most Active Visits vs Highest Total Spend!) ---

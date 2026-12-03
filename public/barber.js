@@ -54,6 +54,46 @@
     });
   });
 
+  $('btnOpenBarberRecover')?.addEventListener('click', () => {
+    $('barberLoginForm')?.classList.add('hidden');
+    $('barberRecoverForm')?.classList.remove('hidden');
+  });
+  $('btnBackBarberLogin')?.addEventListener('click', () => {
+    $('barberRecoverForm')?.classList.add('hidden');
+    $('barberLoginForm')?.classList.remove('hidden');
+  });
+  $('btnSendBarberRecCode')?.addEventListener('click', async () => {
+    const email = ($('bRecEmail')?.value || '').trim();
+    if (!email || !email.includes('@')) return showToast('Informe seu e-mail cadastrado.');
+    try {
+      const r = await api('/api/barber/recover/request', { method: 'POST', body: JSON.stringify({ email }) });
+      $('bRecStep2')?.classList.remove('hidden');
+      if ($('bRecMsg')) {
+        $('bRecMsg').textContent = r.message + (r.local_preview_code ? ` (Código local de teste: ${r.local_preview_code})` : '');
+      }
+      showToast('Código de recuperação gerado!');
+    } catch (err) { showToast(err.message); }
+  });
+  $('barberRecoverForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const r = await api('/api/barber/recover/confirm', {
+        method: 'POST',
+        body: JSON.stringify({
+          email: ($('bRecEmail')?.value || '').trim(),
+          code: ($('bRecCode')?.value || '').trim(),
+          new_pin: $('bRecNewPin')?.value || ''
+        })
+      });
+      showToast(r.message || 'Senha redefinida! Entre com sua nova senha.');
+      if ($('bCodeInput') && !$('bCodeInput').disabled) $('bCodeInput').value = ($('bRecEmail')?.value || '').trim();
+      $('barberRecoverForm')?.reset();
+      $('bRecStep2')?.classList.add('hidden');
+      $('barberRecoverForm')?.classList.add('hidden');
+      $('barberLoginForm')?.classList.remove('hidden');
+    } catch (err) { showToast(err.message); }
+  });
+
   $('barberLoginForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     try {

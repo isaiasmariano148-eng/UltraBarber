@@ -3976,6 +3976,44 @@
     renderDayServicesV32();
   }
 
+  // V3.2.1: Sync Owner Security Alerts (e.g. Barber password changes via email recovery) into Topbar Notifications!
+  async function loadOwnerSecurityAlertsV321() {
+    try {
+      const r = await api('/api/owner-alerts');
+      const alerts = r.alerts || [];
+      if (!alerts.length) return;
+      const unread = alerts.filter((a) => !a.read_flag);
+      const listEl = $('notifList');
+      const countEl = $('notifCount');
+      if (countEl) {
+        const baseCount = parseInt(countEl.textContent || '0', 10) || 0;
+        countEl.textContent = String(Math.max(baseCount, unread.length));
+        if (unread.length > 0) countEl.classList.remove('hidden');
+      }
+      if (listEl) {
+        const secHtml = alerts.slice(0, 6).map((a) => `
+          <div class="notif-item" style="border-left:3px solid #f59e0b;padding-left:8px;">
+            <strong>${esc(a.title)}</strong>
+            <div class="muted" style="font-size:0.74rem;">${esc(a.details)}</div>
+            <div style="margin-top:4px;display:flex;gap:6px;">
+              <button type="button" class="btn btn-sm btn-primary" data-go-barbers-sec="1">Verificar / Bloquear Barbeiro</button>
+            </div>
+          </div>`).join('');
+        listEl.insertAdjacentHTML('afterbegin', secHtml);
+        listEl.querySelectorAll('[data-go-barbers-sec]').forEach((b) => {
+          b.addEventListener('click', () => {
+            api('/api/owner-alerts/read-all', { method: 'POST', body: '{}' }).catch(() => {});
+            $('notifPopover')?.classList.add('hidden');
+            document.querySelector('.tab-btn[data-tab="cadastros"]')?.click();
+          });
+        });
+      }
+      if (unread.length > 0) {
+        showToast(`🔐 Alerta de Segurança: ${unread[0].title}. Abra Notificações para revisar!`);
+      }
+    } catch {}
+  }
+
   // V2.9 Home Plan Promo Banner -> jumps straight to Planos & Config
   $('btnHomeOpenPlans')?.addEventListener('click', () => {
     const btn = document.querySelector('.tab-btn[data-tab="config"]');
@@ -4146,6 +4184,7 @@
     checkVersionPolicyV30();
     startNexusResilientConnectorV31();
     initDayServicesV32();
+    loadOwnerSecurityAlertsV321();
     loadVerifiedReviewsMarquee();
     setTimeout(applyPlanCycleDiscountUI, 400);
     setInterval(async () => {

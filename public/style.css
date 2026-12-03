@@ -1401,3 +1401,151 @@ body.is-auth-screen .topbar-bg-photo { opacity: 0.08; }
   0% { background-position: 0% 50%; }
   100% { background-position: 220% 50%; }
 }
+
+/* === UltraBarber v2.11.0: Ano Novo sem quadradinho + 18 Insígnias Compactas Estilo Games === */
+.hpp-ny-center {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  min-width: 230px;
+  height: 70px;
+  padding: 0 12px;
+}
+.hpp-ny-text {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  text-align: center;
+  gap: 1px;
+}
+.hpp-ny-top {
+  font-size: 0.88rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #fef08a;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.9);
+  margin: 0;
+}
+.hpp-ny-year {
+  font-size: 1.24rem;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  margin: 0;
+}
+
+/* Insígnias Compactas com Moldura Quadradinha Arredondada (Estilo Ícone UltraBarber + Games) */
+.client-insignia {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px 2px 2px !important;
+  border-radius: 7px !important;
+  font-size: 0.67rem !important;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  line-height: 1;
+  vertical-align: middle;
+  margin-left: 5px;
+  background: rgba(15, 23, 42, 0.86) !important;
+  border: 1px solid var(--rank-border, rgba(255, 255, 255, 0.25)) !important;
+  color: var(--rank-text, #f8fafc) !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35), 0 0 8px var(--rank-glow, transparent) !important;
+  animation: none !important;
+}
+.client-insignia::after { display: none !important; }
+.ub-rank-frame {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  background: var(--rank-bg, linear-gradient(135deg, #334155, #1e293b));
+  border: 1.5px solid var(--rank-border, #94a3b8);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.4), 0 0 6px var(--rank-glow, transparent);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.ub-rank-frame svg {
+  width: 13px !important;
+  height: 13px !important;
+  animation: none !important;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.55));
+}
+.ub-rank-frame img {
+  width: 17px;
+  height: 17px;
+  border-radius: 3px;
+  object-fit: cover;
+}
+/* Efeito Shimmer passando (níveis intermediários+) */
+.client-insignia.fx-shimmer .ub-rank-frame::after {
+  content: '';
+  position: absolute;
+  top: 0; left: -120%;
+  width: 75%; height: 100%;
+  background: linear-gradient(105deg, transparent, rgba(255, 255, 255, 0.65), transparent);
+  animation: rankSweep 2.8s ease-in-out infinite;
+}
+@keyframes rankSweep {
+  0%, 55% { left: -120%; }
+  100% { left: 150%; }
+}
+/* Efeito Eletrizado (níveis altos: faísca elétrica pulsante na moldura) */
+.client-insignia.fx-electric {
+  animation: electricPulse 1.6s ease-in-out infinite !important;
+}
+.client-insignia.fx-electric .ub-rank-frame {
+  animation: electricJitter 2.4s ease-in-out infinite;
+}
+@keyframes electricPulse {
+  0%, 100% { box-shadow: 0 0 6px var(--rank-glow, #38bdf8), inset 0 0 4px rgba(255, 255, 255, 0.12); }
+  50% { box-shadow: 0 0 15px var(--rank-glow, #38bdf8), 0 0 4px #ffffff; }
+}
+@keyframes electricJitter {
+  0%, 92%, 100% { transform: scale(1); }
+  94% { transform: scale(1.09) rotate(-3deg); }
+  97% { transform: scale(1.09) rotate(3deg); }
+}
+/* Efeito ULTRABARBER Top dos Tops (100+ cortes: prismático dourado + aura elétrica) */
+.client-insignia.fx-ultra {
+  background: linear-gradient(90deg, rgba(28, 25, 23, 0.95), rgba(120, 53, 15, 0.65), rgba(28, 25, 23, 0.95)) !important;
+  background-size: 200% 100% !important;
+  border: 1.5px solid #fde047 !important;
+  animation: ultraGlow 2.4s linear infinite !important;
+}
+@keyframes ultraGlow {
+  0% { background-position: 0% 50%; box-shadow: 0 0 10px rgba(250, 204, 21, 0.75), 0 0 18px rgba(56, 189, 248, 0.45); }
+  50% { background-position: 100% 50%; box-shadow: 0 0 16px rgba(250, 204, 21, 0.95), 0 0 24px rgba(168, 85, 247, 0.65); }
+  100% { background-position: 0% 50%; box-shadow: 0 0 10px rgba(250, 204, 21, 0.75), 0 0 18px rgba(56, 189, 248, 0.45); }
+}
+
+/* Vitrine das 18 Insígnias em Clientes & Fidelidade */
+.insignias-showcase {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid rgba(250, 204, 21, 0.25);
+}
+.insignias-showcase-title {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #fde047;
+  margin-bottom: 8px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.insignias-showcase-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.insignias-showcase-grid .client-insignia {
+  margin-left: 0 !important;
+}

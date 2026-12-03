@@ -1305,8 +1305,16 @@
   const SVG_EYE_CLOSED = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
   const SHOP_ICONS_SVG = {
     mustache: '<svg viewBox="0 0 40 24" width="32" height="22"><defs><linearGradient id="ubG1" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#fef08a"/><stop offset="50%" stop-color="#f59e0b"/><stop offset="100%" stop-color="#b45309"/></linearGradient></defs><path fill="url(#ubG1)" stroke="#fef9c3" stroke-width="0.9" d="M20 9.5C16.8 3.6 9.8 2 4.8 6.4 2.2 8.7 1.2 12 1.4 15c4.6 1.3 9.4-.2 12.8-2.9 2.2-1.7 4-1.6 5.8 1.2 1.8-2.8 3.6-2.9 5.8-1.2 3.4 2.7 8.2 4.2 12.8 2.9.2-3-.8-6.3-3.4-8.6C30.2 2 23.2 3.6 20 9.5z"/></svg>',
+    barberpole: '<svg viewBox="0 0 28 32" width="24" height="28"><rect x="8" y="6" width="12" height="20" rx="5" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.4"/><path d="M8.5 11l11-4v4l-11 4zM8.5 19l11-4v4l-11 4z" fill="#ef4444"/><path d="M8.5 15l11-4v4l-11 4zM8.5 23l11-4v4l-11 3z" fill="#2563eb"/><rect x="7" y="4" width="14" height="3" rx="1.5" fill="#f59e0b"/><rect x="7" y="25" width="14" height="3" rx="1.5" fill="#f59e0b"/><circle cx="14" cy="2.5" r="2" fill="#fde047"/></svg>',
     crown: '<svg viewBox="0 0 32 28" width="28" height="24"><defs><linearGradient id="ubG2" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#fef08a"/><stop offset="50%" stop-color="#fbbf24"/><stop offset="100%" stop-color="#d97706"/></linearGradient></defs><path fill="url(#ubG2)" stroke="#fffbeb" stroke-width="1" d="M4 21h24v3.5H4V21zm0-2.5L6.5 7l6.2 5.2L16 4l3.3 8.2L25.5 7 28 18.5H4z"/><circle cx="16" cy="14" r="2" fill="#38bdf8"/><circle cx="10" cy="15" r="1.4" fill="#f43f5e"/><circle cx="22" cy="15" r="1.4" fill="#f43f5e"/></svg>',
     scissors: '<svg viewBox="0 0 28 28" width="26" height="26"><defs><linearGradient id="ubG3" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#e0f2fe"/><stop offset="55%" stop-color="#38bdf8"/><stop offset="100%" stop-color="#f59e0b"/></linearGradient></defs><circle cx="7" cy="7.5" r="3.6" fill="none" stroke="url(#ubG3)" stroke-width="2.4"/><circle cx="7" cy="20.5" r="3.6" fill="none" stroke="url(#ubG3)" stroke-width="2.4"/><path d="M24 5.5L9.8 18M16.5 16.5L24 22.5M9.8 10L14 14" stroke="url(#ubG3)" stroke-width="2.4" stroke-linecap="round"/></svg>',
+    razor: '<svg viewBox="0 0 32 28" width="28" height="24"><path d="M4 18L22 6l4 5-16 11z" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1.2"/><path d="M18 19l10 5-2 3-10-5z" fill="#d97706" stroke="#fde047" stroke-width="1"/><circle cx="20" cy="19" r="1.6" fill="#fef08a"/></svg>',
+    clipper: '<svg viewBox="0 0 28 30" width="24" height="26"><rect x="7" y="8" width="14" height="19" rx="4" fill="#1e293b" stroke="#fbbf24" stroke-width="1.6"/><path d="M8 8V4h12v4" fill="#cbd5e1"/><path d="M10 4v3M12.5 4v3M15.5 4v3M18 4v3" stroke="#475569" stroke-width="1.2"/><circle cx="14" cy="17" r="2.6" fill="#38bdf8"/></svg>',
+    skull: '<svg viewBox="0 0 28 28" width="25" height="25"><path d="M14 3C8.5 3 4.5 7 4.5 12.2c0 3 1.4 5.4 3.5 6.8V23h12v-4c2.1-1.4 3.5-3.8 3.5-6.8C23.5 7 19.5 3 14 3z" fill="#f1f5f9" stroke="#f59e0b" stroke-width="1.4"/><circle cx="10.2" cy="12.5" r="2.2" fill="#0f172a"/><circle cx="17.8" cy="12.5" r="2.2" fill="#0f172a"/><path d="M14 15.5l-1.3 2.2h2.6zM11 23v-2.5M14 23v-2.5M17 23v-2.5" stroke="#0f172a" stroke-width="1.4"/></svg>',
+    diamond: '<svg viewBox="0 0 28 28" width="25" height="25"><polygon points="14,3 25,11 14,25 3,11" fill="#38bdf8" stroke="#e0f2fe" stroke-width="1.3"/><polygon points="14,3 19,11 14,25 9,11" fill="#818cf8" opacity="0.75"/><line x1="3" y1="11" x2="25" y2="11" stroke="#ffffff" stroke-width="1.2"/></svg>',
+    flame: '<svg viewBox="0 0 28 30" width="24" height="26"><path d="M14.5 2C15 8 10 10.5 10 15.5c0 2.5 1.8 4.5 4 4.5 2.5 0 4.5-2 4.5-5 0-2.5-1.2-4.2-2.2-5.5 3.5 1.8 6.2 5.4 6.2 9.8C22.5 24.4 18.8 28 14 28S5.5 24.4 5.5 19.3C5.5 12.5 10.5 8 14.5 2z" fill="#f97316" stroke="#fde047" stroke-width="1.2"/><path d="M14 14c1.8 2 2.8 3.6 2.8 5.6 0 2-1.2 3.4-2.8 3.4s-2.8-1.4-2.8-3.4c0-2 1-3.6 2.8-5.6z" fill="#fef08a"/></svg>',
+    lion: '<svg viewBox="0 0 28 28" width="26" height="26"><path d="M14 2.5L4.5 6.5v7c0 5.8 4 10.7 9.5 12.2 5.5-1.5 9.5-6.4 9.5-12.2v-7L14 2.5z" fill="#b45309" stroke="#fde047" stroke-width="1.5"/><path d="M14 7.2l2 4 4.4.6-3.2 3.1.8 4.4-4-2.1-4 2.1.8-4.4-3.2-3.1 4.4-.6z" fill="#fef08a"/></svg>',
+    star: '<svg viewBox="0 0 28 28" width="25" height="25"><path d="M14 2.5l3.5 7.2 7.9 1.1-5.7 5.6 1.3 7.8L14 20.5l-7 3.7 1.3-7.8-5.7-5.6 7.9-1.1z" fill="#fbbf24" stroke="#fef9c3" stroke-width="1.3"/></svg>',
     none: ''
   };
 
@@ -3146,21 +3154,67 @@
     syncShopPreviewBox();
   });
 
-  // V2.9 Vivid Animated 3D Loyalty Insignias (distinct rich emblem per tier!)
-  const INSIGNIA_SVGS = {
-    'tier-0': '<svg viewBox="0 0 24 24" fill="none"><path d="M12 2.5l2.7 5.5 6.1.9-4.4 4.3 1 6.1L12 16.4l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 2.5z" fill="#e0f2fe" stroke="#bae6fd" stroke-width="1.2"/></svg>',
-    'tier-10': '<svg viewBox="0 0 24 24" fill="none"><path d="M12 2L4 5.5v6.2c0 5.1 3.4 9.5 8 10.8 4.6-1.3 8-5.7 8-10.8V5.5L12 2z" fill="#ffedd5" stroke="#fdba74" stroke-width="1.2"/><path d="M12 6.8l1.6 3.2 3.5.5-2.5 2.5.6 3.5L12 14.8l-3.2 1.7.6-3.5-2.5-2.5 3.5-.5L12 6.8z" fill="#ea580c"/></svg>',
-    'tier-20': '<svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="10" r="7" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.4"/><path d="M12 5.4l1.5 3.1 3.4.5-2.5 2.4.6 3.4-3-1.6-3 1.6.6-3.4-2.5-2.4 3.4-.5L12 5.4z" fill="#0284c7"/><path d="M8.5 16.5L7 22l5-2.2L17 22l-1.5-5.5" fill="#38bdf8"/></svg>',
-    'tier-30': '<svg viewBox="0 0 24 24" fill="none"><path d="M3 17.5L5.2 7l5.3 4.4L12 4.5l1.5 6.9L18.8 7 21 17.5H3z" fill="#fffbeb" stroke="#f59e0b" stroke-width="1.2"/><rect x="3" y="19" width="18" height="2.6" rx="1.2" fill="#b45309"/><circle cx="12" cy="13.5" r="1.8" fill="#ef4444"/></svg>',
-    'tier-40': '<svg viewBox="0 0 24 24" fill="none"><polygon points="12,2 21,9 12,22 3,9" fill="#fef08a" stroke="#ffffff" stroke-width="1.3"/><polygon points="12,2 16.5,9 12,22 7.5,9" fill="#38bdf8" opacity="0.85"/><line x1="3" y1="9" x2="21" y2="9" stroke="#ffffff" stroke-width="1.1"/></svg>'
-  };
-  const _origGetIns = getClientInsignia;
+  // V2.11: 18 Game-Inspired Compact Framed Loyalty Insignias (from Visitante 0 -> ULTRABARBER 100+!)
+  const I_STAR = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.5l2.8 5.7 6.3.9-4.5 4.4 1.1 6.2L12 16.7l-5.7 3 1.1-6.2-4.5-4.4 6.3-.9z"/></svg>';
+  const I_SHIELD = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2L4 5.5v6.2c0 5.1 3.4 9.5 8 10.8 4.6-1.3 8-5.7 8-10.8V5.5L12 2z"/></svg>';
+  const I_SWORD = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M20.5 3.5l-5.2 1.1-7.8 7.8-2.2-2.2-1.8 1.8 2.6 2.6-2.6 2.6 1.8 1.8 2.6-2.6 2.6 2.6 1.8-1.8-2.2-2.2 7.8-7.8z"/></svg>';
+  const I_CROWN = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 18h18v2.5H3V18zm0-2L5 7l5 4.2L12 4.5l2 6.7L19 7l2 9H3z"/></svg>';
+  const I_BOLT = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M13 2L4 14h6.5L9.5 22 20 10h-6.5z"/></svg>';
+  const I_GEM = '<svg viewBox="0 0 24 24" fill="currentColor"><polygon points="12,2 21,9 12,22 3,9"/></svg>';
+  const I_FLAME = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M13 2c.4 4.5-3.2 6.5-3.2 10 0 2 1.4 3.4 3.2 3.4 2 0 3.5-1.6 3.5-4 0-1.8-.8-3.2-1.6-4.2 2.8 1.4 4.8 4.4 4.8 7.8 0 4-3 7-7.2 7S5.3 19 5.3 15C5.3 9.8 9.6 6.4 13 2z"/></svg>';
+  const I_MEDAL = '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="9.5" r="6"/><path d="M8.5 15.5L7 22l5-2.2L17 22l-1.5-6.5z"/></svg>';
+
+  const INSIGNIA_TIERS_V211 = [
+    { min: 100, name: 'ULTRABARBER', bg: 'linear-gradient(135deg,#f59e0b,#fef08a,#b45309)', border: '#fde047', glow: 'rgba(250,204,21,0.85)', text: '#fef08a', fx: 'fx-shimmer fx-ultra', icon: '<img src="/icon-192.png" alt="UltraBarber">' },
+    { min: 95,  name: 'Imortal',     bg: 'linear-gradient(135deg,#581c87,#a855f7,#ec4899)', border: '#f0abfc', glow: 'rgba(192,132,252,0.8)',  text: '#f5d0fe', fx: 'fx-shimmer fx-electric', icon: I_CROWN },
+    { min: 85,  name: 'Lendário',    bg: 'linear-gradient(135deg,#9a3412,#f97316,#fde047)', border: '#fdba74', glow: 'rgba(249,115,22,0.75)', text: '#ffedd5', fx: 'fx-shimmer fx-electric', icon: I_FLAME },
+    { min: 75,  name: 'Master',      bg: 'linear-gradient(135deg,#0891b2,#38bdf8,#818cf8)', border: '#bae6fd', glow: 'rgba(56,189,248,0.8)',  text: '#e0f2fe', fx: 'fx-shimmer fx-electric', icon: I_GEM },
+    { min: 65,  name: 'Elétrico',    bg: 'linear-gradient(135deg,#0284c7,#06b6d4,#67e8f9)', border: '#67e8f9', glow: 'rgba(34,211,238,0.85)', text: '#cffafe', fx: 'fx-shimmer fx-electric', icon: I_BOLT },
+    { min: 55,  name: 'Campeão',     bg: 'linear-gradient(135deg,#991b1b,#ef4444,#fb7185)', border: '#fca5a5', glow: 'rgba(239,68,68,0.7)',   text: '#fee2e2', fx: 'fx-shimmer', icon: I_CROWN },
+    { min: 46,  name: 'Conquistador',bg: 'linear-gradient(135deg,#6d28d9,#8b5cf6,#c4b5fd)', border: '#c4b5fd', glow: 'rgba(139,92,246,0.65)', text: '#ede9fe', fx: 'fx-shimmer', icon: I_SWORD },
+    { min: 38,  name: 'Cavaleiro',   bg: 'linear-gradient(135deg,#b45309,#f59e0b,#f43f5e)', border: '#fcd34d', glow: 'rgba(245,158,11,0.6)',  text: '#fef3c7', fx: 'fx-shimmer', icon: I_SHIELD },
+    { min: 30,  name: 'VIP Ouro',    bg: 'linear-gradient(135deg,#ca8a04,#facc15,#fef08a)', border: '#fef08a', glow: 'rgba(250,204,21,0.65)', text: '#fef9c3', fx: 'fx-shimmer', icon: I_CROWN },
+    { min: 25,  name: 'Estrategista',bg: 'linear-gradient(135deg,#1d4ed8,#3b82f6,#60a5fa)', border: '#93c5fd', glow: 'rgba(59,130,246,0.55)', text: '#dbeafe', fx: 'fx-shimmer', icon: I_BOLT },
+    { min: 20,  name: 'Super Fiel',  bg: 'linear-gradient(135deg,#0f766e,#14b8a6,#5eead4)', border: '#5eead4', glow: 'rgba(20,184,166,0.55)', text: '#ccfbf1', fx: 'fx-shimmer', icon: I_MEDAL },
+    { min: 16,  name: 'Guardião',    bg: 'linear-gradient(135deg,#15803d,#22c55e,#86efac)', border: '#86efac', glow: 'rgba(34,197,94,0.5)',   text: '#dcfce7', fx: 'fx-shimmer', icon: I_SHIELD },
+    { min: 12,  name: 'Veterano',    bg: 'linear-gradient(135deg,#64748b,#cbd5e1,#f8fafc)', border: '#e2e8f0', glow: 'rgba(203,213,225,0.45)',text: '#f1f5f9', fx: 'fx-shimmer', icon: I_MEDAL },
+    { min: 8,   name: 'Fiel',        bg: 'linear-gradient(135deg,#475569,#94a3b8)',         border: '#cbd5e1', glow: 'rgba(148,163,184,0.35)',text: '#e2e8f0', fx: '', icon: I_STAR },
+    { min: 5,   name: 'Frequente',   bg: 'linear-gradient(135deg,#92400e,#d97706)',         border: '#fbbf24', glow: 'rgba(217,119,6,0.35)',  text: '#fde68a', fx: '', icon: I_SHIELD },
+    { min: 3,   name: 'Recruta',     bg: 'linear-gradient(135deg,#9a3412,#ea580c)',         border: '#fdba74', glow: 'rgba(234,88,12,0.3)',   text: '#fed7aa', fx: '', icon: I_SWORD },
+    { min: 1,   name: 'Estreante',   bg: 'linear-gradient(135deg,#0369a1,#0ea5e9)',         border: '#7dd3fc', glow: 'rgba(14,165,233,0.35)', text: '#bae6fd', fx: '', icon: I_STAR },
+    { min: 0,   name: 'Novo',        bg: 'linear-gradient(135deg,#334155,#64748b)',         border: '#94a3b8', glow: 'rgba(148,163,184,0.2)', text: '#cbd5e1', fx: '', icon: I_STAR }
+  ];
+
+  function buildInsigniaHtmlV211(tier, visitsNum) {
+    const style = `--rank-bg:${tier.bg};--rank-border:${tier.border};--rank-glow:${tier.glow};--rank-text:${tier.text};`;
+    const countTxt = typeof visitsNum === 'number' ? ` (${visitsNum})` : ` (${tier.min}+)`;
+    return `<span class="client-insignia ${tier.fx}" style="${style}" title="${tier.name} — a partir de ${tier.min} cortes"><span class="ub-rank-frame">${tier.icon}</span><span>${tier.name}${countTxt}</span></span>`;
+  }
+
   getClientInsignia = (visits) => {
-    const base = _origGetIns(visits);
-    const svg = INSIGNIA_SVGS[base.cls] || INSIGNIA_SVGS['tier-0'];
-    const cleanTxt = base.label.replace(/^[★✦◆♛⚡]\s*/, '');
-    return { cls: base.cls, label: `${svg}<span>${cleanTxt}</span>` };
+    const n = Number(visits || 0);
+    const tier = INSIGNIA_TIERS_V211.find((t) => n >= t.min) || INSIGNIA_TIERS_V211[INSIGNIA_TIERS_V211.length - 1];
+    const style = `--rank-bg:${tier.bg};--rank-border:${tier.border};--rank-glow:${tier.glow};--rank-text:${tier.text};`;
+    return {
+      cls: `${tier.fx}" style="${style}`,
+      label: `<span class="ub-rank-frame">${tier.icon}</span><span>${tier.name} (${n})</span>`
+    };
   };
+
+  function renderInsigniasShowcaseV211() {
+    const box = $('insigniasShowcaseBox');
+    if (!box) return;
+    if (!v21OwnerDesktopBypass) { box.classList.add('hidden'); return; }
+    box.classList.remove('hidden');
+    const ordered = [...INSIGNIA_TIERS_V211].reverse();
+    box.innerHTML = `
+      <div class="insignias-showcase-title">
+        <span>🏆 Prévia das 18 Insígnias de Conquista (Ex.: Isaías Mariano — do 0 cortes até 100+ ULTRABARBER)</span>
+      </div>
+      <div class="insignias-showcase-grid">
+        ${ordered.map((t) => buildInsigniaHtmlV211(t)).join('')}
+      </div>`;
+  }
 
   // V2.10 Seasonal Promo Automation (Natal 01-31/12, Ano Novo 01-31/01 + Fogos 01-07/01, Padrão 01/02-30/11)
   function startFireworksCanvasV210(canvas) {
@@ -3406,6 +3460,7 @@
     syncSplitPayLabelsAndRemainder();
     renderMonthlyCalendar();
     renderClientsV26();
+    renderInsigniasShowcaseV211();
     loadPartnersV29();
     initSeasonalHomePromoV210();
     loadVerifiedReviewsMarquee();

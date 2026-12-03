@@ -3601,6 +3601,7 @@
     }
     card.classList.remove('hidden');
     card.innerHTML = `
+      <canvas class="tcp-fireworks-canvas" id="tcpFireworksCanvas" aria-hidden="true"></canvas>
       <div class="tcp-head">
         <div class="tcp-title">TOP 3 CLIENTES</div>
         <div class="tcp-controls">
@@ -3621,6 +3622,9 @@
         const isEmblem = !(c.id && (localAvatars[c.id] || c.avatar_data_url));
         const avHtml = `<img src="${avSrc}" class="tcp-avatar ${isEmblem ? 'tcp-avatar-emblem' : ''}" alt="${esc(c.name)}">`;
         const isCompactName = String(c.name || '').length > 15;
+        const statText = _topMetric === 'spend'
+          ? `👑 Destaque Investimento · ${visits} ${visits === 1 ? 'atend.' : 'atend.'}`
+          : `✂ ${visits} ${visits === 1 ? 'atendimento' : 'atendimentos'}`;
         return `<div class="tcp-card ${m.cls}" ${c.id ? `data-cli-history="${c.id}"` : ''} title="${c.id ? `Ver histórico de ${esc(c.name)}` : esc(c.name)}">
           ${i === 0 ? '<canvas class="tcp-electric-aura" id="tcpElectricAuraCanvas" aria-hidden="true"></canvas>' : ''}
           <div class="tcp-card-body">
@@ -3633,13 +3637,84 @@
               <span class="client-insignia ${ins.cls}">${ins.label}</span>
               <span class="tcp-insig-pill">${esc(m.tag)}</span>
             </div>
-            <div class="tcp-stat">${visits} atend. · ${fmtMoney(c.period_spent_cents)}</div>
+            <div class="tcp-stat">${statText}</div>
           </div>
         </div>`;
       }).join('')}</div>`;
     card.querySelectorAll('[data-tcp-period]').forEach((b) => b.addEventListener('click', () => { _topPeriod = b.dataset.tcpPeriod; renderTopClientsPodiumV30(); }));
     card.querySelectorAll('[data-tcp-metric]').forEach((b) => b.addEventListener('click', () => { _topMetric = b.dataset.tcpMetric; renderTopClientsPodiumV30(); }));
     startPodiumElectricAuraV328();
+    startPodiumFireworksV328();
+  }
+  let _tcpFwRaf = null;
+  function startPodiumFireworksV328() {
+    if (_tcpFwRaf) { cancelAnimationFrame(_tcpFwRaf); _tcpFwRaf = null; }
+    const cv = $('tcpFireworksCanvas');
+    if (!cv) return;
+    const ctx = cv.getContext('2d');
+    const rockets = [];
+    const sparks = [];
+    const colors = ['#fde047', '#38bdf8', '#f59e0b', '#f472b6', '#ffffff'];
+    let lastLaunch = 0;
+
+    function launchRocket(W, H) {
+      rockets.push({
+        x: W * (0.1 + Math.random() * 0.8),
+        y: H * (0.65 + Math.random() * 0.25),
+        vx: (Math.random() - 0.5) * 1.1,
+        vy: -(3.2 + Math.random() * 2.2),
+        targetY: H * (0.1 + Math.random() * 0.28),
+        color: colors[Math.floor(Math.random() * colors.length)]
+      });
+    }
+
+    function explode(x, y, color) {
+      const n = 18 + Math.floor(Math.random() * 10);
+      for (let i = 0; i < n; i++) {
+        const ang = (Math.PI * 2 * i) / n + (Math.random() - 0.5) * 0.25;
+        const spd = 0.9 + Math.random() * 2.4;
+        sparks.push({ x, y, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd, life: 1, decay: 0.016 + Math.random() * 0.014, color });
+      }
+    }
+
+    function tick(ts) {
+      if (!document.body.contains(cv)) { _tcpFwRaf = null; return; }
+      const W = cv.clientWidth || 720;
+      const H = cv.clientHeight || 420;
+      if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+      ctx.clearRect(0, 0, W, H);
+      if (ts - lastLaunch > 950 && rockets.length < 4) {
+        launchRocket(W, H);
+        lastLaunch = ts;
+      }
+      for (let i = rockets.length - 1; i >= 0; i--) {
+        const r = rockets[i];
+        r.x += r.vx; r.y += r.vy;
+        ctx.beginPath();
+        ctx.moveTo(r.x, r.y);
+        ctx.lineTo(r.x - r.vx * 3, r.y - r.vy * 3);
+        ctx.strokeStyle = r.color;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        if (r.y <= r.targetY) {
+          explode(r.x, r.y, r.color);
+          rockets.splice(i, 1);
+        }
+      }
+      for (let i = sparks.length - 1; i >= 0; i--) {
+        const s = sparks[i];
+        s.x += s.vx; s.y += s.vy; s.vy += 0.03; s.vx *= 0.985; s.life -= s.decay;
+        if (s.life <= 0) { sparks.splice(i, 1); continue; }
+        ctx.globalAlpha = s.life;
+        ctx.fillStyle = s.color;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, 1.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+      _tcpFwRaf = requestAnimationFrame(tick);
+    }
+    _tcpFwRaf = requestAnimationFrame(tick);
   }
   let _tcpAuraTimer = null;
   function startPodiumElectricAuraV328() {
@@ -4029,18 +4104,17 @@
   let _daySvcTab = 'active';
   let _daySvcDateStr = (() => { const d = new Date(); const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; })();
   function getDemoDayQueueV32() {
-    const dt = _daySvcDateStr;
     const now = new Date();
     const p = (n) => String(n).padStart(2, '0');
     const relTime = (offsetMin) => {
       const t = new Date(now.getTime() + offsetMin * 60000);
-      return `${dt}T${p(t.getHours())}:${p(t.getMinutes())}`;
+      return `${t.getFullYear()}-${p(t.getMonth() + 1)}-${p(t.getDate())}T${p(t.getHours())}:${p(t.getMinutes())}`;
     };
     return [
-      { id: -101, _demo: true, client_name: 'Lucas Ferreira', client_total_visits: 32, barber_name: 'Isaías Mariano', barber_id: state.barbers?.[0]?.id || 1, service_name: 'Corte Degradê + Barba', service_id: state.services?.[0]?.id || 1, service_price_cents: 6500, duration_min: 30, scheduled_at: relTime(-45), status: 'agendado' },
-      { id: -102, _demo: true, client_name: 'Rafael Mendes', client_total_visits: 105, barber_name: 'Isaías Mariano', barber_id: state.barbers?.[0]?.id || 1, service_name: 'Combo VIP Navalhado', service_id: state.services?.[0]?.id || 1, service_price_cents: 9000, duration_min: 30, scheduled_at: relTime(-10), status: 'agendado' },
-      { id: -103, _demo: true, client_name: 'Bruno Oliveira', client_total_visits: 14, barber_name: 'Isaías Mariano', barber_id: state.barbers?.[0]?.id || 1, service_name: 'Corte Social', service_id: state.services?.[0]?.id || 1, service_price_cents: 4000, duration_min: 30, scheduled_at: relTime(30), status: 'agendado' },
-      { id: -104, _demo: true, client_name: 'Diego Costa', client_total_visits: 68, barber_name: 'Isaías Mariano', barber_id: state.barbers?.[0]?.id || 1, service_name: 'Barba Completa + Sobrancelha', service_id: state.services?.[0]?.id || 1, service_price_cents: 5500, duration_min: 30, scheduled_at: relTime(90), status: 'agendado' }
+      { id: -101, _demo: true, client_name: 'Lucas Ferreira', client_total_visits: 32, barber_name: 'Isaías Mariano', barber_id: state.barbers?.[0]?.id || 1, service_name: 'Corte Degradê + Barba', service_id: state.services?.[0]?.id || 1, service_price_cents: 6500, duration_min: 30, scheduled_at: relTime(-75), status: 'agendado' },
+      { id: -102, _demo: true, client_name: 'Rafael Mendes', client_total_visits: 105, barber_name: 'Isaías Mariano', barber_id: state.barbers?.[0]?.id || 1, service_name: 'Combo VIP Navalhado', service_id: state.services?.[0]?.id || 1, service_price_cents: 9000, duration_min: 35, scheduled_at: relTime(-10), status: 'agendado' },
+      { id: -103, _demo: true, client_name: 'Bruno Oliveira', client_total_visits: 14, barber_name: 'Isaías Mariano', barber_id: state.barbers?.[0]?.id || 1, service_name: 'Corte Social', service_id: state.services?.[0]?.id || 1, service_price_cents: 4000, duration_min: 30, scheduled_at: relTime(35), status: 'agendado' },
+      { id: -104, _demo: true, client_name: 'Diego Costa', client_total_visits: 68, barber_name: 'Isaías Mariano', barber_id: state.barbers?.[0]?.id || 1, service_name: 'Barba Completa + Sobrancelha', service_id: state.services?.[0]?.id || 1, service_price_cents: 5500, duration_min: 30, scheduled_at: relTime(95), status: 'agendado' }
     ];
   }
   function openFinishDayServiceModalV32(ap) {
@@ -4175,8 +4249,9 @@
     if ($('daySvcDate') && !$('daySvcDate').value) $('daySvcDate').value = _daySvcDateStr;
     const q = ($('daySvcSearch')?.value || '').trim().toLowerCase();
     const realDay = (state.appointments || []).filter((a) => String(a.scheduled_at || '').startsWith(_daySvcDateStr));
-    if (v21OwnerDesktopBypass && !realDay.length && !_demoQueueCache) _demoQueueCache = getDemoDayQueueV32();
-    const source = realDay.length ? realDay : (v21OwnerDesktopBypass ? (_demoQueueCache || []) : []);
+    if (v21OwnerDesktopBypass && !(state.appointments && state.appointments.length) && !_demoQueueCache) _demoQueueCache = getDemoDayQueueV32();
+    const demoDay = (_demoQueueCache || []).filter((a) => String(a.scheduled_at || '').startsWith(_daySvcDateStr));
+    const source = realDay.length ? realDay : (v21OwnerDesktopBypass && !(state.appointments && state.appointments.length) ? demoDay : []);
 
     let filtered = source.filter((a) => {
       const st = String(a.status || 'agendado').toLowerCase();
@@ -4193,7 +4268,7 @@
     const nowMin = now.getHours() * 60 + now.getMinutes();
 
     function classifyTimeSlot(a) {
-      const dt = String(a.scheduled_at || _daySvcDateStr).slice(0, 10);
+      const dt = String(a.scheduled_at || todayStr).slice(0, 10);
       const dateBr = dt.length === 10 ? `${dt.slice(8, 10)}/${dt.slice(5, 7)}` : '';
       const hm = String(a.scheduled_at || '').slice(11, 16) || '00:00';
       const [hh, mm] = hm.split(':').map((x) => parseInt(x, 10) || 0);
@@ -4201,15 +4276,14 @@
       const dur = Number(a.duration_min || 40);
       const endMin = startMin + dur;
       const endHm = `${pad2(Math.floor(endMin / 60) % 24)}:${pad2(endMin % 60)}`;
-      if (_daySvcDateStr < todayStr) return { phase: 'overdue', dateBr, hm, endHm, startMin, endMin };
-      if (_daySvcDateStr > todayStr) return { phase: 'future', dateBr, hm, endHm, startMin, endMin };
+      if (dt < todayStr) return { phase: 'overdue', dateBr, hm, endHm, startMin, endMin };
+      if (dt > todayStr) return { phase: 'future', dateBr, hm, endHm, startMin, endMin };
       if (nowMin > endMin) return { phase: 'overdue', dateBr, hm, endHm, startMin, endMin };
       if (nowMin >= startMin && nowMin <= endMin) return { phase: 'live', dateBr, hm, endHm, startMin, endMin };
       return { phase: 'future', dateBr, hm, endHm, startMin, endMin };
     }
 
     const enriched = filtered.map((a) => ({ a, slot: classifyTimeSlot(a) }));
-    const overdueList = _daySvcTab === 'active' ? enriched.filter((x) => x.slot.phase === 'overdue') : [];
     const mainList = _daySvcTab === 'active' ? enriched.filter((x) => x.slot.phase !== 'overdue') : enriched;
     let nextFutureMarked = false;
 
@@ -4224,13 +4298,13 @@
         pill = '<span class="nx-status-pill done">● Finalizado</span>';
       } else if (slot.phase === 'overdue') {
         cardCls = 'is-overdue';
-        pill = '<span class="nx-status-pill overdue">⏰ Concluído · Encerrar</span>';
+        pill = '<span class="nx-status-pill overdue">⏰ Encerrar</span>';
       } else if (slot.phase === 'live') {
         cardCls = 'is-live';
         pill = '<span class="nx-status-pill live">● Em Atendimento</span>';
       } else if (!nextFutureMarked) {
         nextFutureMarked = true;
-        pill = '<span class="nx-status-pill next">● Próximo da Fila</span>';
+        pill = '<span class="nx-status-pill next">● Próximo</span>';
       } else {
         pill = '<span class="nx-status-pill queued">● Aguardando</span>';
       }
@@ -4242,7 +4316,7 @@
           <div>✂ <strong>${esc(a.service_name || 'Serviço a definir')}</strong> · ${esc(a.barber_name || 'Barbeiro')}</div>
           ${st === 'cancelado' && a.cancel_reason ? `<div style="color:#fca5a5;margin-top:3px;">Motivo: <strong>${esc(a.cancel_reason)}</strong></div>` : ''}
         </div>
-        ${_daySvcTab === 'active' ? `<div class="nx-svc-actions">
+        ${listPrefix === 'over' || _daySvcTab === 'active' ? `<div class="nx-svc-actions">
           <button type="button" class="btn btn-sm btn-primary" data-act-finish="${listPrefix}:${idx}" style="flex:1;">✅ Finalizar Serviço</button>
           <button type="button" class="btn btn-sm btn-danger" data-act-cancel="${listPrefix}:${idx}">❌ Cancelar</button>
         </div>` : (_daySvcTab === 'done' ? `<div class="nx-svc-actions">
@@ -4251,44 +4325,32 @@
       </div>`;
     };
 
-    // 1) Top grid: active/upcoming (ZERO duplication with overdue section below!)
+    // 1) Top grid: active/upcoming for selected date (ZERO duplication with overdue section below!)
     grid.innerHTML = mainList.length
       ? mainList.map((item, idx) => buildCardHtml(item, idx, 'main')).join('')
-      : `<div class="muted" style="font-size:0.84rem;grid-column:1/-1;">${_daySvcTab === 'active' && overdueList.length ? 'Todos os atendimentos desta data já encerraram o horário — finalize ou cancele abaixo.' : `Nenhum atendimento em <strong>${_daySvcTab === 'active' ? 'Em Execução' : (_daySvcTab === 'done' ? 'Finalizados' : 'Cancelados')}</strong> para ${_daySvcDateStr}.`}</div>`;
+      : `<div class="muted" style="font-size:0.84rem;grid-column:1/-1;">Nenhum atendimento em <strong>${_daySvcTab === 'active' ? 'Em Execução' : (_daySvcTab === 'done' ? 'Finalizados' : 'Cancelados')}</strong> para ${_daySvcDateStr}.</div>`;
 
-    // 2) Separate bottom section: ALWAYS visible right below Serviços do Dia & above Últimos Serviços!
+    // 2) Separate bottom section: ALWAYS visible & ALWAYS independent of date navigation!
     const allOpenSource = (state.appointments && state.appointments.length) ? state.appointments : (v21OwnerDesktopBypass ? (_demoQueueCache || []) : []);
-    const globalOverdue = allOpenSource
+    const effectiveOverdue = allOpenSource
       .filter((a) => {
         const st = String(a.status || 'agendado').toLowerCase();
         return st !== 'concluido' && st !== 'cancelado';
       })
-      .map((a) => {
-        const dt = String(a.scheduled_at || todayStr).slice(0, 10);
-        const dateBr = dt.length === 10 ? `${dt.slice(8, 10)}/${dt.slice(5, 7)}` : '';
-        const hm = String(a.scheduled_at || '').slice(11, 16) || '00:00';
-        const [hh, mm] = hm.split(':').map((x) => parseInt(x, 10) || 0);
-        const startMin = hh * 60 + mm;
-        const endMin = startMin + Number(a.duration_min || 40);
-        const endHm = `${pad2(Math.floor(endMin / 60) % 24)}:${pad2(endMin % 60)}`;
-        const isOver = dt < todayStr || (dt === todayStr && nowMin > endMin);
-        return { a, slot: { phase: isOver ? 'overdue' : 'future', dateBr, hm, endHm, startMin, endMin } };
-      })
+      .map((a) => ({ a, slot: classifyTimeSlot(a) }))
       .filter((x) => x.slot.phase === 'overdue')
       .sort((x, y) => String(x.a.scheduled_at || '').localeCompare(String(y.a.scheduled_at || '')));
 
-    const activeOverdue = overdueList.length ? overdueList : globalOverdue;
     const overCard = $('overdueServicesCard');
     const overGrid = $('overdueServicesGrid');
     const overBadge = $('overdueCountBadge');
     if (overCard && overGrid) {
       overCard.classList.remove('hidden');
-      if (overBadge) overBadge.textContent = String(activeOverdue.length);
-      overGrid.innerHTML = activeOverdue.length
-        ? activeOverdue.map((item, idx) => buildCardHtml(item, idx, 'over')).join('')
+      if (overBadge) overBadge.textContent = String(effectiveOverdue.length);
+      overGrid.innerHTML = effectiveOverdue.length
+        ? effectiveOverdue.map((item, idx) => buildCardHtml(item, idx, 'over')).join('')
         : '<div class="muted" style="font-size:0.82rem;grid-column:1/-1;">✅ Nenhum atendimento concluído aguardando finalização no momento (0/5).</div>';
     }
-    const effectiveOverdue = activeOverdue;
 
     const bindCardButtons = (container) => {
       if (!container) return;

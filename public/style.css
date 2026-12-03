@@ -1832,28 +1832,47 @@ input[type="number"] {
   z-index: 0;
 }
 
-/* 2º LUGAR (ESQUERDA — OURO QUEIMADO CHAMATIVO, DEGRAU MAIS BAIXO) */
+/* Canvas de fogos reais subindo e explodindo no entorno de TOP 3 CLIENTES */
+.tcp-fireworks-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 1;
+  border-radius: 18px;
+}
+
+/* 2º LUGAR (ESQUERDA — OURO QUEIMADO CHAMATIVO, DEGRAU MAIS BAIXO + PULSO SUAVE) */
+@keyframes tcpRank2Pulse {
+  0%, 100% { box-shadow: 0 10px 24px rgba(245, 158, 11, 0.28), inset 0 1px 12px rgba(253, 224, 71, 0.18); border-color: #fbbf24; }
+  50%      { box-shadow: 0 12px 32px rgba(250, 204, 21, 0.48), inset 0 1px 16px rgba(253, 224, 71, 0.3); border-color: #fef08a; }
+}
 .tcp-card.rank-2 {
   order: 1;
   width: 224px;
   min-height: 244px;
   background: linear-gradient(155deg, #5e3905 0%, #331e05 54%, #181006 100%);
   border-color: #fbbf24;
-  box-shadow: 0 10px 26px rgba(245, 158, 11, 0.3), inset 0 1px 12px rgba(253, 224, 71, 0.2);
+  animation: tcpRank2Pulse 3s ease-in-out infinite;
 }
 .tcp-card.rank-2:hover {
   border-color: #fde047;
-  box-shadow: 0 14px 34px rgba(250, 204, 21, 0.48);
+  box-shadow: 0 14px 34px rgba(250, 204, 21, 0.55);
 }
 
-/* 3º LUGAR (DIREITA — RUBI PLATINA METÁLICO FORTE, DEGRAU MAIS BAIXO) */
+/* 3º LUGAR (DIREITA — RUBI PLATINA METÁLICO FORTE, DEGRAU MAIS BAIXO + PULSO SUAVE) */
+@keyframes tcpRank3Pulse {
+  0%, 100% { box-shadow: 0 10px 22px rgba(244, 114, 182, 0.22), inset 0 1px 12px rgba(241, 245, 249, 0.14); border-color: #e2e8f0; }
+  50%      { box-shadow: 0 12px 30px rgba(244, 114, 182, 0.42), inset 0 1px 16px rgba(241, 245, 249, 0.28); border-color: #ffffff; }
+}
 .tcp-card.rank-3 {
   order: 3;
   width: 220px;
   min-height: 228px;
   background: linear-gradient(155deg, #521a35 0%, #2d1022 54%, #150b16 100%);
   border-color: #e2e8f0;
-  box-shadow: 0 10px 24px rgba(244, 114, 182, 0.24), inset 0 1px 12px rgba(241, 245, 249, 0.16);
+  animation: tcpRank3Pulse 3.3s ease-in-out infinite;
 }
 .tcp-card.rank-3:hover {
   border-color: #ffffff;
@@ -2033,16 +2052,20 @@ body.is-twa-mode [data-open-support-only] {
   justify-content: space-between;
   align-items: center;
   gap: 6px;
+  flex-wrap: nowrap;
 }
 .nx-status-pill {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 3px 9px;
+  gap: 4px;
+  padding: 2px 7px;
   border-radius: 999px;
-  font-size: 0.68rem;
+  font-size: 0.64rem;
   font-weight: 800;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.02em;
+  line-height: 1.15;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .nx-status-pill.live {
   background: rgba(34, 197, 94, 0.2);
@@ -2066,9 +2089,11 @@ body.is-twa-mode [data-open-support-only] {
 }
 .nx-svc-time {
   font-family: ui-monospace, SFMono-Regular, monospace;
-  font-size: 0.82rem;
+  font-size: 0.74rem;
   font-weight: 800;
   color: #fde047;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .nx-svc-client {
   font-size: 0.95rem;

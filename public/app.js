@@ -3760,16 +3760,54 @@
     }, true);
   }
 
-  // V3.2.0: Day Services & Appointments Queue (Nexus Agents & Skills Cards — Em Execução / Finalizados / Cancelados)
+  // V3.2.2: Global 4-Digit Year Clamp on ALL date & datetime-local inputs across EVERY tab!
+  function enforceGlobal4DigitDateBoundsV322() {
+    const now = new Date();
+    const minY = now.getFullYear() - 2;
+    const maxY = now.getFullYear() + 1;
+    const pad = (n) => String(n).padStart(2, '0');
+    const todayStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+
+    document.querySelectorAll('input[type="date"], input[type="datetime-local"]').forEach((inp) => {
+      if (inp.dataset.v322DateBound === '1') return;
+      inp.dataset.v322DateBound = '1';
+      const isDT = inp.type === 'datetime-local';
+      if (!inp.min || inp.min.startsWith('2020')) inp.min = isDT ? `${minY}-01-01T00:00` : `${minY}-01-01`;
+      if (!inp.max || inp.max.startsWith('2099')) inp.max = isDT ? `${maxY}-12-31T23:59` : `${maxY}-12-31`;
+      const clampVal = () => {
+        const v = String(inp.value || '');
+        if (!v) return;
+        const m = v.match(/^(\d+)-(\d{2})-(\d{2})(.*)$/);
+        if (!m) return;
+        let yr = parseInt(m[1], 10);
+        if (m[1].length > 4 || yr < minY || yr > maxY) {
+          yr = Math.min(maxY, Math.max(minY, now.getFullYear()));
+          inp.value = `${yr}-${m[2]}-${m[3]}${m[4] || ''}`;
+          showToast(`Ano inválido ajustado automaticamente (permitido entre ${minY} e ${maxY}).`, true);
+        }
+      };
+      inp.addEventListener('change', clampVal);
+      inp.addEventListener('blur', clampVal);
+      if (inp.id === 'daySvcDate' && !inp.value) inp.value = todayStr;
+    });
+  }
+
+  // V3.2.2: Day Services & Appointments Queue (Real-Time Interval Status + Overdue Pulse + Anti-Pileup Lock!)
   let _daySvcTab = 'active';
   let _daySvcDateStr = (() => { const d = new Date(); const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; })();
   function getDemoDayQueueV32() {
     const dt = _daySvcDateStr;
+    const now = new Date();
+    const p = (n) => String(n).padStart(2, '0');
+    const relTime = (offsetMin) => {
+      const t = new Date(now.getTime() + offsetMin * 60000);
+      return `${dt}T${p(t.getHours())}:${p(t.getMinutes())}`;
+    };
     return [
-      { id: -101, _demo: true, client_name: 'Lucas Ferreira', client_total_visits: 32, barber_name: 'Isaías Mariano', barber_id: state.barbers?.[0]?.id || 1, service_name: 'Corte Degradê + Barba', service_id: state.services?.[0]?.id || 1, service_price_cents: 6500, scheduled_at: `${dt}T09:30`, status: 'agendado' },
-      { id: -102, _demo: true, client_name: 'Rafael Mendes', client_total_visits: 105, barber_name: 'Isaías Mariano', barber_id: state.barbers?.[0]?.id || 1, service_name: 'Combo VIP Navalhado', service_id: state.services?.[0]?.id || 1, service_price_cents: 9000, scheduled_at: `${dt}T10:15`, status: 'agendado' },
-      { id: -103, _demo: true, client_name: 'Bruno Oliveira', client_total_visits: 14, barber_name: 'Isaías Mariano', barber_id: state.barbers?.[0]?.id || 1, service_name: 'Corte Social', service_id: state.services?.[0]?.id || 1, service_price_cents: 4000, scheduled_at: `${dt}T14:00`, status: 'agendado' },
-      { id: -104, _demo: true, client_name: 'Diego Costa', client_total_visits: 68, barber_name: 'Isaías Mariano', barber_id: state.barbers?.[0]?.id || 1, service_name: 'Barba Completa + Sobrancelha', service_id: state.services?.[0]?.id || 1, service_price_cents: 5500, scheduled_at: `${dt}T16:30`, status: 'agendado' }
+      { id: -101, _demo: true, client_name: 'Lucas Ferreira', client_total_visits: 32, barber_name: 'Isaías Mariano', barber_id: state.barbers?.[0]?.id || 1, service_name: 'Corte Degradê + Barba', service_id: state.services?.[0]?.id || 1, service_price_cents: 6500, duration_min: 30, scheduled_at: relTime(-45), status: 'agendado' },
+      { id: -102, _demo: true, client_name: 'Rafael Mendes', client_total_visits: 105, barber_name: 'Isaías Mariano', barber_id: state.barbers?.[0]?.id || 1, service_name: 'Combo VIP Navalhado', service_id: state.services?.[0]?.id || 1, service_price_cents: 9000, duration_min: 30, scheduled_at: relTime(-10), status: 'agendado' },
+      { id: -103, _demo: true, client_name: 'Bruno Oliveira', client_total_visits: 14, barber_name: 'Isaías Mariano', barber_id: state.barbers?.[0]?.id || 1, service_name: 'Corte Social', service_id: state.services?.[0]?.id || 1, service_price_cents: 4000, duration_min: 30, scheduled_at: relTime(30), status: 'agendado' },
+      { id: -104, _demo: true, client_name: 'Diego Costa', client_total_visits: 68, barber_name: 'Isaías Mariano', barber_id: state.barbers?.[0]?.id || 1, service_name: 'Barba Completa + Sobrancelha', service_id: state.services?.[0]?.id || 1, service_price_cents: 5500, duration_min: 30, scheduled_at: relTime(90), status: 'agendado' }
     ];
   }
   function openFinishDayServiceModalV32(ap) {
@@ -3910,20 +3948,53 @@
     if (q) filtered = filtered.filter((a) => `${a.client_name} ${a.barber_name} ${a.service_name} ${a.cancel_reason || ''}`.toLowerCase().includes(q));
     filtered.sort((a, b) => String(a.scheduled_at || '').localeCompare(String(b.scheduled_at || '')));
 
-    const nowHm = (() => { const d = new Date(); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; })();
-    grid.innerHTML = filtered.length ? filtered.map((a, idx) => {
-      const hm = String(a.scheduled_at || '').slice(11, 16) || '--:--';
+    const now = new Date();
+    const pad2 = (n) => String(n).padStart(2, '0');
+    const todayStr = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+
+    function classifyTimeSlot(a) {
+      const hm = String(a.scheduled_at || '').slice(11, 16) || '00:00';
+      const [hh, mm] = hm.split(':').map((x) => parseInt(x, 10) || 0);
+      const startMin = hh * 60 + mm;
+      const dur = Number(a.duration_min || 30);
+      const endMin = startMin + dur;
+      const endHm = `${pad2(Math.floor(endMin / 60) % 24)}:${pad2(endMin % 60)}`;
+      if (_daySvcDateStr < todayStr) return { phase: 'overdue', hm, endHm, startMin, endMin };
+      if (_daySvcDateStr > todayStr) return { phase: 'future', hm, endHm, startMin, endMin };
+      if (nowMin > endMin) return { phase: 'overdue', hm, endHm, startMin, endMin };
+      if (nowMin >= startMin && nowMin <= endMin) return { phase: 'live', hm, endHm, startMin, endMin };
+      return { phase: 'future', hm, endHm, startMin, endMin };
+    }
+
+    const enriched = filtered.map((a) => ({ a, slot: classifyTimeSlot(a) }));
+    const hasOverdueOpen = _daySvcTab === 'active' && enriched.some((x) => x.slot.phase === 'overdue');
+    let nextFutureMarked = false;
+
+    grid.innerHTML = enriched.length ? enriched.map(({ a, slot }, idx) => {
       const st = String(a.status || 'agendado').toLowerCase();
-      const isLive = _daySvcTab === 'active' && (idx === 0 || hm <= nowHm);
-      const cardCls = st === 'cancelado' ? 'is-canceled' : (st === 'concluido' ? 'is-done' : (isLive ? 'is-live' : ''));
-      const pill = st === 'cancelado'
-        ? '<span class="nx-status-pill canceled">● Cancelado</span>'
-        : (st === 'concluido'
-          ? '<span class="nx-status-pill done">● Concluído</span>'
-          : (isLive ? '<span class="nx-status-pill live">● Em Atendimento</span>' : '<span class="nx-status-pill queued">● Na Fila</span>'));
+      let cardCls = '', pill = '';
+      if (st === 'cancelado') {
+        cardCls = 'is-canceled';
+        pill = '<span class="nx-status-pill canceled">● Cancelado</span>';
+      } else if (st === 'concluido') {
+        cardCls = 'is-done';
+        pill = '<span class="nx-status-pill done">● Finalizado</span>';
+      } else if (slot.phase === 'overdue') {
+        cardCls = 'is-overdue';
+        pill = '<span class="nx-status-pill overdue">⏰ Concluído · Encerrar</span>';
+      } else if (slot.phase === 'live') {
+        cardCls = 'is-live';
+        pill = '<span class="nx-status-pill live">● Em Atendimento</span>';
+      } else if (!nextFutureMarked) {
+        nextFutureMarked = true;
+        pill = '<span class="nx-status-pill next">● Próximo da Fila</span>';
+      } else {
+        pill = '<span class="nx-status-pill queued">● Aguardando</span>';
+      }
       const ins = getClientInsignia(a.client_total_visits || 0);
       return `<div class="nx-svc-card ${cardCls}" data-day-card-idx="${idx}">
-        <div class="nx-svc-top">${pill}<span class="nx-svc-time">🕒 ${esc(hm)}</span></div>
+        <div class="nx-svc-top">${pill}<span class="nx-svc-time">🕒 ${esc(slot.hm)}–${esc(slot.endHm)}</span></div>
         <div class="nx-svc-client">${esc(a.client_name || 'Cliente')} <span class="client-insignia ${ins.cls}">${ins.label}</span></div>
         <div class="nx-svc-meta">
           <div>✂ <strong>${esc(a.service_name || 'Serviço a definir')}</strong> · ${esc(a.barber_name || 'Barbeiro')}</div>
@@ -3937,14 +4008,22 @@
     }).join('') : `<div class="muted" style="font-size:0.84rem;grid-column:1/-1;">Nenhum atendimento em <strong>${_daySvcTab === 'active' ? 'Em Execução' : (_daySvcTab === 'done' ? 'Finalizados' : 'Cancelados')}</strong> para ${_daySvcDateStr}.</div>`;
 
     grid.querySelectorAll('[data-act-finish]').forEach((b) => {
-      b.addEventListener('click', () => openFinishDayServiceModalV32(filtered[Number(b.dataset.actFinish)]));
+      b.addEventListener('click', () => {
+        const item = enriched[Number(b.dataset.actFinish)];
+        if (hasOverdueOpen && item.slot.phase !== 'overdue') {
+          showToast('⚠️ Finalize ou cancele o serviço anterior (já encerrado) para continuar!', true);
+          return;
+        }
+        openFinishDayServiceModalV32(item.a);
+      });
     });
     grid.querySelectorAll('[data-act-cancel]').forEach((b) => {
-      b.addEventListener('click', () => openCancelDayServiceModalV32(filtered[Number(b.dataset.actCancel)]));
+      b.addEventListener('click', () => openCancelDayServiceModalV32(enriched[Number(b.dataset.actCancel)].a));
     });
   }
 
   function initDayServicesV32() {
+    enforceGlobal4DigitDateBoundsV322();
     document.querySelectorAll('[data-day-tab]').forEach((b) => {
       b.addEventListener('click', () => {
         _daySvcTab = b.dataset.dayTab;

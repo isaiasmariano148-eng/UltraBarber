@@ -3760,6 +3760,63 @@
     }, true);
   }
 
+  // V3.2.3: Styled Internal Mini-Dialog (NEVER uses native browser window.confirm / window.alert!)
+  function showUbMiniDialog({ title = 'Confirmar', message = '', confirmText = 'Confirmar', cancelText = 'Voltar', alertOnly = false }) {
+    return new Promise((resolve) => {
+      const wrap = document.createElement('div');
+      wrap.className = 'ub-mini-confirm-backdrop';
+      wrap.innerHTML = `
+        <div class="ub-mini-confirm-box" role="dialog" aria-modal="true">
+          <div class="ub-mini-confirm-head">
+            <strong>${esc(title)}</strong>
+            <button type="button" class="btn btn-sm btn-ghost" data-mini-cancel="1" aria-label="Fechar">✕</button>
+          </div>
+          <div class="ub-mini-confirm-body">${esc(message)}</div>
+          <div class="ub-mini-confirm-actions">
+            ${alertOnly ? '' : `<button type="button" class="btn btn-sm" data-mini-cancel="1">${esc(cancelText)}</button>`}
+            <button type="button" class="btn btn-sm btn-primary" data-mini-ok="1">${esc(confirmText)}</button>
+          </div>
+        </div>`;
+      const finish = (val) => { wrap.remove(); resolve(val); };
+      wrap.addEventListener('click', (ev) => { if (ev.target === wrap) finish(false); });
+      wrap.querySelectorAll('[data-mini-cancel]').forEach((b) => b.addEventListener('click', () => finish(false)));
+      wrap.querySelector('[data-mini-ok]')?.addEventListener('click', () => finish(true));
+      document.body.appendChild(wrap);
+    });
+  }
+
+  function countGlobalOverdueOpenV323() {
+    const now = new Date();
+    const pad2 = (n) => String(n).padStart(2, '0');
+    const todayStr = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+    return (state.appointments || []).filter((a) => {
+      const st = String(a.status || 'agendado').toLowerCase();
+      if (st === 'concluido' || st === 'cancelado') return false;
+      const dt = String(a.scheduled_at || '').slice(0, 10);
+      if (!dt) return false;
+      if (dt < todayStr) return true;
+      if (dt > todayStr) return false;
+      const hm = String(a.scheduled_at || '').slice(11, 16) || '00:00';
+      const [hh, mm] = hm.split(':').map((x) => parseInt(x, 10) || 0);
+      return nowMin > (hh * 60 + mm + Number(a.duration_min || 40));
+    }).length;
+  }
+
+  $('apptForm')?.addEventListener('submit', async (e) => {
+    const overdueTotal = countGlobalOverdueOpenV323();
+    if (overdueTotal >= 5) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      await showUbMiniDialog({
+        title: '⚠️ Limite de 5 Atendimentos Encerrados',
+        message: `Você tem ${overdueTotal} atendimentos já encerrados sem finalização ou cancelamento. Finalize ou cancele os atendimentos anteriores (deixando no máximo 4 em aberto) para liberar novos agendamentos.`,
+        confirmText: 'OK, Entendi',
+        alertOnly: true
+      });
+    }
+  }, true);
+
   // V3.2.2: Global 4-Digit Year Clamp on ALL date & datetime-local inputs across EVERY tab!
   function enforceGlobal4DigitDateBoundsV322() {
     const now = new Date();
@@ -3859,7 +3916,13 @@
       $('btnConfirmFinishSvc')?.addEventListener('click', async () => {
         const payVal = $('finPayMethod')?.value || 'pix';
         const isFiado = payVal === 'fiado';
-        if (!confirm(`Deseja concluir o atendimento de ${ap.client_name} no valor de ${fmtMoney(totalCents)} (${isFiado ? 'Fiado' : payVal.toUpperCase()})?`)) return;
+        const confirmed = await showUbMiniDialog({
+          title: `Confirmar — ${ap.client_name}`,
+          message: `Deseja concluir o atendimento de ${ap.client_name} no valor de ${fmtMoney(totalCents)} (${isFiado ? 'Fiado / Pendente' : payVal.toUpperCase()})?`,
+          confirmText: '✓ Confirmar',
+          cancelText: 'Voltar e Editar'
+        });
+        if (!confirmed) return;
         try {
           if (!ap._demo && ap.id > 0) {
             const items = [{ item_type: 'service', ref_id: ap.service_id || 0, name: ap.service_name || 'Serviço', qty: 1, unit_cents: baseCents }];
@@ -3954,21 +4017,23 @@
     const nowMin = now.getHours() * 60 + now.getMinutes();
 
     function classifyTimeSlot(a) {
+      const dt = String(a.scheduled_at || _daySvcDateStr).slice(0, 10);
+      const dateBr = dt.length === 10 ? `${dt.slice(8, 10)}/${dt.slice(5, 7)}` : '';
       const hm = String(a.scheduled_at || '').slice(11, 16) || '00:00';
       const [hh, mm] = hm.split(':').map((x) => parseInt(x, 10) || 0);
       const startMin = hh * 60 + mm;
-      const dur = Number(a.duration_min || 30);
+      const dur = Number(a.duration_min || 40);
       const endMin = startMin + dur;
       const endHm = `${pad2(Math.floor(endMin / 60) % 24)}:${pad2(endMin % 60)}`;
-      if (_daySvcDateStr < todayStr) return { phase: 'overdue', hm, endHm, startMin, endMin };
-      if (_daySvcDateStr > todayStr) return { phase: 'future', hm, endHm, startMin, endMin };
-      if (nowMin > endMin) return { phase: 'overdue', hm, endHm, startMin, endMin };
-      if (nowMin >= startMin && nowMin <= endMin) return { phase: 'live', hm, endHm, startMin, endMin };
-      return { phase: 'future', hm, endHm, startMin, endMin };
+      if (_daySvcDateStr < todayStr) return { phase: 'overdue', dateBr, hm, endHm, startMin, endMin };
+      if (_daySvcDateStr > todayStr) return { phase: 'future', dateBr, hm, endHm, startMin, endMin };
+      if (nowMin > endMin) return { phase: 'overdue', dateBr, hm, endHm, startMin, endMin };
+      if (nowMin >= startMin && nowMin <= endMin) return { phase: 'live', dateBr, hm, endHm, startMin, endMin };
+      return { phase: 'future', dateBr, hm, endHm, startMin, endMin };
     }
 
     const enriched = filtered.map((a) => ({ a, slot: classifyTimeSlot(a) }));
-    const hasOverdueOpen = _daySvcTab === 'active' && enriched.some((x) => x.slot.phase === 'overdue');
+    const firstOverdueIdx = _daySvcTab === 'active' ? enriched.findIndex((x) => x.slot.phase === 'overdue') : -1;
     let nextFutureMarked = false;
 
     grid.innerHTML = enriched.length ? enriched.map(({ a, slot }, idx) => {
@@ -3994,7 +4059,7 @@
       }
       const ins = getClientInsignia(a.client_total_visits || 0);
       return `<div class="nx-svc-card ${cardCls}" data-day-card-idx="${idx}">
-        <div class="nx-svc-top">${pill}<span class="nx-svc-time">🕒 ${esc(slot.hm)}–${esc(slot.endHm)}</span></div>
+        <div class="nx-svc-top">${pill}<span class="nx-svc-time">📅 ${esc(slot.dateBr)} · ${esc(slot.hm)}–${esc(slot.endHm)}</span></div>
         <div class="nx-svc-client">${esc(a.client_name || 'Cliente')} <span class="client-insignia ${ins.cls}">${ins.label}</span></div>
         <div class="nx-svc-meta">
           <div>✂ <strong>${esc(a.service_name || 'Serviço a definir')}</strong> · ${esc(a.barber_name || 'Barbeiro')}</div>
@@ -4008,10 +4073,17 @@
     }).join('') : `<div class="muted" style="font-size:0.84rem;grid-column:1/-1;">Nenhum atendimento em <strong>${_daySvcTab === 'active' ? 'Em Execução' : (_daySvcTab === 'done' ? 'Finalizados' : 'Cancelados')}</strong> para ${_daySvcDateStr}.</div>`;
 
     grid.querySelectorAll('[data-act-finish]').forEach((b) => {
-      b.addEventListener('click', () => {
-        const item = enriched[Number(b.dataset.actFinish)];
-        if (hasOverdueOpen && item.slot.phase !== 'overdue') {
-          showToast('⚠️ Finalize ou cancele o serviço anterior (já encerrado) para continuar!', true);
+      b.addEventListener('click', async () => {
+        const idx = Number(b.dataset.actFinish);
+        const item = enriched[idx];
+        if (firstOverdueIdx !== -1 && idx !== firstOverdueIdx) {
+          const prevName = enriched[firstOverdueIdx]?.a?.client_name || 'anterior';
+          await showUbMiniDialog({
+            title: '⚠️ Atendimento Anterior Pendente',
+            message: `Finalize ou cancele os atendimentos anteriores já encerrados (começando por ${prevName}) antes de concluir este serviço.`,
+            confirmText: 'OK',
+            alertOnly: true
+          });
           return;
         }
         openFinishDayServiceModalV32(item.a);

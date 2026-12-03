@@ -1880,31 +1880,31 @@ body.is-twa-mode [data-open-support-only] {
   margin-top: 4px;
 }
 
-/* === UltraBarber v3.2.2: Card Pulsante para Atendimento Encerrado (Finalizar/Cancelar Obrigatório) === */
+/* === UltraBarber v3.2.3: Pulse suave SEM scale (zero barra horizontal piscando!) === */
 .nx-svc-card.is-overdue {
   border: 2px solid #f59e0b !important;
   background: linear-gradient(155deg, rgba(120, 53, 15, 0.52), rgba(127, 29, 29, 0.48), rgba(15, 23, 42, 0.94)) !important;
-  animation: nxOverduePulse 1.35s ease-in-out infinite !important;
+  animation: nxOverduePulse 1.5s ease-in-out infinite !important;
 }
 @keyframes nxOverduePulse {
   0%, 100% {
-    box-shadow: 0 0 10px rgba(245, 158, 11, 0.55), 0 0 22px rgba(239, 68, 68, 0.35);
-    transform: scale(1);
+    box-shadow: 0 0 8px rgba(245, 158, 11, 0.45), inset 0 0 8px rgba(239, 68, 68, 0.2);
+    border-color: #f59e0b;
   }
   50% {
-    box-shadow: 0 0 24px rgba(251, 191, 36, 0.95), 0 0 36px rgba(239, 68, 68, 0.7);
-    transform: scale(1.018);
+    box-shadow: 0 0 20px rgba(251, 191, 36, 0.9), inset 0 0 14px rgba(245, 158, 11, 0.35);
+    border-color: #fef08a;
   }
 }
 .nx-status-pill.overdue {
   background: rgba(245, 158, 11, 0.28);
   color: #fef08a;
   border: 1px solid #facc15;
-  animation: nxPillBlink 1.1s ease-in-out infinite;
+  animation: nxPillBlink 1.2s ease-in-out infinite;
 }
 @keyframes nxPillBlink {
   0%, 100% { opacity: 1; }
-  50% { opacity: 0.62; }
+  50% { opacity: 0.65; }
 }
 .nx-status-pill.next {
   background: rgba(250, 204, 21, 0.2);
@@ -1912,7 +1912,48 @@ body.is-twa-mode [data-open-support-only] {
   border: 1px solid rgba(250, 204, 21, 0.55);
 }
 .nexus-agent-cards-grid {
-  max-height: 520px;
+  max-height: 540px;
   overflow-y: auto;
-  padding: 4px 2px;
+  overflow-x: hidden;
+  padding: 6px 4px;
 }
+.day-svc-rule-note {
+  margin-top: 10px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  font-size: 0.78rem;
+  color: #fde68a;
+  background: rgba(245, 158, 11, 0.10);
+  border: 1px solid rgba(245, 158, 11, 0.32);
+}
+.ub-mini-confirm-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100000;
+  background: rgba(5, 8, 15, 0.72);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.ub-mini-confirm-box {
+  width: 100%;
+  max-width: 390px;
+  border-radius: 14px;
+  padding: 18px 20px;
+  background: linear-gradient(160deg, #111827, #0b0f19);
+  border: 1.5px solid rgba(250, 204, 21, 0.6);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
+  color: #f8fafc;
+}
+.ub-mini-confirm-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.ub-mini-confirm-head strong { font-size: 0.98rem; color: #fde047; }
+.ub-mini-confirm-body { font-size: 0.86rem; color: #e2e8f0; line-height: 1.5; margin-bottom: 14px; }
+.ub-mini-confirm-actions { display: flex; gap: 8px; justify-content: flex-end; }

@@ -178,6 +178,18 @@
 
   <!-- Main App View -->
   <main id="appView" class="container hidden">
+    <!-- Banner Chamada Planos PRO / MASTER / ENTERPRISE com Descontos -->
+    <section id="homePlanPromoBanner" class="home-plan-promo" role="region" aria-label="Planos e Descontos UltraBarber">
+      <div class="hpp-left">
+        <span class="hpp-pill">⚡ OFERTA ESPECIAL · ATÉ 25% OFF</span>
+        <div class="hpp-headline">Turbine sua barbearia com <strong>PRO</strong>, <strong>PRO MASTER</strong> ou <strong>ENTERPRISE</strong></div>
+        <div class="hpp-sub">Barbeiros ilimitados, WhatsApp automático, Portal QR, Estoque com margem e <strong>atualizações gratuitas</strong>.</div>
+      </div>
+      <div class="hpp-right">
+        <button id="btnHomeOpenPlans" type="button" class="hpp-cta">👑 Ver Planos &amp; Descontos →</button>
+      </div>
+    </section>
+
     <!-- KPIs (Início enxuto: apenas Agendamentos Hoje + Caixa Hoje com olho de privacidade) -->
     <section class="kpi-grid kpi-grid-home-v21">
       <div class="kpi">
@@ -831,7 +843,8 @@
       <div class="card">
         <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
           <h2 id="stockFormTitle" style="margin:0;">Cadastrar / Editar ou Acrescentar Produto</h2>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+            <input id="stockSearchInput" type="search" placeholder="🔍 Buscar produto ou código..." style="max-width:210px;font-size:0.82rem;">
             <select id="stockQuickPick" style="max-width:220px;font-size:0.8rem;">
               <option value="">+ Cadastrar Novo Produto</option>
             </select>
@@ -862,7 +875,7 @@
             <label id="stockBoxWrap" class="field hidden">Unidades por Caixa
               <input id="stockUnitsPerBox" type="text" inputmode="numeric" maxlength="4" value="12" placeholder="Ex: 12">
             </label>
-            <label class="field"><span id="stockQtyLabel">Quantidade Atual (unidades)</span>
+            <label class="field"><span id="stockQtyLabel">Quantidade</span>
               <input id="stockQty" type="text" inputmode="numeric" maxlength="6" value="5" required>
             </label>
           </div>
@@ -951,7 +964,7 @@
               </label>
             </div>
             <div class="form-row">
-              <label class="field">WhatsApp do Dono² (ou 2º dono separado por ;)
+              <label class="field">WhatsApp / Telefone do Dono ou Sócio² (extras por ;)
                 <input id="setOwnerWa" type="tel" maxlength="34" placeholder="(32) 99999-8888">
               </label>
               <label class="field">Aniversário do Dono (DD/MM)
@@ -973,6 +986,49 @@
               <div><strong>⁴ Backup LGPD / Google:</strong> baixe seu arquivo de segurança local ou conecte sua conta Google em produção para backup automático na nuvem.</div>
             </div>
           </form>
+        </div>
+
+        <div class="card" id="partnersCard">
+          <h2>🤝 Sócios &amp; Gerentes (Acessos e Permissões)</h2>
+          <p class="muted" style="font-size:0.84rem;margin-top:0;">Cadastre um sócio (acesso total igual ao dono) ou gerente (acesso limitado às áreas que você liberar), cada um com seu próprio login e senha.</p>
+          <form id="partnerForm">
+            <div class="form-row">
+              <label class="field">Nome do Sócio / Gerente
+                <input id="partnerName" type="text" maxlength="80" placeholder="Ex: Carlos Silva" required>
+              </label>
+              <label class="field">WhatsApp / Telefone
+                <input id="partnerPhone" type="tel" maxlength="20" placeholder="(32) 99999-8888">
+              </label>
+              <label class="field">Nível de Acesso
+                <select id="partnerRole">
+                  <option value="socio">Sócio — Acesso Total (Pleno)</option>
+                  <option value="gerente">Gerente — Acesso Limitado</option>
+                </select>
+              </label>
+            </div>
+            <div class="form-row">
+              <label class="field">E-mail de Login
+                <input id="partnerEmail" type="email" maxlength="120" placeholder="socio@barbearia.com" required>
+              </label>
+              <label class="field">Senha Própria (mín. 6 caracteres)
+                <div class="pwd-wrap">
+                  <input id="partnerPassword" type="password" minlength="6" maxlength="60" placeholder="Crie uma senha" required>
+                  <button type="button" class="pwd-eye-btn" data-toggle-pwd="partnerPassword" aria-label="Mostrar senha"></button>
+                </div>
+              </label>
+            </div>
+            <div id="partnerPermsWrap" class="hidden" style="margin:8px 0 12px;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1);">
+              <div style="font-size:0.8rem;font-weight:700;margin-bottom:8px;color:var(--gold);">Permissões liberadas para este Gerente:</div>
+              <div style="display:flex;flex-wrap:wrap;gap:14px;font-size:0.82rem;">
+                <label class="split-check-label" style="margin:0;"><input id="permCaixa" type="checkbox" checked><span class="split-dot"></span><span>Caixa &amp; Comissões</span></label>
+                <label class="split-check-label" style="margin:0;"><input id="permEstoque" type="checkbox" checked><span class="split-dot"></span><span>Estoque</span></label>
+                <label class="split-check-label" style="margin:0;"><input id="permCadastros" type="checkbox" checked><span class="split-dot"></span><span>Barbeiros &amp; Serviços</span></label>
+                <label class="split-check-label" style="margin:0;"><input id="permConfig" type="checkbox"><span class="split-dot"></span><span>Planos &amp; Configurações</span></label>
+              </div>
+            </div>
+            <button type="submit" class="btn btn-primary btn-sm">+ Cadastrar Sócio / Gerente</button>
+          </form>
+          <div id="partnersList" class="list" style="margin-top:12px;"></div>
         </div>
 
         <div class="card">

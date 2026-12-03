@@ -19,7 +19,7 @@ const {
 } = require('./license-guard.cjs');
 const os = require('node:os');
 
-const APP_VERSION = '2.8.0';
+const APP_VERSION = '2.9.0';
 const OWNER_FULL_MODE = process.env.UB_OWNER_FULL === '1';
 const SERVER_FINGERPRINT = crypto
   .createHash('sha256')
@@ -114,6 +114,20 @@ CREATE TABLE IF NOT EXISTS barbers (
   portal_token TEXT NOT NULL DEFAULT '',
   active INTEGER NOT NULL DEFAULT 1,
   deleted_at TEXT,
+  created_at TEXT NOT NULL,
+  FOREIGN KEY (uid) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS partners (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  uid INTEGER NOT NULL,
+  name TEXT NOT NULL,
+  email TEXT NOT NULL UNIQUE,
+  phone TEXT NOT NULL DEFAULT '',
+  role TEXT NOT NULL DEFAULT 'socio',
+  permissions_json TEXT NOT NULL DEFAULT '{}',
+  password_hash TEXT NOT NULL,
+  active INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL,
   FOREIGN KEY (uid) REFERENCES users(id) ON DELETE CASCADE
 );
@@ -908,12 +922,26 @@ const server = http.createServer(async (req, res) => {
       if (!checkAuthRateLimit(req.socket.remoteAddress || 'local')) return sendJson(res, 429, { error: 'RATE_LIMIT_EXCEEDED' });
       const body = await readJsonBody(req);
       const email = cleanStr(body.email, 120).toLowerCase();
+      const rawPwd = String(body.password || '');
       const user = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
-      if (!user || !verifySecret(String(body.password || ''), user.password_hash)) {
-        return sendJson(res, 401, { error: 'E-mail ou senha incorretos.' });
+      if (user && verifySecret(rawPwd, user.password_hash)) {
+        ensureLicenseRow(user.id, user.plan);
+        return sendJson(res, 200, { ok: true, user: { id: user.id, email: user.email, name: user.name, shop_name: user.shop_name, plan: user.plan, role: 'dono' } }, { 'Set-Cookie': createOwnerSession(user.id, req) });
       }
-      ensureLicenseRow(user.id, user.plan);
-      return sendJson(res, 200, { ok: true, user: { id: user.id, email: user.email, name: user.name, shop_name: user.shop_name, plan: user.plan } }, { 'Set-Cookie': createOwnerSession(user.id, req) });
+      const partner = db.prepare('SELECT * FROM partners WHERE email = ? AND active = 1').get(email);
+      if (partner && verifySecret(rawPwd, partner.password_hash)) {
+        const owner = db.prepare('SELECT * FROM users WHERE id = ?').get(partner.uid);
+        if (owner) {
+          ensureLicenseRow(owner.id, owner.plan);
+          let perms = {};
+          try { perms = JSON.parse(partner.permissions_json || '{}'); } catch {}
+          return sendJson(res, 200, {
+            ok: true,
+            user: { id: owner.id, email: partner.email, name: partner.name, shop_name: owner.shop_name, plan: owner.plan, role: partner.role, permissions: perms }
+          }, { 'Set-Cookie': createOwnerSession(owner.id, req) });
+        }
+      }
+      return sendJson(res, 401, { error: 'E-mail ou senha incorretos.' });
     }
 
     if (pathname === '/api/auth/logout' && method === 'POST') {
@@ -1881,6 +1909,51 @@ const server = http.createServer(async (req, res) => {
           inventory: db.prepare('SELECT * FROM inventory WHERE uid = ?').all(uid),
           audit_log: db.prepare('SELECT * FROM audit_log WHERE uid = ?').all(uid)
         });
+      }
+
+      // --- Partners / Managers (Sócios & Gerentes com senha própria e permissões) ---
+      if (pathname === '/api/partners' && method === 'GET') {
+        const rows = db.prepare('SELECT id, name, email, phone, role, permissions_json, active, created_at FROM partners WHERE uid = ? AND active = 1 ORDER BY id DESC').all(uid);
+        return sendJson(res, 200, {
+          partners: rows.map((r) => {
+            let permissions = {};
+            try { permissions = JSON.parse(r.permissions_json || '{}'); } catch {}
+            return { ...r, permissions };
+          })
+        });
+      }
+
+      if (pathname === '/api/partners' && method === 'POST') {
+        const body = await readJsonBody(req);
+        const name = cleanStr(body.name, 80);
+        const email = cleanStr(body.email, 120).toLowerCase();
+        const phone = cleanStr(body.phone || '', 30);
+        const role = body.role === 'gerente' ? 'gerente' : 'socio';
+        const password = String(body.password || '');
+        if (!name || !email || !email.includes('@') || password.length < 6) {
+          return sendJson(res, 400, { error: 'Informe nome, e-mail válido e senha com 6+ caracteres para o sócio/gerente.' });
+        }
+        const existsU = db.prepare('SELECT id FROM users WHERE email = ?').get(email);
+        const existsP = db.prepare('SELECT id FROM partners WHERE email = ? AND active = 1').get(email);
+        if (existsU || existsP) return sendJson(res, 409, { error: 'Este e-mail já possui acesso cadastrado.' });
+        const perms = role === 'socio'
+          ? { caixa: true, estoque: true, cadastros: true, config: true }
+          : {
+              caixa: Boolean(body.permissions?.caixa),
+              estoque: Boolean(body.permissions?.estoque),
+              cadastros: Boolean(body.permissions?.cadastros),
+              config: Boolean(body.permissions?.config)
+            };
+        const ts = nowIso();
+        const info = db.prepare('INSERT INTO partners (uid, name, email, phone, role, permissions_json, password_hash, active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)')
+          .run(uid, name, email, phone, role, JSON.stringify(perms), hashSecret(password), ts);
+        return sendJson(res, 201, { ok: true, id: Number(info.lastInsertRowid), name, email, phone, role, permissions: perms });
+      }
+
+      if (pathname.startsWith('/api/partners/') && method === 'DELETE') {
+        const pid = toInt(pathname.split('/')[3], 0);
+        if (pid > 0) db.prepare('UPDATE partners SET active = 0 WHERE id = ? AND uid = ?').run(pid, uid);
+        return sendJson(res, 200, { ok: true });
       }
 
       return sendJson(res, 404, { error: 'API_ENDPOINT_NOT_FOUND' });

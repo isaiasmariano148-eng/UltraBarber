@@ -1272,8 +1272,17 @@
     requestAnimationFrame(tick);
   }
 
-  // Birthday Widget (floating balloons + cake for Owner / Barbers matching today, or preview with Isaías)
+  // Birthday Widget (floating balloons + cake — respects daily X dismiss in localStorage!)
+  function getTodayBdayDismissKey() {
+    const d = new Date();
+    const p = (n) => String(n).padStart(2, '0');
+    return `ub_bday_dismissed_${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  }
   function initBirthdayWidget() {
+    if (localStorage.getItem(getTodayBdayDismissKey()) === '1') {
+      $('birthdayWidget')?.classList.add('hidden');
+      return;
+    }
     const now = new Date();
     const pad = (n) => String(n).padStart(2, '0');
     const todayDDMM = `${pad(now.getDate())}/${pad(now.getMonth() + 1)}`;
@@ -1285,16 +1294,19 @@
     if ($('bdayNames')) $('bdayNames').textContent = names.join(' — ');
     $('birthdayWidget')?.classList.remove('hidden');
   }
-  $('btnCloseBday')?.addEventListener('click', () => $('birthdayWidget')?.classList.add('hidden'));
+  $('btnCloseBday')?.addEventListener('click', () => {
+    localStorage.setItem(getTodayBdayDismissKey(), '1');
+    $('birthdayWidget')?.classList.add('hidden');
+    showToast('✓ Aviso de aniversário ocultado por hoje.');
+  });
 
-  // --- V2.2 Enhancements: Custom SVG Eye Toggles, Password Recovery, Google SSO, Thicker Snow Drift,
-  //     Nexus Neon Shop Styles & Icons, Comanda Pro (Selectors, Instant Filter, Outros, Editable Prices, Discounts, Split Pay & Pix Flow) ---
+  // --- V2.2 / V2.9 Enhancements: Custom SVG Eye Toggles, Password Recovery, Google SSO, Premium Emblems ---
   const SVG_EYE_OPEN = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const SVG_EYE_CLOSED = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
   const SHOP_ICONS_SVG = {
-    mustache: '<svg viewBox="0 0 32 18" width="24" height="14" fill="currentColor"><path d="M16 7.5C13.5 3.2 8.2 1.8 4.2 5.2 2.2 6.9 1.2 9.2 1 11.4c3.4.9 7.2-.2 9.8-2.2 1.7-1.3 3.4-1.3 5.2.8 1.8-2.1 3.5-2.1 5.2-.8 2.6 2 6.4 3.1 9.8 2.2-.2-2.2-1.2-4.5-3.2-6.2-4-3.4-9.3-2-11.8 2.3z"/></svg>',
-    crown: '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M3 18h18v2H3v-2zm0-2l2-9 5 4 2-6 2 6 5-4 2 9H3z"/></svg>',
-    scissors: '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg>',
+    mustache: '<svg viewBox="0 0 40 24" width="32" height="22"><defs><linearGradient id="ubG1" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#fef08a"/><stop offset="50%" stop-color="#f59e0b"/><stop offset="100%" stop-color="#b45309"/></linearGradient></defs><path fill="url(#ubG1)" stroke="#fef9c3" stroke-width="0.9" d="M20 9.5C16.8 3.6 9.8 2 4.8 6.4 2.2 8.7 1.2 12 1.4 15c4.6 1.3 9.4-.2 12.8-2.9 2.2-1.7 4-1.6 5.8 1.2 1.8-2.8 3.6-2.9 5.8-1.2 3.4 2.7 8.2 4.2 12.8 2.9.2-3-.8-6.3-3.4-8.6C30.2 2 23.2 3.6 20 9.5z"/></svg>',
+    crown: '<svg viewBox="0 0 32 28" width="28" height="24"><defs><linearGradient id="ubG2" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#fef08a"/><stop offset="50%" stop-color="#fbbf24"/><stop offset="100%" stop-color="#d97706"/></linearGradient></defs><path fill="url(#ubG2)" stroke="#fffbeb" stroke-width="1" d="M4 21h24v3.5H4V21zm0-2.5L6.5 7l6.2 5.2L16 4l3.3 8.2L25.5 7 28 18.5H4z"/><circle cx="16" cy="14" r="2" fill="#38bdf8"/><circle cx="10" cy="15" r="1.4" fill="#f43f5e"/><circle cx="22" cy="15" r="1.4" fill="#f43f5e"/></svg>',
+    scissors: '<svg viewBox="0 0 28 28" width="26" height="26"><defs><linearGradient id="ubG3" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#e0f2fe"/><stop offset="55%" stop-color="#38bdf8"/><stop offset="100%" stop-color="#f59e0b"/></linearGradient></defs><circle cx="7" cy="7.5" r="3.6" fill="none" stroke="url(#ubG3)" stroke-width="2.4"/><circle cx="7" cy="20.5" r="3.6" fill="none" stroke="url(#ubG3)" stroke-width="2.4"/><path d="M24 5.5L9.8 18M16.5 16.5L24 22.5M9.8 10L14 14" stroke="url(#ubG3)" stroke-width="2.4" stroke-linecap="round"/></svg>',
     none: ''
   };
 
@@ -3134,13 +3146,114 @@
     syncShopPreviewBox();
   });
 
-  // Upgrade Loyalty Insignias with Premium Metallic SVG Crests
-  const CREST_SVG = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3zm0 4.2l1.6 3.24 3.58.52-2.59 2.52.61 3.56L12 14.36l-3.2 1.68.61-3.56-2.59-2.52 3.58-.52L12 6.2z"/></svg>';
+  // V2.9 Vivid Animated 3D Loyalty Insignias (distinct rich emblem per tier!)
+  const INSIGNIA_SVGS = {
+    'tier-0': '<svg viewBox="0 0 24 24" fill="none"><path d="M12 2.5l2.7 5.5 6.1.9-4.4 4.3 1 6.1L12 16.4l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 2.5z" fill="#e0f2fe" stroke="#bae6fd" stroke-width="1.2"/></svg>',
+    'tier-10': '<svg viewBox="0 0 24 24" fill="none"><path d="M12 2L4 5.5v6.2c0 5.1 3.4 9.5 8 10.8 4.6-1.3 8-5.7 8-10.8V5.5L12 2z" fill="#ffedd5" stroke="#fdba74" stroke-width="1.2"/><path d="M12 6.8l1.6 3.2 3.5.5-2.5 2.5.6 3.5L12 14.8l-3.2 1.7.6-3.5-2.5-2.5 3.5-.5L12 6.8z" fill="#ea580c"/></svg>',
+    'tier-20': '<svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="10" r="7" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.4"/><path d="M12 5.4l1.5 3.1 3.4.5-2.5 2.4.6 3.4-3-1.6-3 1.6.6-3.4-2.5-2.4 3.4-.5L12 5.4z" fill="#0284c7"/><path d="M8.5 16.5L7 22l5-2.2L17 22l-1.5-5.5" fill="#38bdf8"/></svg>',
+    'tier-30': '<svg viewBox="0 0 24 24" fill="none"><path d="M3 17.5L5.2 7l5.3 4.4L12 4.5l1.5 6.9L18.8 7 21 17.5H3z" fill="#fffbeb" stroke="#f59e0b" stroke-width="1.2"/><rect x="3" y="19" width="18" height="2.6" rx="1.2" fill="#b45309"/><circle cx="12" cy="13.5" r="1.8" fill="#ef4444"/></svg>',
+    'tier-40': '<svg viewBox="0 0 24 24" fill="none"><polygon points="12,2 21,9 12,22 3,9" fill="#fef08a" stroke="#ffffff" stroke-width="1.3"/><polygon points="12,2 16.5,9 12,22 7.5,9" fill="#38bdf8" opacity="0.85"/><line x1="3" y1="9" x2="21" y2="9" stroke="#ffffff" stroke-width="1.1"/></svg>'
+  };
   const _origGetIns = getClientInsignia;
   getClientInsignia = (visits) => {
     const base = _origGetIns(visits);
-    return { cls: base.cls, label: `${CREST_SVG} ${base.label.replace(/^[★✦◆♛⚡]\s*/, '')}` };
+    const svg = INSIGNIA_SVGS[base.cls] || INSIGNIA_SVGS['tier-0'];
+    const cleanTxt = base.label.replace(/^[★✦◆♛⚡]\s*/, '');
+    return { cls: base.cls, label: `${svg}<span>${cleanTxt}</span>` };
   };
+
+  // V2.9 Home Plan Promo Banner -> jumps straight to Planos & Config
+  $('btnHomeOpenPlans')?.addEventListener('click', () => {
+    const btn = document.querySelector('.tab[data-tab="config"]');
+    if (btn) btn.click();
+    setTimeout(() => $('plansGrid')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120);
+  });
+
+  // V2.9 Stock Search Filter (filters existing products list & quick pick live!)
+  $('stockSearchInput')?.addEventListener('input', () => {
+    const q = ($('stockSearchInput')?.value || '').trim().toLowerCase();
+    document.querySelectorAll('#stockList .list-item').forEach((row) => {
+      row.style.display = !q || row.textContent.toLowerCase().includes(q) ? '' : 'none';
+    });
+    const pick = $('stockQuickPick');
+    if (pick) {
+      Array.from(pick.options).forEach((opt, idx) => {
+        if (idx === 0) return;
+        opt.hidden = Boolean(q && !opt.textContent.toLowerCase().includes(q));
+      });
+    }
+  });
+
+  // V2.9 Partners & Managers (Sócios & Gerentes com permissões e senha própria)
+  $('partnerRole')?.addEventListener('change', () => {
+    $('partnerPermsWrap')?.classList.toggle('hidden', $('partnerRole')?.value !== 'gerente');
+  });
+  async function loadPartnersV29() {
+    const box = $('partnersList');
+    if (!box) return;
+    try {
+      const r = await api('/api/partners');
+      const list = r.partners || [];
+      if (!list.length) {
+        box.innerHTML = '<div class="muted" style="font-size:0.82rem;">Nenhum sócio ou gerente cadastrado ainda.</div>';
+        return;
+      }
+      box.innerHTML = list.map((p) => {
+        const badge = p.role === 'socio' ? '<span class="badge ok">Sócio · Acesso Total</span>' : '<span class="badge">Gerente · Limitado</span>';
+        const perms = p.role === 'socio'
+          ? 'Acesso pleno (igual ao dono)'
+          : [
+              p.permissions?.caixa ? 'Caixa' : '',
+              p.permissions?.estoque ? 'Estoque' : '',
+              p.permissions?.cadastros ? 'Cadastros' : '',
+              p.permissions?.config ? 'Config' : ''
+            ].filter(Boolean).join(', ') || 'Apenas Comanda/Agenda';
+        return `<div class="list-item">
+          <div>
+            <div class="item-title">${esc(p.name)} ${badge}</div>
+            <div class="item-meta">${esc(p.email)}${p.phone ? ` · ${esc(p.phone)}` : ''} · Permissões: ${esc(perms)}</div>
+          </div>
+          <div class="item-actions">
+            <button type="button" class="btn btn-sm btn-danger" data-del-partner="${p.id}">Revogar</button>
+          </div>
+        </div>`;
+      }).join('');
+      box.querySelectorAll('[data-del-partner]').forEach((b) => {
+        b.addEventListener('click', async () => {
+          await api(`/api/partners/${b.getAttribute('data-del-partner')}`, { method: 'DELETE' });
+          showToast('✓ Acesso do sócio/gerente revogado.');
+          loadPartnersV29();
+        });
+      });
+    } catch {}
+  }
+  $('partnerForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await api('/api/partners', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: $('partnerName')?.value.trim(),
+          phone: $('partnerPhone')?.value.trim(),
+          role: $('partnerRole')?.value || 'socio',
+          email: $('partnerEmail')?.value.trim(),
+          password: $('partnerPassword')?.value || '',
+          permissions: {
+            caixa: Boolean($('permCaixa')?.checked),
+            estoque: Boolean($('permEstoque')?.checked),
+            cadastros: Boolean($('permCadastros')?.checked),
+            config: Boolean($('permConfig')?.checked)
+          }
+        })
+      });
+      $('partnerForm')?.reset();
+      $('partnerPermsWrap')?.classList.add('hidden');
+      showToast('✓ Sócio / Gerente cadastrado com senha própria!');
+      loadPartnersV29();
+    } catch (err) {
+      showToast(err.message || 'Erro ao cadastrar sócio/gerente.', true);
+    }
+  });
 
   // Put "Saldo a receber" on its own dedicated line underneath Comissão in #barbersList
   const barberCardObs = new MutationObserver(() => {
@@ -3211,6 +3324,7 @@
     syncSplitPayLabelsAndRemainder();
     renderMonthlyCalendar();
     renderClientsV26();
+    loadPartnersV29();
     loadVerifiedReviewsMarquee();
     setTimeout(applyPlanCycleDiscountUI, 400);
     setInterval(async () => {

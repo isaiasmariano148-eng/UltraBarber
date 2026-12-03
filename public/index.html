@@ -218,7 +218,7 @@
 
     <!-- Navigation Tabs -->
     <nav class="tabs" role="tablist">
-      <button class="tab-btn active" data-tab="comanda" type="button">🛒 Venda / Comanda</button>
+      <button class="tab-btn active" data-tab="comanda" type="button">✂ Serviços</button>
       <button class="tab-btn" data-tab="agenda" type="button">📅 Agenda</button>
       <button class="tab-btn" data-tab="clientes" type="button">👥 Clientes &amp; Fidelidade</button>
       <button class="tab-btn" data-tab="caixa" type="button">💵 Caixa &amp; Comissões</button>
@@ -232,7 +232,7 @@
       <div class="grid-2">
         <div class="card">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
-            <h2 style="margin:0;">Nova Venda / Comanda na Cadeira</h2>
+            <h2 style="margin:0;">Novo Serviço / Atendimento</h2>
             <button id="btnDemoSeed" class="btn btn-sm" type="button">Popular Demo</button>
           </div>
           <!-- 1. Profissional (Barbeiro) — Combobox escuro próprio sem balão branco -->
@@ -303,9 +303,9 @@
         </div>
 
         <div class="card">
-          <h2>Itens da Comanda &amp; Pagamento</h2>
+          <h2>Itens do Serviço &amp; Pagamento</h2>
           <div id="cartItemsList" class="list" style="margin-bottom:10px;">
-            <div class="muted">Escolha serviços ou produtos ao lado para adicionar diretamente à comanda.</div>
+            <div class="muted">Escolha serviços ou produtos ao lado para adicionar diretamente ao atendimento.</div>
           </div>
 
           <!-- Desconto (oculta o campo quando Sem desconto; trava % em 0-100 e R$ no total) -->
@@ -313,7 +313,7 @@
             <div class="discount-head">
               <strong>Desconto</strong>
               <select id="discountScope" class="hidden" style="width:auto;padding:4px 8px;font-size:0.78rem;">
-                <option value="total">Na comanda inteira</option>
+                <option value="total">No serviço inteiro</option>
               </select>
             </div>
             <div class="form-row" style="margin-bottom:0;">
@@ -335,7 +335,7 @@
 
           <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:10px;background:var(--surface-2);border:1px solid var(--gold);margin:10px 0;">
             <div>
-              <strong>TOTAL DA COMANDA:</strong>
+              <strong>TOTAL DO SERVIÇO:</strong>
               <div id="cartDiscountLine" class="muted" style="font-size:0.75rem;"></div>
             </div>
             <span id="cartTotalDisplay" style="font-size:1.38rem;font-weight:900;color:var(--gold);">R$ 0,00</span>
@@ -426,7 +426,7 @@
           </div>
           <div style="display:flex;flex-wrap:wrap;gap:8px;">
             <button id="btnFinishSale" class="btn btn-primary" type="button" style="flex:1;">✓ Concluir Pagamento</button>
-            <button id="btnCartPix" class="btn" type="button">Gerar Pix da Comanda</button>
+            <button id="btnCartPix" class="btn" type="button">Gerar Pix do Serviço</button>
           </div>
           <div id="cartPixBox" class="qr-wrap hidden">
             <div style="font-weight:700;color:#fde047;">⏳ Aguardando Pagamento Pix (Saldo Devedor)</div>

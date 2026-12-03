@@ -3608,7 +3608,7 @@
           <button type="button" class="btn btn-sm ${_topPeriod === 'month' ? 'btn-primary' : ''}" data-tcp-period="month">Do Mês</button>
           <button type="button" class="btn btn-sm ${_topPeriod === 'year' ? 'btn-primary' : ''}" data-tcp-period="year">Do Ano</button>
           <button type="button" class="btn btn-sm ${_topMetric === 'active' ? 'btn-primary' : ''}" data-tcp-metric="active">Mais Ativos</button>
-          <button type="button" class="btn btn-sm ${_topMetric === 'spend' ? 'btn-primary' : ''}" data-tcp-metric="spend">Maior Gasto</button>
+          <button type="button" class="btn btn-sm ${_topMetric === 'spend' ? 'btn-primary' : ''}" data-tcp-metric="spend">Maior Investimento</button>
         </div>
       </div>
       <div class="tcp-grid">${podiumList.map((c, i) => {
@@ -3623,7 +3623,7 @@
         const avHtml = `<img src="${avSrc}" class="tcp-avatar ${isEmblem ? 'tcp-avatar-emblem' : ''}" alt="${esc(c.name)}">`;
         const isCompactName = String(c.name || '').length > 15;
         const statText = _topMetric === 'spend'
-          ? `👑 Destaque Investimento · ${visits} ${visits === 1 ? 'atend.' : 'atend.'}`
+          ? '👑 Destaque Investimento'
           : `✂ ${visits} ${visits === 1 ? 'atendimento' : 'atendimentos'}`;
         return `<div class="tcp-card ${m.cls}" ${c.id ? `data-cli-history="${c.id}"` : ''} title="${c.id ? `Ver histórico de ${esc(c.name)}` : esc(c.name)}">
           ${i === 0 ? '<canvas class="tcp-electric-aura" id="tcpElectricAuraCanvas" aria-hidden="true"></canvas>' : ''}
@@ -4248,10 +4248,14 @@
     if (!grid) return;
     if ($('daySvcDate') && !$('daySvcDate').value) $('daySvcDate').value = _daySvcDateStr;
     const q = ($('daySvcSearch')?.value || '').trim().toLowerCase();
+    const realOpenAll = (state.appointments || []).filter((a) => {
+      const st = String(a.status || 'agendado').toLowerCase();
+      return st !== 'concluido' && st !== 'cancelado';
+    });
     const realDay = (state.appointments || []).filter((a) => String(a.scheduled_at || '').startsWith(_daySvcDateStr));
-    if (v21OwnerDesktopBypass && !(state.appointments && state.appointments.length) && !_demoQueueCache) _demoQueueCache = getDemoDayQueueV32();
+    if (v21OwnerDesktopBypass && !realOpenAll.length && !_demoQueueCache) _demoQueueCache = getDemoDayQueueV32();
     const demoDay = (_demoQueueCache || []).filter((a) => String(a.scheduled_at || '').startsWith(_daySvcDateStr));
-    const source = realDay.length ? realDay : (v21OwnerDesktopBypass && !(state.appointments && state.appointments.length) ? demoDay : []);
+    const source = realDay.length ? realDay : (v21OwnerDesktopBypass && !realOpenAll.length ? demoDay : []);
 
     let filtered = source.filter((a) => {
       const st = String(a.status || 'agendado').toLowerCase();
@@ -4331,7 +4335,7 @@
       : `<div class="muted" style="font-size:0.84rem;grid-column:1/-1;">Nenhum atendimento em <strong>${_daySvcTab === 'active' ? 'Em Execução' : (_daySvcTab === 'done' ? 'Finalizados' : 'Cancelados')}</strong> para ${_daySvcDateStr}.</div>`;
 
     // 2) Separate bottom section: ALWAYS visible & ALWAYS independent of date navigation!
-    const allOpenSource = (state.appointments && state.appointments.length) ? state.appointments : (v21OwnerDesktopBypass ? (_demoQueueCache || []) : []);
+    const allOpenSource = realOpenAll.length ? realOpenAll : (v21OwnerDesktopBypass ? (_demoQueueCache || []) : []);
     const effectiveOverdue = allOpenSource
       .filter((a) => {
         const st = String(a.status || 'agendado').toLowerCase();

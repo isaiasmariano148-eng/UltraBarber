@@ -3570,19 +3570,23 @@
     const localAvatars = JSON.parse(localStorage.getItem('ub_client_avatars') || '{}');
     const clientMap = new Map((state.clients || []).map((cl) => [cl.id, cl]));
     const medals = [
-      { cls: 'rank-1', label: '1º LUGAR · 💎 DIAMANTE', stars: '★★★★★', tag: '🏆 Campeão' },
-      { cls: 'rank-2', label: '2º LUGAR · 👑 OURO', stars: '★★★★★', tag: '🔥 Destaque' },
-      { cls: 'rank-3', label: '3º LUGAR · 🥈 PRATA', stars: '★★★★☆', tag: '⭐ Fiel' }
+      { cls: 'rank-1', label: '1º LUGAR · 💎 DIAMANTE', stars: '★★★★★', tag: '🏆 Campeão', defaultImg: '/podium-crown-1st.jpg' },
+      { cls: 'rank-2', label: '2º LUGAR · 👑 OURO', stars: '★★★★★', tag: '🔥 Destaque', defaultImg: '/podium-trophy-2nd.jpg' },
+      { cls: 'rank-3', label: '3º LUGAR · 🥈 PRATA', stars: '★★★★☆', tag: '⭐ Fiel', defaultImg: '/podium-trophy-3rd.jpg' }
     ];
+    const sideLightningHtml = `
+      <svg class="tcp-side-lightning is-left" viewBox="0 0 64 260" fill="none" aria-hidden="true">
+        <path class="bolt-glow" d="M58 26 L34 54 L46 62 L20 102 L38 110 L14 156 L36 164 L18 208 L44 234"/>
+        <path class="bolt-core" d="M58 26 L34 54 L46 62 L20 102 L38 110 L14 156 L36 164 L18 208 L44 234"/>
+        <path class="bolt-branch" d="M34 54 L14 48 M20 102 L4 94 M36 164 L8 178"/>
+      </svg>
+      <svg class="tcp-side-lightning is-right" viewBox="0 0 64 260" fill="none" aria-hidden="true">
+        <path class="bolt-glow" d="M6 26 L30 54 L18 62 L44 102 L26 110 L50 156 L28 164 L46 208 L20 234"/>
+        <path class="bolt-core" d="M6 26 L30 54 L18 62 L44 102 L26 110 L50 156 L28 164 L46 208 L20 234"/>
+        <path class="bolt-branch" d="M30 54 L50 48 M44 102 L60 94 M28 164 L56 178"/>
+      </svg>`;
     card.classList.remove('hidden');
     card.innerHTML = `
-      <div class="tcp-fireworks" aria-hidden="true">
-        <span class="tcp-fw fw-1">🎆</span>
-        <span class="tcp-fw fw-2">🎇</span>
-        <span class="tcp-fw fw-3">🎆</span>
-        <span class="tcp-fw fw-4">✨</span>
-        <span class="tcp-fw fw-5">✨</span>
-      </div>
       <div class="tcp-head">
         <div class="tcp-title">TOP 3 CLIENTES</div>
         <div class="tcp-controls">
@@ -3598,21 +3602,24 @@
         const cutStyle = (c.notes || fullCli.notes || 'Corte & Barba Clássico').trim();
         const visits = Number(c.period_visits || 0);
         const totalVisits = Number(fullCli.total_visits || visits);
-        const insigBadges = [m.tag];
-        if (totalVisits >= 10) insigBadges.push('💎 VIP 10+');
-        else if (totalVisits >= 5) insigBadges.push('⚡ Frequente');
-        if (Number(c.period_spent_cents || 0) >= 15000) insigBadges.push('👑 Premium');
-        const avSrc = localAvatars[c.id] || c.avatar_data_url || '';
-        const avHtml = avSrc ? `<img src="${avSrc}" class="tcp-avatar" alt="${esc(c.name)}">` : `<div class="tcp-avatar">${esc(String(c.name || '?')[0].toUpperCase())}</div>`;
+        const ins = getClientInsignia(totalVisits);
+        const avSrc = localAvatars[c.id] || c.avatar_data_url || m.defaultImg;
+        const isEmblem = !(localAvatars[c.id] || c.avatar_data_url);
+        const avHtml = `<img src="${avSrc}" class="tcp-avatar ${isEmblem ? 'tcp-avatar-emblem' : ''}" alt="${esc(c.name)}">`;
         return `<div class="tcp-card ${m.cls}" data-cli-history="${c.id}" title="Ver histórico de ${esc(c.name)}">
-          ${i === 0 ? '<span class="tcp-bolts" aria-hidden="true">⚡</span>' : ''}
-          <div class="tcp-badge">${m.label}</div>
-          ${avHtml}
-          <div class="tcp-name">${esc(c.name)}</div>
-          <div class="tcp-cut">✂ ${esc(cutStyle)}</div>
-          <div class="tcp-stars" aria-label="Avaliação">${m.stars}</div>
-          <div class="tcp-insignias">${insigBadges.map((b) => `<span class="tcp-insig-pill">${esc(b)}</span>`).join('')}</div>
-          <div class="tcp-stat">${visits} atend. · ${fmtMoney(c.period_spent_cents)}</div>
+          ${i === 0 ? sideLightningHtml : ''}
+          <div class="tcp-card-body">
+            <div class="tcp-badge">${m.label}</div>
+            ${avHtml}
+            <div class="tcp-name">${esc(c.name)}</div>
+            <div class="tcp-cut">✂ ${esc(cutStyle)}</div>
+            <div class="tcp-stars" aria-label="Avaliação">${m.stars}</div>
+            <div class="tcp-insignias">
+              <span class="client-insignia ${ins.cls}">${ins.label}</span>
+              <span class="tcp-insig-pill">${esc(m.tag)}</span>
+            </div>
+            <div class="tcp-stat">${visits} atend. · ${fmtMoney(c.period_spent_cents)}</div>
+          </div>
         </div>`;
       }).join('')}</div>` : '<div class="muted" style="font-size:0.82rem;text-align:center;">Conclua vendas vinculadas a clientes cadastrados para formar o Pódio Top 3 (Diamante, Ouro e Prata).</div>'}`;
     card.querySelectorAll('[data-tcp-period]').forEach((b) => b.addEventListener('click', () => { _topPeriod = b.dataset.tcpPeriod; renderTopClientsPodiumV30(); }));

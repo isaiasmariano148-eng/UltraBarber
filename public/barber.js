@@ -42,7 +42,7 @@
 
   function printBarberStatementIframeV3211(docTitle, shopName, logoUrl, innerHtml) {
     const safeShop = esc(shopName || 'Barbearia');
-    const safeLogo = esc(logoUrl || '/icon-192.png');
+    const customLogo = (logoUrl && !String(logoUrl).includes('icon-192.png')) ? esc(logoUrl) : '';
     const nowBr = new Date().toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
     const oldFrame = document.getElementById('ubBarberPrintFrame');
     if (oldFrame) oldFrame.remove();
@@ -54,17 +54,17 @@
     doc.open();
     doc.write(`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(docTitle)}</title>
       <style>
-        @page { size: A4; margin: 14mm; }
+        @page { size: A4; margin: 0; }
         * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
-        body { margin: 0; font-family: Arial, Helvetica, sans-serif; color: #111; background: #fff; position: relative; min-height: 260mm; }
-        .wm-layer { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; z-index: 0; opacity: 0.14; text-align: center; }
-        .wm-shop-name { font-size: 28pt; font-weight: 900; letter-spacing: 2px; text-transform: uppercase; color: #111; margin-bottom: 12px; }
-        .wm-logo { width: 175px; height: 175px; object-fit: contain; border-radius: 18px; }
+        body { margin: 0; padding: 15mm; font-family: Arial, Helvetica, sans-serif; color: #111; background: #fff; position: relative; min-height: 297mm; }
+        .wm-layer { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; z-index: 0; opacity: 0.085; text-align: center; padding: 20mm; }
+        .wm-shop-name { font-size: 40pt; font-weight: 900; letter-spacing: 3px; text-transform: uppercase; color: #111; margin-bottom: 14px; line-height: 1.1; }
+        .wm-logo { width: 245px; height: 245px; object-fit: contain; border-radius: 20px; }
         .sheet { position: relative; z-index: 1; }
         .doc-head { display: flex; align-items: center; justify-content: space-between; border-bottom: 2px solid #111; padding-bottom: 10px; margin-bottom: 14px; }
         .shop-left { display: flex; align-items: center; gap: 10px; }
-        .shop-left img { width: 42px; height: 42px; border-radius: 8px; object-fit: cover; border: 1px solid #94a3b8; }
-        .shop-title { font-size: 14pt; font-weight: 800; color: #111; }
+        .shop-left img { width: 44px; height: 44px; border-radius: 8px; object-fit: cover; border: 1px solid #94a3b8; }
+        .shop-title { font-size: 14.5pt; font-weight: 800; color: #111; }
         .doc-sub { font-size: 9pt; color: #444; margin-top: 2px; }
         .ub-corner { display: flex; align-items: center; gap: 6px; font-size: 8.5pt; font-weight: 700; color: #333; }
         .ub-corner img { width: 28px; height: 28px; border-radius: 6px; object-fit: contain; }
@@ -75,12 +75,12 @@
       </style></head><body>
       <div class="wm-layer">
         <div class="wm-shop-name">${safeShop}</div>
-        <img class="wm-logo" src="${safeLogo}" alt="" onerror="this.src='/icon-192.png'">
+        ${customLogo ? `<img class="wm-logo" src="${customLogo}" alt="">` : ''}
       </div>
       <div class="sheet">
         <div class="doc-head">
           <div class="shop-left">
-            <img src="${safeLogo}" alt="" onerror="this.src='/icon-192.png'">
+            ${customLogo ? `<img src="${customLogo}" alt="">` : ''}
             <div>
               <div class="shop-title">${safeShop}</div>
               <div class="doc-sub">${esc(docTitle)} · Emitido em ${esc(nowBr)}</div>

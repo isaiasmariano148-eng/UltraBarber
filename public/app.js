@@ -86,7 +86,18 @@
     if (closeTarget) closeModal(closeTarget.getAttribute('data-close'));
     if (e.target.classList.contains('modal-backdrop')) e.target.classList.add('hidden');
   });
-  $('btnPrintDetail').addEventListener('click', () => window.print());
+  $('btnPrintDetail').addEventListener('click', () => {
+    const title = $('detailModalTitle')?.textContent || 'Documento UltraBarber';
+    const clone = $('detailModalBody')?.cloneNode(true);
+    if (clone) {
+      clone.querySelectorAll('.no-print, .stmt-filter-bar, .print-doc-header, .print-watermark-bg').forEach((el) => el.remove());
+      if (typeof printBrandedDocumentV3210 === 'function') {
+        printBrandedDocumentV3210(title, state.user?.shop_name || 'Barbearia', clone.innerHTML);
+        return;
+      }
+    }
+    window.print();
+  });
 
   $('btnSupport').addEventListener('click', () => {
     openModal('modalSupport');
@@ -1066,7 +1077,9 @@
           $('stmtModeSel')?.addEventListener('change', (ev) => { mode = ev.target.value; renderStatementV325(); });
           $('stmtMonthSel')?.addEventListener('change', (ev) => { selMonth = ev.target.value; renderStatementV325(); });
           $('stmtYearSel')?.addEventListener('change', (ev) => { selYear = ev.target.value; renderStatementV325(); });
-          $('btnPrintBarberStmt')?.addEventListener('click', () => window.print());
+          $('btnPrintBarberStmt')?.addEventListener('click', () => {
+            printBrandedDocumentV3210(`Extrato de Comissões — [${b.barber_code}] ${b.name}`, res.shop_name || state.user?.shop_name || 'Barbearia', innerHtml);
+          });
         }
         renderStatementV325();
         openModal('modalDetail');
@@ -4111,10 +4124,13 @@
       return `${t.getFullYear()}-${p(t.getMonth() + 1)}-${p(t.getDate())}T${p(t.getHours())}:${p(t.getMinutes())}`;
     };
     return [
-      { id: -101, _demo: true, client_name: 'Lucas Ferreira', client_total_visits: 32, barber_name: 'Isaías Mariano', barber_id: state.barbers?.[0]?.id || 1, service_name: 'Corte Degradê + Barba', service_id: state.services?.[0]?.id || 1, service_price_cents: 6500, duration_min: 30, scheduled_at: relTime(-75), status: 'agendado' },
+      { id: -101, _demo: true, client_name: 'Lucas Ferreira', client_total_visits: 32, barber_name: 'Isaías Mariano', barber_id: state.barbers?.[0]?.id || 1, service_name: 'Corte Degradê + Barba', service_id: state.services?.[0]?.id || 1, service_price_cents: 6500, duration_min: 30, scheduled_at: relTime(-145), status: 'agendado' },
+      { id: -105, _demo: true, client_name: 'Matheus Rocha', client_total_visits: 18, barber_name: 'Isaías Mariano', barber_id: state.barbers?.[0]?.id || 1, service_name: 'Corte Navalhado', service_id: state.services?.[0]?.id || 1, service_price_cents: 4500, duration_min: 30, scheduled_at: relTime(-105), status: 'agendado' },
+      { id: -106, _demo: true, client_name: 'Thiago Alves', client_total_visits: 42, barber_name: 'Isaías Mariano', barber_id: state.barbers?.[0]?.id || 1, service_name: 'Barba Terapia + Corte', service_id: state.services?.[0]?.id || 1, service_price_cents: 7000, duration_min: 30, scheduled_at: relTime(-65), status: 'agendado' },
       { id: -102, _demo: true, client_name: 'Rafael Mendes', client_total_visits: 105, barber_name: 'Isaías Mariano', barber_id: state.barbers?.[0]?.id || 1, service_name: 'Combo VIP Navalhado', service_id: state.services?.[0]?.id || 1, service_price_cents: 9000, duration_min: 35, scheduled_at: relTime(-10), status: 'agendado' },
       { id: -103, _demo: true, client_name: 'Bruno Oliveira', client_total_visits: 14, barber_name: 'Isaías Mariano', barber_id: state.barbers?.[0]?.id || 1, service_name: 'Corte Social', service_id: state.services?.[0]?.id || 1, service_price_cents: 4000, duration_min: 30, scheduled_at: relTime(35), status: 'agendado' },
-      { id: -104, _demo: true, client_name: 'Diego Costa', client_total_visits: 68, barber_name: 'Isaías Mariano', barber_id: state.barbers?.[0]?.id || 1, service_name: 'Barba Completa + Sobrancelha', service_id: state.services?.[0]?.id || 1, service_price_cents: 5500, duration_min: 30, scheduled_at: relTime(95), status: 'agendado' }
+      { id: -104, _demo: true, client_name: 'Diego Costa', client_total_visits: 68, barber_name: 'Isaías Mariano', barber_id: state.barbers?.[0]?.id || 1, service_name: 'Barba Completa + Sobrancelha', service_id: state.services?.[0]?.id || 1, service_price_cents: 5500, duration_min: 30, scheduled_at: relTime(90), status: 'agendado' },
+      { id: -107, _demo: true, client_name: 'Gabriel Martins', client_total_visits: 9, barber_name: 'Isaías Mariano', barber_id: state.barbers?.[0]?.id || 1, service_name: 'Corte Clássico Tesoura', service_id: state.services?.[0]?.id || 1, service_price_cents: 4500, duration_min: 30, scheduled_at: relTime(140), status: 'agendado' }
     ];
   }
   function openFinishDayServiceModalV32(ap) {
@@ -4301,8 +4317,8 @@
         cardCls = 'is-done';
         pill = '<span class="nx-status-pill done">● Finalizado</span>';
       } else if (slot.phase === 'overdue') {
-        cardCls = 'is-overdue';
-        pill = '<span class="nx-status-pill overdue">⏰ Encerrar</span>';
+        cardCls = idx === 0 && listPrefix === 'over' ? 'is-overdue is-overdue-first' : 'is-overdue';
+        pill = idx === 0 && listPrefix === 'over' ? '<span class="nx-status-pill overdue">⚡ Finalizar 1º</span>' : '<span class="nx-status-pill overdue">⏰ Encerrar</span>';
       } else if (slot.phase === 'live') {
         cardCls = 'is-live';
         pill = '<span class="nx-status-pill live">● Em Atendimento</span>';
@@ -4310,7 +4326,7 @@
         nextFutureMarked = true;
         pill = '<span class="nx-status-pill next">● Próximo</span>';
       } else {
-        pill = '<span class="nx-status-pill queued">● Aguardando</span>';
+        pill = '<span class="nx-status-pill queued">● Em Espera</span>';
       }
       const ins = getClientInsignia(a.client_total_visits || 0);
       return `<div class="nx-svc-card ${cardCls}">
@@ -4573,6 +4589,70 @@
   if ($('barbersList')) barberCardObs.observe($('barbersList'), { childList: true });
 
   // === UltraBarber v3.2.5: Branded Print Shell (Watermark + Corner Badge), Receivables (Fiado), Completed Service Print & Smart Multi-Shop Filter ===
+  // === UltraBarber v3.2.10: Bulletproof Standalone Print (NEVER Blank! Centered Color Logo + Shop Name Watermark + UltraBarber Corner Badge) ===
+  function printBrandedDocumentV3210(docTitle, shopName, innerHtml) {
+    const logoUrl = state.user?.logo_data_url || localStorage.getItem('ub_shop_logo') || '/icon-192.png';
+    const safeShop = esc(shopName || state.user?.shop_name || 'Minha Barbearia');
+    const nowBr = new Date().toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+    const oldFrame = document.getElementById('ubPrintIframeV3210');
+    if (oldFrame) oldFrame.remove();
+    const iframe = document.createElement('iframe');
+    iframe.id = 'ubPrintIframeV3210';
+    iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;';
+    document.body.appendChild(iframe);
+    const doc = iframe.contentWindow.document;
+    doc.open();
+    doc.write(`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(docTitle)}</title>
+      <style>
+        @page { size: A4; margin: 14mm; }
+        * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+        body { margin: 0; font-family: Arial, Helvetica, sans-serif; color: #111; background: #fff; position: relative; min-height: 260mm; }
+        .wm-layer { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; z-index: 0; opacity: 0.14; text-align: center; }
+        .wm-shop-name { font-size: 28pt; font-weight: 900; letter-spacing: 2px; text-transform: uppercase; color: #111; margin-bottom: 12px; }
+        .wm-logo { width: 175px; height: 175px; object-fit: contain; border-radius: 18px; }
+        .sheet { position: relative; z-index: 1; }
+        .doc-head { display: flex; align-items: center; justify-content: space-between; border-bottom: 2px solid #111; padding-bottom: 10px; margin-bottom: 14px; }
+        .shop-left { display: flex; align-items: center; gap: 10px; }
+        .shop-left img { width: 42px; height: 42px; border-radius: 8px; object-fit: cover; border: 1px solid #94a3b8; }
+        .shop-title { font-size: 14pt; font-weight: 800; color: #111; }
+        .doc-sub { font-size: 9pt; color: #444; margin-top: 2px; }
+        .ub-corner { display: flex; align-items: center; gap: 6px; font-size: 8.5pt; font-weight: 700; color: #333; }
+        .ub-corner img { width: 28px; height: 28px; border-radius: 6px; object-fit: contain; }
+        h4 { margin: 14px 0 6px; font-size: 10.5pt; text-transform: uppercase; border-bottom: 1px solid #cbd5e1; padding-bottom: 3px; color: #111; }
+        .list { display: flex; flex-direction: column; gap: 5px; }
+        .list-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 9.5pt; color: #111; background: rgba(255,255,255,0.72); }
+        .muted { color: #475569; font-size: 9pt; }
+        .badge { display: inline-block; padding: 2px 7px; border-radius: 999px; border: 1px solid #111; font-size: 8pt; font-weight: 700; }
+      </style></head><body>
+      <div class="wm-layer">
+        <div class="wm-shop-name">${safeShop}</div>
+        <img class="wm-logo" src="${esc(logoUrl)}" alt="" onerror="this.src='/icon-192.png'">
+      </div>
+      <div class="sheet">
+        <div class="doc-head">
+          <div class="shop-left">
+            <img src="${esc(logoUrl)}" alt="" onerror="this.src='/icon-192.png'">
+            <div>
+              <div class="shop-title">${safeShop}</div>
+              <div class="doc-sub">${esc(docTitle)} · Emitido em ${esc(nowBr)}</div>
+            </div>
+          </div>
+          <div class="ub-corner">
+            <span>UltraBarber</span>
+            <img src="/icon-192.png" alt="UltraBarber">
+          </div>
+        </div>
+        ${innerHtml}
+      </div></body></html>`);
+    doc.close();
+    setTimeout(() => {
+      try {
+        iframe.contentWindow.focus();
+        iframe.contentWindow.print();
+      } catch { window.print(); }
+    }, 260);
+  }
+
   function buildBrandedPrintShellV325(docTitle, shopName, innerHtml) {
     const logoUrl = state.user?.logo_data_url || localStorage.getItem('ub_shop_logo') || '/icon-192.png';
     const safeShop = esc(shopName || state.user?.shop_name || 'Minha Barbearia');
@@ -4619,8 +4699,106 @@
         <button type="button" class="btn btn-sm" data-close="modalDetail">Fechar</button>
       </div>
       ${buildBrandedPrintShellV325('Comprovante de Atendimento Finalizado', state.user?.shop_name, innerHtml)}`;
-    $('btnPrintSvcNow')?.addEventListener('click', () => window.print());
+    $('btnPrintSvcNow')?.addEventListener('click', () => printBrandedDocumentV3210(`Comprovante — ${ap.client_name || 'Atendimento'}`, state.user?.shop_name, innerHtml));
     openModal('modalDetail');
+  }
+
+  function initCarouselArrowsAndDragV3210() {
+    const wire = (gridId, leftId, rightId) => {
+      const g = $(gridId);
+      if (!g || g.dataset.v3210ScrollBound) return;
+      g.dataset.v3210ScrollBound = '1';
+      $(leftId)?.addEventListener('click', () => g.scrollBy({ left: -290, behavior: 'smooth' }));
+      $(rightId)?.addEventListener('click', () => g.scrollBy({ left: 290, behavior: 'smooth' }));
+      let isDown = false, startX = 0, scrollL = 0;
+      g.addEventListener('mousedown', (e) => {
+        if (e.target.closest('button, a, input, select')) return;
+        isDown = true; startX = e.pageX - g.offsetLeft; scrollL = g.scrollLeft;
+      });
+      window.addEventListener('mouseup', () => { isDown = false; });
+      g.addEventListener('mousemove', (e) => {
+        if (!isDown) return;
+        e.preventDefault();
+        g.scrollLeft = scrollL - (e.pageX - g.offsetLeft - startX) * 1.25;
+      });
+    };
+    wire('dayServicesGrid', 'btnDayScrollLeft', 'btnDayScrollRight');
+    wire('overdueServicesGrid', 'btnOverScrollLeft', 'btnOverScrollRight');
+  }
+
+  let _planEntTimer = null;
+  let _planMasterRaf = null;
+  function initPlanCardsFxV3210() {
+    const masterCard = document.querySelector('#plansGrid .plan-card.plan-tier-master');
+    if (masterCard && !masterCard.querySelector('.plan-fx-canvas')) {
+      const cv = document.createElement('canvas');
+      cv.className = 'plan-fx-canvas is-fireworks';
+      masterCard.prepend(cv);
+      const ctx = cv.getContext('2d');
+      const sparks = [];
+      let lastBurst = 0;
+      const tick = (ts) => {
+        if (!document.body.contains(cv)) return;
+        const W = cv.clientWidth || 240, H = cv.clientHeight || 340;
+        if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+        ctx.clearRect(0, 0, W, H);
+        if (ts - lastBurst > 1300) {
+          lastBurst = ts;
+          const bx = W * (0.2 + Math.random() * 0.6), by = H * (0.1 + Math.random() * 0.22);
+          const cols = ['#fde047', '#f59e0b', '#ffffff', '#fbbf24'];
+          const col = cols[Math.floor(Math.random() * cols.length)];
+          for (let i = 0; i < 14; i++) {
+            const a = (Math.PI * 2 * i) / 14;
+            const sp = 0.6 + Math.random() * 1.5;
+            sparks.push({ x: bx, y: by, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 1, col });
+          }
+        }
+        for (let i = sparks.length - 1; i >= 0; i--) {
+          const s = sparks[i];
+          s.x += s.vx; s.y += s.vy; s.vy += 0.025; s.life -= 0.02;
+          if (s.life <= 0) { sparks.splice(i, 1); continue; }
+          ctx.globalAlpha = s.life * 0.85;
+          ctx.fillStyle = s.col;
+          ctx.beginPath(); ctx.arc(s.x, s.y, 1.5, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+        _planMasterRaf = requestAnimationFrame(tick);
+      };
+      if (_planMasterRaf) cancelAnimationFrame(_planMasterRaf);
+      _planMasterRaf = requestAnimationFrame(tick);
+    }
+
+    const entCard = document.querySelector('#plansGrid .plan-card.plan-tier-enterprise');
+    if (entCard && !entCard.querySelector('.plan-fx-canvas')) {
+      const cv = document.createElement('canvas');
+      cv.className = 'plan-fx-canvas is-electric';
+      entCard.prepend(cv);
+      const ctx = cv.getContext('2d');
+      const draw = () => {
+        if (!document.body.contains(cv)) { clearInterval(_planEntTimer); return; }
+        const W = cv.clientWidth || 268, H = cv.clientHeight || 368;
+        if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+        ctx.clearRect(0, 0, W, H);
+        const pad = 14;
+        for (let k = 0; k < 4; k++) {
+          const isL = k % 2 === 0;
+          const x1 = isL ? pad : W - pad;
+          const outX = isL ? pad - (5 + Math.random() * 8) : W - pad + (5 + Math.random() * 8);
+          const y1 = pad + 20 + Math.random() * (H - pad * 2 - 60);
+          const y2 = y1 + 26 + Math.random() * 40;
+          ctx.beginPath(); ctx.moveTo(x1, y1);
+          ctx.lineTo(outX, (y1 + y2) / 2); ctx.lineTo(x1, y2);
+          ctx.strokeStyle = 'rgba(192, 132, 252, 0.8)'; ctx.lineWidth = 2.2;
+          ctx.shadowColor = '#38bdf8'; ctx.shadowBlur = 10; ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(x1, y1);
+          ctx.lineTo(outX, (y1 + y2) / 2); ctx.lineTo(x1, y2);
+          ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1; ctx.stroke();
+        }
+      };
+      draw();
+      if (_planEntTimer) clearInterval(_planEntTimer);
+      _planEntTimer = setInterval(draw, 130);
+    }
   }
 
   function renderReceivablesV325() {
@@ -4798,9 +4976,10 @@
     checkVersionPolicyV30();
     startNexusResilientConnectorV31();
     initDayServicesV32();
+    initCarouselArrowsAndDragV3210();
     loadOwnerSecurityAlertsV321();
     loadVerifiedReviewsMarquee();
-    setTimeout(applyPlanCycleDiscountUI, 400);
+    setTimeout(() => { applyPlanCycleDiscountUI(); initPlanCardsFxV3210(); }, 450);
     setInterval(async () => {
       try {
         const r = await fetch('/health', { cache: 'no-store' });

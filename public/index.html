@@ -463,19 +463,27 @@
           </div>
           <input id="daySvcSearch" type="search" placeholder="🔍 Buscar cliente, barbeiro ou serviço..." style="max-width:260px;font-size:0.82rem;">
         </div>
-        <div id="dayServicesGrid" class="nexus-agent-cards-grid"></div>
+        <div class="nx-carousel-wrap">
+          <button id="btnDayScrollLeft" type="button" class="nx-scroll-arrow is-left" aria-label="Rolar para esquerda">‹</button>
+          <div id="dayServicesGrid" class="nexus-agent-cards-grid"></div>
+          <button id="btnDayScrollRight" type="button" class="nx-scroll-arrow is-right" aria-label="Rolar para direita">›</button>
+        </div>
         <div class="day-svc-rule-note">ℹ️ <strong>Ordem da Fila:</strong> Finalize ou cancele os serviços anteriores já concluídos e encerrados antes de concluir os próximos (limite máximo de <strong>5</strong> encerrados em aberto).</div>
       </div>
 
-      <!-- SERVIÇOS ENCERRADOS AGUARDANDO FINALIZAR / CANCELAR (SEMPRE VISÍVEL ABAIXO DE SERVIÇOS DO DIA E ANTES DE ÚLTIMOS SERVIÇOS) -->
+      <!-- SERVIÇOS ENCERRADOS AGUARDANDO FINALIZAR / CANCELAR (SEMPRE VISÍVEL ABAIXO DE SERVIÇOS E ANTES DE ÚLTIMOS SERVIÇOS) -->
       <div class="card" id="overdueServicesCard" style="border-color:rgba(245,158,11,0.55);">
         <div class="day-svc-head" style="margin-bottom:8px;">
           <div>
             <h2 style="margin:0;color:#fde047;font-size:1rem;">⏰ Concluídos — Aguardando Finalizar ou Cancelar (<span id="overdueCountBadge">0</span>/5)</h2>
-            <p class="muted" style="font-size:0.76rem;margin:2px 0 0;">Finalize ou cancele na ordem acima para liberar a finalização dos atendimentos seguintes.</p>
+            <p class="muted" style="font-size:0.76rem;margin:2px 0 0;">Finalize ou cancele na ordem (o primeiro pulsa mais forte) para liberar a fila automaticamente.</p>
           </div>
         </div>
-        <div id="overdueServicesGrid" class="nexus-agent-cards-grid"></div>
+        <div class="nx-carousel-wrap">
+          <button id="btnOverScrollLeft" type="button" class="nx-scroll-arrow is-left" aria-label="Rolar concluídos para esquerda">‹</button>
+          <div id="overdueServicesGrid" class="nexus-agent-cards-grid"></div>
+          <button id="btnOverScrollRight" type="button" class="nx-scroll-arrow is-right" aria-label="Rolar concluídos para direita">›</button>
+        </div>
       </div>
 
       <div class="card">
@@ -1399,7 +1407,7 @@
       <div class="ub-footer-actions">
         <button id="btnOpenInstallModal" class="btn btn-sm btn-primary" type="button">⬇ Instalar Aplicativo (Desktop / Celular)</button>
         <button id="btnOpenSupportTicket" class="btn btn-sm" type="button">💬 Suporte &amp; Atendimento Nexus IA</button>
-        <button id="btnInstallPwa" class="hidden" type="button"></button>
+        <button id="btnInstallPwa" class="hidden" style="display:none !important;" type="button" aria-hidden="true"></button>
       </div>
       <div class="ub-footer-copy">
         © 2026 <strong>UltraBarber · Nexus IA</strong> — Todos os direitos reservados.

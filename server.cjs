@@ -831,7 +831,7 @@ function serveStatic(req, res, urlPath) {
     securityHeaders(res, 'application/json; charset=utf-8');
     res.setHeader('Cache-Control', 'public, max-age=3600');
     res.writeHead(200);
-    const fps = String(process.env.TWA_SHA256_FINGERPRINTS || '48:D6:B8:DD:D9:85:2E:5A:B4:E2:26:C4:5E:37:0A:8A:83:A3:7A:FC:DC:7B:BC:1A:E6:B4:7D:2E:B9:EC:43:5D')
+    const fps = String(process.env.TWA_SHA256_FINGERPRINTS || 'CE:CD:CE:25:DC:AE:C5:61:92:60:F4:2D:ED:88:7C:59:86:78:20:31:C3:48:E6:E7:66:02:AD:11:80:5C:FB:13,48:D6:B8:DD:D9:85:2E:5A:B4:E2:26:C4:5E:37:0A:8A:83:A3:7A:FC:DC:7B:BC:1A:E6:B4:7D:2E:B9:EC:43:5D')
       .split(',').map((s) => s.trim()).filter(Boolean);
     return res.end(JSON.stringify([{
       relation: ['delegate_permission/common.handle_all_urls'],

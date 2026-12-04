@@ -456,10 +456,9 @@
         </div>
         <div class="day-svc-toolbar">
           <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-            <button id="btnDayPrev" type="button" class="btn btn-sm">← Dia Anterior</button>
+            <button id="btnDayToday" type="button" class="btn btn-sm">Hoje</button>
             <input id="daySvcDate" type="date" style="max-width:155px;font-size:0.82rem;">
             <button id="btnDayNext" type="button" class="btn btn-sm">Próximo Dia →</button>
-            <button id="btnDayToday" type="button" class="btn btn-sm">Hoje</button>
           </div>
           <input id="daySvcSearch" type="search" placeholder="🔍 Buscar cliente, barbeiro ou serviço..." style="max-width:260px;font-size:0.82rem;">
         </div>
@@ -468,7 +467,7 @@
           <div id="dayServicesGrid" class="nexus-agent-cards-grid"></div>
           <button id="btnDayScrollRight" type="button" class="nx-scroll-arrow is-right" aria-label="Rolar para direita">›</button>
         </div>
-        <div class="day-svc-rule-note">ℹ️ <strong>Ordem da Fila:</strong> Finalize ou cancele os serviços anteriores já concluídos e encerrados antes de concluir os próximos (limite máximo de <strong>5</strong> encerrados em aberto).</div>
+        <div class="day-svc-rule-note">ℹ️ <strong>Ordem Correta da Fila:</strong> Finalize ou cancele os serviços anteriores já concluídos na ordem correta (do mais antigo para o mais recente) antes de finalizar os próximos.</div>
       </div>
 
       <!-- SERVIÇOS ENCERRADOS AGUARDANDO FINALIZAR / CANCELAR (SEMPRE VISÍVEL ABAIXO DE SERVIÇOS E ANTES DE ÚLTIMOS SERVIÇOS) -->

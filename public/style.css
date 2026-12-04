@@ -1787,6 +1787,7 @@ input[type="number"] {
   overflow: visible;
 }
 
+/* === Pódio v3.2.12: Placas em Alto Relevo com Recorte Chanfrado (Borda Diamante) + Todos os 3 Pulsando === */
 .tcp-card {
   position: relative;
   display: flex;
@@ -1796,13 +1797,23 @@ input[type="number"] {
   text-align: center;
   width: 224px;
   min-height: 238px;
-  padding: 14px 14px 12px;
-  border-radius: 18px;
-  border: 2px solid rgba(255, 255, 255, 0.2);
-  background: #16111b;
+  padding: 15px 14px 13px;
+  border-radius: 6px;
+  clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 10px, 100% calc(100% - 10px), calc(100% - 10px) 100%, 10px 100%, 0 calc(100% - 10px), 0 10px);
+  border: 2px solid rgba(250, 204, 21, 0.55);
+  background: #141219;
   cursor: pointer;
   transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.24s ease, border-color 0.24s ease;
   overflow: hidden;
+}
+.tcp-card::before {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  pointer-events: none;
+  z-index: 1;
+  border: 1px solid rgba(254, 240, 138, 0.28);
+  clip-path: polygon(8px 0, calc(100% - 8px) 0, 100% 8px, 100% calc(100% - 8px), calc(100% - 8px) 100%, 8px 100%, 0 calc(100% - 8px), 0 8px);
 }
 .tcp-card-body {
   position: relative;
@@ -1820,30 +1831,48 @@ input[type="number"] {
   z-index: 5;
 }
 
-/* 1º LUGAR (CENTRO — MAIS ALTO, DOURADO VIP OURO RADIANTE + AURA ELÉTRICA ANIMADA POR TRÁS DAS BORDAS) */
+/* 1º LUGAR (CENTRO — PLACA CHANFRADA ALTO RELEVO OBSIDIANA + DOURADO NEON CHAMATIVO + PULSO + RAIOS ELÉTRICOS) */
+@keyframes tcpRank1GoldPulse {
+  0%, 100% {
+    box-shadow: 0 0 22px rgba(250, 204, 21, 0.48), 0 0 40px rgba(56, 189, 248, 0.2), inset 0 0 18px rgba(250, 204, 21, 0.24);
+    border-color: #facc15;
+  }
+  50% {
+    box-shadow: 0 0 36px rgba(254, 240, 138, 0.85), 0 0 56px rgba(250, 204, 21, 0.45), inset 0 0 28px rgba(250, 204, 21, 0.42);
+    border-color: #fef9c3;
+  }
+}
 .tcp-card.rank-1 {
   order: 2;
   width: 266px;
   min-height: 296px;
   padding: 16px 16px 14px;
-  background: linear-gradient(155deg, #ca8a04 0%, #a16207 34%, #422006 76%, #1c1004 100%);
-  border: 2.5px solid #fef08a;
-  box-shadow: 0 0 28px rgba(250, 204, 21, 0.55), 0 0 44px rgba(56, 189, 248, 0.25), inset 0 1px 18px rgba(254, 240, 138, 0.35);
+  clip-path: none;
+  border-radius: 10px;
+  background: radial-gradient(circle at 50% 24%, rgba(250, 204, 21, 0.26) 0%, #171308 46%, #09090d 100%);
+  border: 2.5px solid #facc15;
+  animation: tcpRank1GoldPulse 2.3s ease-in-out infinite;
   overflow: visible;
   z-index: 3;
+}
+.tcp-card.rank-1::before {
+  inset: 4px;
+  border: 1.5px solid rgba(254, 240, 138, 0.55);
+  box-shadow: inset 0 1px 10px rgba(250, 204, 21, 0.35);
+  z-index: 2;
 }
 .tcp-card.rank-1::after {
   content: '';
   position: absolute;
   inset: 0;
-  border-radius: 15.5px;
-  background: linear-gradient(155deg, #ca8a04 0%, #854d0e 36%, #3b1d06 78%, #180d03 100%);
+  border-radius: 8px;
+  clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 10px, 100% calc(100% - 10px), calc(100% - 10px) 100%, 10px 100%, 0 calc(100% - 10px), 0 10px);
+  background: radial-gradient(circle at 50% 24%, rgba(250, 204, 21, 0.26) 0%, #171308 46%, #09090d 100%);
   z-index: 1;
   pointer-events: none;
 }
 .tcp-card.rank-1:hover {
   transform: translateY(-10px) scale(1.035);
-  box-shadow: 0 0 38px rgba(250, 204, 21, 0.72), 0 0 54px rgba(103, 232, 249, 0.38);
 }
 
 /* Canvas de faíscas elétricas sutis e vivas saindo apenas pelas beiradinhas atrás do 1º Lugar */
@@ -2360,6 +2389,30 @@ body.is-twa-mode [data-open-support-only] {
 .fiado-outros-highlight {
   border-color: #f59e0b !important;
   box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.25) !important;
+}
+.ub-trust-footer {
+  margin: 18px auto 24px;
+  max-width: 1180px;
+  padding: 0 16px;
+  text-align: center;
+}
+.ub-trust-pills {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.ub-trust-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #cbd5e1;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.28);
 }
 @media print {
   .no-print, .stmt-filter-bar, .modal-head .btn, .topbar, .tabs, .status-banner, main {

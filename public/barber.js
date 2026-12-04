@@ -379,8 +379,22 @@
       }
       lastPortalData = data;
       if (data.shop && data.shop.theme) document.body.setAttribute('data-theme', data.shop.theme);
-      $('portalShopName').textContent = `${data.shop.name} · ${data.barber.name}`;
-      $('portalBarberSub').textContent = `Código: ${data.barber.barber_code} · Comissão: ${data.barber.commission_pct}% · Somente Leitura`;
+      // Apply EXACT same barbershop title style/font/color as main panel + show Barber's FULL name cleanly
+      const shopTitleEl = $('portalShopName');
+      if (shopTitleEl) {
+        shopTitleEl.textContent = data.shop.name || 'Minha Barbearia';
+        try {
+          const prefs = JSON.parse(localStorage.getItem('ub_shop_style_prefs') || '{}');
+          if (prefs.font) shopTitleEl.style.fontFamily = prefs.font;
+          if (prefs.size) shopTitleEl.style.fontSize = prefs.size;
+          const solidCol = localStorage.getItem('ub_custom_solid_color');
+          if (solidCol) {
+            shopTitleEl.style.background = 'none';
+            shopTitleEl.style.color = solidCol;
+          }
+        } catch {}
+      }
+      $('portalBarberSub').textContent = `Barbeiro: ${data.barber.name} · Código: ${data.barber.barber_code} · Comissão: ${data.barber.commission_pct}%`;
       if (data.shop.logo_data_url) {
         $('shopLogoImg').src = data.shop.logo_data_url;
         $('shopLogoImg').classList.remove('hidden');
@@ -436,6 +450,44 @@
     }
   }
 
+  async function loadBarberPlansShowcaseV3212() {
+    const grid = $('barberPlansGrid');
+    if (!grid) return;
+    const isTwa = location.search.includes('twa=1') || (document.referrer && document.referrer.startsWith('android-app://')) || localStorage.getItem('ub_twa_mode') === '1';
+    if (isTwa) { $('barberPlansPromoCard')?.classList.add('hidden'); return; }
+    try {
+      const r = await api('/api/plans');
+      const plans = r.plans || [];
+      if (!plans.length) return;
+      const tierCls = (id) => {
+        const s = String(id || '').toLowerCase();
+        if (s.includes('free')) return 'plan-tier-free';
+        if (s.includes('enterprise') || s.includes('rede')) return 'plan-tier-enterprise';
+        if (s.includes('master')) return 'plan-tier-master';
+        return 'plan-tier-pro';
+      };
+      const isMobile = /Android|iPhone|iPad/i.test(navigator.userAgent);
+      grid.innerHTML = plans.map((p) => {
+        const isFree = String(p.id || '').toLowerCase().includes('free');
+        const targetHref = isFree && isMobile
+          ? 'https://play.google.com/store/apps/details?id=br.com.nexus.ultrabarber.twa'
+          : `/?signup=1&plan=${encodeURIComponent(p.id || 'pro')}`;
+        const ctaLabel = isFree
+          ? (isMobile ? '▶ Instalar Grátis (Google Play)' : '✨ Criar Minha Barbearia Grátis')
+          : '🚀 Adquirir para Minha Barbearia';
+        const priceTxt = p.price_cents > 0 ? `${fmtMoney(p.price_cents)}/mês` : 'Grátis (15 dias)';
+        return `<div class="plan-card ${tierCls(p.id)}" style="padding:12px;">
+          <div>
+            <div style="font-weight:800;font-size:0.94rem;">${esc(p.name)}</div>
+            <div class="plan-price" style="font-size:1.12rem;margin:4px 0;">${esc(priceTxt)}</div>
+            <p class="muted" style="font-size:0.74rem;margin:0 0 8px;">${esc(p.description || 'Conta própria independente para sua barbearia.')}</p>
+          </div>
+          <a href="${targetHref}" ${isFree && isMobile ? 'target="_blank" rel="noopener"' : ''} class="btn btn-sm btn-primary" style="width:100%;text-align:center;">${ctaLabel}</a>
+        </div>`;
+      }).join('');
+    } catch {}
+  }
+
   // Zero-F5 Live Auto-Update on Barber Portal too!
   let _bKnownHash = null;
   setInterval(async () => {
@@ -449,4 +501,5 @@
   }, 4000);
 
   loadPortal();
+  loadBarberPlansShowcaseV3212();
 })();

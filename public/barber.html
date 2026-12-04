@@ -146,7 +146,28 @@
       <h2>✂ Minhas Vendas &amp; Comissões (Tempo Real — Somente Leitura)</h2>
       <div id="bSalesList" class="list"></div>
     </div>
+
+    <!-- Planos UltraBarber para o próprio barbeiro abrir sua barbearia (sempre sincronizado, oculto no modo TWA Play Billing) -->
+    <div id="barberPlansPromoCard" class="card no-print" style="margin-top:14px;border-color:rgba(250,204,21,0.38);">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+        <div>
+          <h2 style="margin:0;">🚀 Quer o UltraBarber para sua própria barbearia?</h2>
+          <p class="muted" style="margin:2px 0 0;font-size:0.82rem;">Adquira seu próprio plano independente (mesmo se abrir seu salão amanhã). Teste grátis ou instale no Google Play.</p>
+        </div>
+        <a href="https://play.google.com/store/apps/details?id=br.com.nexus.ultrabarber.twa" target="_blank" rel="noopener" class="btn btn-sm btn-primary">▶ Google Play</a>
+      </div>
+      <div id="barberPlansGrid" class="grid-4"></div>
+    </div>
   </main>
+
+  <footer class="ub-trust-footer no-print">
+    <div class="ub-trust-pills">
+      <span class="ub-trust-pill">🔒 HTTPS / TLS Seguro</span>
+      <span class="ub-trust-pill">🛡 Conformidade LGPD</span>
+      <span class="ub-trust-pill">☁ Cofre Cloud SHA-256</span>
+      <span class="ub-trust-pill">📱 Google Play Ready</span>
+    </div>
+  </footer>
 
   <!-- MODAL: IMPRIMIR EXTRATO COM FILTRO DE PERIODO (DIAS / MULTI-MESES / ANO / COMPLETO) -->
   <div id="barberPrintModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">

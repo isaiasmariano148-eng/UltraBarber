@@ -4818,6 +4818,44 @@
     openModal('modalDetail');
   }
 
+  function initSelfServiceSupportChatV3216() {
+    const ANSWERS = {
+      financeiro: '<strong>💳 Pagamento &amp; Planos:</strong><br>• O plano <strong>Free</strong> libera 15 dias completos grátis para testar.<br>• Planos pagos (<strong>Pro</strong>, <strong>Pro Master</strong> e <strong>Empresas</strong>) funcionam via Pix Oficial ou cobrança recorrente no valor exato do período (sem parcelamento no cartão).<br>• Se houve falha no pagamento ou comprovante pendente, clique em <em>Não — Abrir Reclamação</em> informando a data e o e-mail da conta.',
+      desconto: '<strong>🏷️ Descontos &amp; Upgrade de Plano:</strong><br>• <strong>Semestral:</strong> 10% OFF automático (cobrança única a cada 6 meses).<br>• <strong>Anual:</strong> 18% OFF automático (cobrança única a cada 12 meses).<br>• Para aumentar seu plano, acesse <strong>Planos &amp; Config</strong> e selecione o novo plano desejado.',
+      fila: '<strong>✂ Fila, Serviços &amp; Fiado:</strong><br>• Em <strong>Serviços</strong>, finalize ou cancele os atendimentos encerrados na ordem correta (o 1º pulsa mais forte).<br>• Vendas em <strong>Fiado (Pendente)</strong> vencem automaticamente em 30 dias e aparecem em <strong>Caixa &amp; Comissões → Débitos a Receber</strong> com botão <em>Quitar</em> e cobrança pronta no WhatsApp.',
+      barbeiro: '<strong>🔐 Senha &amp; Portal do Barbeiro:</strong><br>• O barbeiro entra em <strong>/barber</strong> usando E-mail, CPF, Telefone ou QR Code + senha pessoal.<br>• Se esqueceu a senha, clique em <em>Esqueci minha senha</em> no portal do barbeiro — o código vai para o e-mail cadastrado e o dono recebe um alerta automático de segurança.',
+      impressao: '<strong>🖨 Impressão &amp; Extrato:</strong><br>• Clique em <strong>🖨 Extrato</strong> (no Caixa ou no Portal do Barbeiro) e escolha <em>Escolher Meses</em> (1 ou vários meses), <em>De Dia X até Dia Y</em>, <em>Ano Todo</em> ou <em>Completo</em>.<br>• O documento imprime em A4 limpo com a marca d’água da barbearia e sem endereço de servidor.'
+    };
+    document.querySelectorAll('[data-sup-topic]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const key = btn.getAttribute('data-sup-topic');
+        if ($('supAutoAnswerText')) $('supAutoAnswerText').innerHTML = ANSWERS[key] || '';
+        $('supAutoAnswerBox')?.classList.remove('hidden');
+        $('supportTicketForm')?.classList.add('hidden');
+      });
+    });
+    $('btnSupResolvedYes')?.addEventListener('click', () => {
+      $('supAutoAnswerBox')?.classList.add('hidden');
+      closeModal('modalSupportChat');
+      showToast('😊 Que ótimo! Ficamos felizes em ajudar.');
+    });
+    const showForm = () => {
+      $('supAutoAssistant')?.classList.add('hidden');
+      $('supportTicketForm')?.classList.remove('hidden');
+    };
+    $('btnSupResolvedNo')?.addEventListener('click', showForm);
+    $('btnSupDirectComplaint')?.addEventListener('click', showForm);
+    $('btnSupBackFaq')?.addEventListener('click', () => {
+      $('supportTicketForm')?.classList.add('hidden');
+      $('supAutoAssistant')?.classList.remove('hidden');
+    });
+    $('btnOpenSupportTicket')?.addEventListener('click', () => {
+      $('supAutoAssistant')?.classList.remove('hidden');
+      $('supAutoAnswerBox')?.classList.add('hidden');
+      $('supportTicketForm')?.classList.add('hidden');
+    });
+  }
+
   function initCarouselArrowsAndDragV3210() {
     if (window.__ubCarouselV3215Bound) return;
     window.__ubCarouselV3215Bound = true;
@@ -5079,6 +5117,7 @@
     startNexusResilientConnectorV31();
     initDayServicesV32();
     initCarouselArrowsAndDragV3210();
+    initSelfServiceSupportChatV3216();
     loadOwnerSecurityAlertsV321();
     loadVerifiedReviewsMarquee();
     setTimeout(() => { applyPlanCycleDiscountUI(); initPlanCardsFxV3210(); }, 450);

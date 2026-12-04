@@ -1421,15 +1421,33 @@
     </div>
   </footer>
 
-  <!-- MODAL: ATENDIMENTO AO CLIENTE -> ENCAMINHA DIRETO PARA NEXUS COLLAB HUB (MULTI-IA) -->
+  <!-- MODAL: ATENDIMENTO AO CLIENTE -> CHAT INTERATIVO AUTOMATICO + ESCALONAMENTO NEXUS IA -->
   <div id="modalSupportChat" class="modal-backdrop hidden" role="dialog" aria-modal="true">
-    <div class="modal-box">
+    <div class="modal-box" style="max-width:560px;">
       <div class="modal-head">
         <h3>💬 Atendimento &amp; Suporte Nexus IA</h3>
         <button class="btn btn-sm btn-ghost" data-close="modalSupportChat" type="button">✕</button>
       </div>
-      <p class="muted">Sua dúvida, sugestão ou relato de erro vai direto para a nossa fila inteligente Nexus Multi-IA.</p>
-      <form id="supportTicketForm">
+      <div id="supAutoAssistant">
+        <p class="muted" style="margin-top:0;font-size:0.84rem;">Escolha um tema abaixo para resposta imediata. Se não resolver, abra uma reclamação técnica direto para nossa equipe.</p>
+        <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;">
+          <button type="button" class="btn btn-sm" data-sup-topic="financeiro">💳 Pagamento &amp; Planos</button>
+          <button type="button" class="btn btn-sm" data-sup-topic="desconto">🏷️ Descontos &amp; Upgrade</button>
+          <button type="button" class="btn btn-sm" data-sup-topic="fila">✂ Fila, Serviços &amp; Fiado</button>
+          <button type="button" class="btn btn-sm" data-sup-topic="barbeiro">🔐 Senha &amp; Portal Barbeiro</button>
+          <button type="button" class="btn btn-sm" data-sup-topic="impressao">🖨 Impressão &amp; Extrato</button>
+          <button type="button" class="btn btn-sm btn-danger" id="btnSupDirectComplaint">⚠️ Relatar Erro / Reclamação</button>
+        </div>
+        <div id="supAutoAnswerBox" class="hidden" style="padding:10px 12px;border-radius:10px;background:rgba(15,23,42,0.75);border:1px solid rgba(250,204,21,0.35);margin-bottom:10px;">
+          <div id="supAutoAnswerText" style="font-size:0.84rem;line-height:1.48;margin-bottom:10px;"></div>
+          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;border-top:1px solid rgba(255,255,255,0.1);padding-top:8px;">
+            <strong style="font-size:0.8rem;">Seu problema foi resolvido?</strong>
+            <button type="button" class="btn btn-sm btn-primary" id="btnSupResolvedYes">✅ Sim, resolvido!</button>
+            <button type="button" class="btn btn-sm btn-danger" id="btnSupResolvedNo">❌ Não — Abrir Reclamação</button>
+          </div>
+        </div>
+      </div>
+      <form id="supportTicketForm" class="hidden">
         <label class="field" style="margin-bottom:8px;">Seu Nome
           <input id="supTickName" type="text" required placeholder="Seu nome">
         </label>
@@ -1441,21 +1459,24 @@
             <input id="supTickEmail" type="email" placeholder="voce@email.com">
           </label>
         </div>
-        <label class="field" style="margin-bottom:8px;">Assunto / Dúvida Frequente
+        <label class="field" style="margin-bottom:8px;">Assunto / Categoria
           <select id="supTickSubject" required>
-            <option value="Dúvida sobre Agenda e Horários">Dúvida sobre Agenda e Horários</option>
-            <option value="Dúvida sobre Caixa e Comissões">Dúvida sobre Caixa e Comissões</option>
-            <option value="Dúvida sobre Pix e Planos">Dúvida sobre Pix e Planos</option>
             <option value="Relatar Erro ou Bug">Relatar Erro ou Bug</option>
             <option value="Reclamação">Reclamação</option>
+            <option value="Financeiro / Pagamento / Plano">Financeiro / Pagamento / Plano</option>
+            <option value="Dúvida sobre Agenda e Horários">Dúvida sobre Agenda e Horários</option>
+            <option value="Dúvida sobre Caixa e Comissões">Dúvida sobre Caixa e Comissões</option>
             <option value="Sugestão de Melhoria">Sugestão de Melhoria</option>
           </select>
         </label>
         <div id="supFaqHint" class="sup-faq-hint"></div>
-        <label class="field" style="margin-bottom:10px;">Mensagem
-          <textarea id="supTickMsg" rows="3" required placeholder="Descreva sua dúvida ou problema..."></textarea>
+        <label class="field" style="margin-bottom:10px;">Descreva o problema detalhadamente
+          <textarea id="supTickMsg" rows="3" required placeholder="Conte o que aconteceu para verificarmos e resolvermos..."></textarea>
         </label>
-        <button class="btn btn-primary" type="submit" style="width:100%;">Enviar para Atendimento Nexus IA</button>
+        <div style="display:flex;gap:8px;">
+          <button class="btn btn-primary" type="submit" style="flex:1;">Enviar Reclamação para Nexus IA</button>
+          <button id="btnSupBackFaq" class="btn" type="button">← Voltar</button>
+        </div>
       </form>
       <div id="supTickStatus" class="muted" style="margin-top:8px;font-size:0.82rem;"></div>
     </div>

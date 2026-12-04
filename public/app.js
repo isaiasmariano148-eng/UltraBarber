@@ -4169,30 +4169,35 @@
   function getDemoDayQueueV32() {
     const now = new Date();
     const p = (n) => String(n).padStart(2, '0');
-    const relTime = (offsetMin) => {
-      const t = new Date(now.getTime() + offsetMin * 60000);
-      return `${t.getFullYear()}-${p(t.getMonth() + 1)}-${p(t.getDate())}T${p(t.getHours())}:${p(t.getMinutes())}`;
+    const todayIso = `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+    const sameDayTime = (minOfDay) => {
+      const clamped = Math.max(0, Math.min(23 * 60 + 55, Math.round(minOfDay)));
+      return `${todayIso}T${p(Math.floor(clamped / 60))}:${p(clamped % 60)}`;
     };
     const bId = state.barbers?.[0]?.id || 1;
     const sId = state.services?.[0]?.id || 1;
+    // Spread 6 future items cleanly inside remaining minutes of TODAY (even late at night!)
+    const remMin = Math.max(40, (23 * 60 + 50) - (nowMin + 25));
+    const stepF = Math.min(35, Math.max(6, Math.floor(remMin / 7)));
     return [
-      // 7 Concluídos aguardando finalizar (para testar carrossel horizontal ‹ ›)
-      { id: -101, _demo: true, client_name: 'Lucas Ferreira', client_total_visits: 32, barber_name: 'Isaías Mariano', barber_id: bId, service_name: 'Corte Degradê + Barba', service_id: sId, service_price_cents: 6500, duration_min: 30, scheduled_at: relTime(-310), status: 'agendado' },
-      { id: -105, _demo: true, client_name: 'Matheus Rocha', client_total_visits: 18, barber_name: 'Isaías Mariano', barber_id: bId, service_name: 'Corte Navalhado', service_id: sId, service_price_cents: 4500, duration_min: 30, scheduled_at: relTime(-270), status: 'agendado' },
-      { id: -106, _demo: true, client_name: 'Thiago Alves', client_total_visits: 42, barber_name: 'Isaías Mariano', barber_id: bId, service_name: 'Barba Terapia + Corte', service_id: sId, service_price_cents: 7000, duration_min: 30, scheduled_at: relTime(-230), status: 'agendado' },
-      { id: -108, _demo: true, client_name: 'Felipe Cardoso', client_total_visits: 25, barber_name: 'Isaías Mariano', barber_id: bId, service_name: 'Corte Social Tesoura', service_id: sId, service_price_cents: 4500, duration_min: 30, scheduled_at: relTime(-190), status: 'agendado' },
-      { id: -109, _demo: true, client_name: 'André Nogueira', client_total_visits: 15, barber_name: 'Isaías Mariano', barber_id: bId, service_name: 'Barba Completa', service_id: sId, service_price_cents: 3500, duration_min: 30, scheduled_at: relTime(-150), status: 'agendado' },
-      { id: -110, _demo: true, client_name: 'Vinícius Lima', client_total_visits: 52, barber_name: 'Isaías Mariano', barber_id: bId, service_name: 'Degradê + Sobrancelha', service_id: sId, service_price_cents: 5500, duration_min: 30, scheduled_at: relTime(-110), status: 'agendado' },
-      { id: -111, _demo: true, client_name: 'Rodrigo Teixeira', client_total_visits: 88, barber_name: 'Isaías Mariano', barber_id: bId, service_name: 'Combo Executivo VIP', service_id: sId, service_price_cents: 9500, duration_min: 30, scheduled_at: relTime(-70), status: 'agendado' },
-      // 8 Atendimentos de Hoje (1 Em Atendimento + 1 Próximo + 6 Em Espera para testar carrossel ‹ ›)
-      { id: -102, _demo: true, client_name: 'Rafael Mendes', client_total_visits: 105, barber_name: 'Isaías Mariano', barber_id: bId, service_name: 'Combo VIP Navalhado', service_id: sId, service_price_cents: 9000, duration_min: 35, scheduled_at: relTime(-10), status: 'agendado' },
-      { id: -103, _demo: true, client_name: 'Bruno Oliveira', client_total_visits: 14, barber_name: 'Isaías Mariano', barber_id: bId, service_name: 'Corte Social', service_id: sId, service_price_cents: 4000, duration_min: 30, scheduled_at: relTime(35), status: 'agendado' },
-      { id: -104, _demo: true, client_name: 'Diego Costa', client_total_visits: 68, barber_name: 'Isaías Mariano', barber_id: bId, service_name: 'Barba Completa + Sobrancelha', service_id: sId, service_price_cents: 5500, duration_min: 30, scheduled_at: relTime(75), status: 'agendado' },
-      { id: -107, _demo: true, client_name: 'Gabriel Martins', client_total_visits: 9, barber_name: 'Isaías Mariano', barber_id: bId, service_name: 'Corte Clássico Tesoura', service_id: sId, service_price_cents: 4500, duration_min: 30, scheduled_at: relTime(115), status: 'agendado' },
-      { id: -112, _demo: true, client_name: 'Henrique Souza', client_total_visits: 22, barber_name: 'Isaías Mariano', barber_id: bId, service_name: 'Degradê Navalhado', service_id: sId, service_price_cents: 5000, duration_min: 30, scheduled_at: relTime(155), status: 'agendado' },
-      { id: -113, _demo: true, client_name: 'Caio Batista', client_total_visits: 6, barber_name: 'Isaías Mariano', barber_id: bId, service_name: 'Corte + Pigmentação', service_id: sId, service_price_cents: 6500, duration_min: 30, scheduled_at: relTime(195), status: 'agendado' },
-      { id: -114, _demo: true, client_name: 'Eduardo Pires', client_total_visits: 38, barber_name: 'Isaías Mariano', barber_id: bId, service_name: 'Corte + Barba Vapor', service_id: sId, service_price_cents: 7500, duration_min: 30, scheduled_at: relTime(235), status: 'agendado' },
-      { id: -115, _demo: true, client_name: 'Leonardo Gomes', client_total_visits: 12, barber_name: 'Isaías Mariano', barber_id: bId, service_name: 'Corte Máquina + Pezinho', service_id: sId, service_price_cents: 3500, duration_min: 30, scheduled_at: relTime(275), status: 'agendado' }
+      // 7 Concluídos aguardando finalizar (100% no dia de hoje antes do horário atual)
+      { id: -101, _demo: true, client_name: 'Lucas Ferreira', client_total_visits: 32, barber_name: 'Isaías Mariano', barber_id: bId, service_name: 'Corte Degradê + Barba', service_id: sId, service_price_cents: 6500, duration_min: 30, scheduled_at: sameDayTime(nowMin - 310), status: 'agendado' },
+      { id: -105, _demo: true, client_name: 'Matheus Rocha', client_total_visits: 18, barber_name: 'Isaías Mariano', barber_id: bId, service_name: 'Corte Navalhado', service_id: sId, service_price_cents: 4500, duration_min: 30, scheduled_at: sameDayTime(nowMin - 270), status: 'agendado' },
+      { id: -106, _demo: true, client_name: 'Thiago Alves', client_total_visits: 42, barber_name: 'Isaías Mariano', barber_id: bId, service_name: 'Barba Terapia + Corte', service_id: sId, service_price_cents: 7000, duration_min: 30, scheduled_at: sameDayTime(nowMin - 230), status: 'agendado' },
+      { id: -108, _demo: true, client_name: 'Felipe Cardoso', client_total_visits: 25, barber_name: 'Isaías Mariano', barber_id: bId, service_name: 'Corte Social Tesoura', service_id: sId, service_price_cents: 4500, duration_min: 30, scheduled_at: sameDayTime(nowMin - 190), status: 'agendado' },
+      { id: -109, _demo: true, client_name: 'André Nogueira', client_total_visits: 15, barber_name: 'Isaías Mariano', barber_id: bId, service_name: 'Barba Completa', service_id: sId, service_price_cents: 3500, duration_min: 30, scheduled_at: sameDayTime(nowMin - 150), status: 'agendado' },
+      { id: -110, _demo: true, client_name: 'Vinícius Lima', client_total_visits: 52, barber_name: 'Isaías Mariano', barber_id: bId, service_name: 'Degradê + Sobrancelha', service_id: sId, service_price_cents: 5500, duration_min: 30, scheduled_at: sameDayTime(nowMin - 110), status: 'agendado' },
+      { id: -111, _demo: true, client_name: 'Rodrigo Teixeira', client_total_visits: 88, barber_name: 'Isaías Mariano', barber_id: bId, service_name: 'Combo Executivo VIP', service_id: sId, service_price_cents: 9500, duration_min: 30, scheduled_at: sameDayTime(nowMin - 70), status: 'agendado' },
+      // 8 Atendimentos de Hoje (1 Em Atendimento + 1 Próximo + 6 Em Espera — todos dentro de HOJE!)
+      { id: -102, _demo: true, client_name: 'Rafael Mendes', client_total_visits: 105, barber_name: 'Isaías Mariano', barber_id: bId, service_name: 'Combo VIP Navalhado', service_id: sId, service_price_cents: 9000, duration_min: 30, scheduled_at: sameDayTime(nowMin - 8), status: 'agendado' },
+      { id: -103, _demo: true, client_name: 'Bruno Oliveira', client_total_visits: 14, barber_name: 'Isaías Mariano', barber_id: bId, service_name: 'Corte Social', service_id: sId, service_price_cents: 4000, duration_min: 20, scheduled_at: sameDayTime(nowMin + 24), status: 'agendado' },
+      { id: -104, _demo: true, client_name: 'Diego Costa', client_total_visits: 68, barber_name: 'Isaías Mariano', barber_id: bId, service_name: 'Barba Completa + Sobrancelha', service_id: sId, service_price_cents: 5500, duration_min: 20, scheduled_at: sameDayTime(nowMin + 24 + stepF), status: 'agendado' },
+      { id: -107, _demo: true, client_name: 'Gabriel Martins', client_total_visits: 9, barber_name: 'Isaías Mariano', barber_id: bId, service_name: 'Corte Clássico Tesoura', service_id: sId, service_price_cents: 4500, duration_min: 20, scheduled_at: sameDayTime(nowMin + 24 + stepF * 2), status: 'agendado' },
+      { id: -112, _demo: true, client_name: 'Henrique Souza', client_total_visits: 22, barber_name: 'Isaías Mariano', barber_id: bId, service_name: 'Degradê Navalhado', service_id: sId, service_price_cents: 5000, duration_min: 20, scheduled_at: sameDayTime(nowMin + 24 + stepF * 3), status: 'agendado' },
+      { id: -113, _demo: true, client_name: 'Caio Batista', client_total_visits: 6, barber_name: 'Isaías Mariano', barber_id: bId, service_name: 'Corte + Pigmentação', service_id: sId, service_price_cents: 6500, duration_min: 20, scheduled_at: sameDayTime(nowMin + 24 + stepF * 4), status: 'agendado' },
+      { id: -114, _demo: true, client_name: 'Eduardo Pires', client_total_visits: 38, barber_name: 'Isaías Mariano', barber_id: bId, service_name: 'Corte + Barba Vapor', service_id: sId, service_price_cents: 7500, duration_min: 20, scheduled_at: sameDayTime(nowMin + 24 + stepF * 5), status: 'agendado' },
+      { id: -115, _demo: true, client_name: 'Leonardo Gomes', client_total_visits: 12, barber_name: 'Isaías Mariano', barber_id: bId, service_name: 'Corte Máquina + Pezinho', service_id: sId, service_price_cents: 3500, duration_min: 20, scheduled_at: sameDayTime(nowMin + 24 + stepF * 6), status: 'agendado' }
     ];
   }
   function openFinishDayServiceModalV32(ap) {
@@ -4321,6 +4326,13 @@
   }
 
   let _demoQueueCache = null;
+  let _daySlideIdx = 0;
+  let _overSlideIdx = 0;
+  function getCarouselPageSizeV3215() {
+    if (window.innerWidth <= 640) return 1;
+    if (window.innerWidth <= 980) return 2;
+    return 3;
+  }
   function renderDayServicesV32() {
     const grid = $('dayServicesGrid');
     if (!grid) return;
@@ -4331,9 +4343,12 @@
       return st !== 'concluido' && st !== 'cancelado';
     });
     const realDay = (state.appointments || []).filter((a) => String(a.scheduled_at || '').startsWith(_daySvcDateStr));
+    const realDayActive = realDay.filter((a) => { const st = String(a.status || 'agendado').toLowerCase(); return st !== 'concluido' && st !== 'cancelado'; });
     if (v21OwnerDesktopBypass && !realOpenAll.length && !_demoQueueCache) _demoQueueCache = getDemoDayQueueV32();
     const demoDay = (_demoQueueCache || []).filter((a) => String(a.scheduled_at || '').startsWith(_daySvcDateStr));
-    const source = realDay.length ? realDay : (v21OwnerDesktopBypass && !realOpenAll.length ? demoDay : []);
+    const source = (_daySvcTab === 'active' && !realDayActive.length && v21OwnerDesktopBypass && !realOpenAll.length)
+      ? demoDay
+      : (realDay.length ? realDay : (v21OwnerDesktopBypass && !realOpenAll.length ? demoDay : []));
 
     let filtered = source.filter((a) => {
       const st = String(a.status || 'agendado').toLowerCase();
@@ -4414,12 +4429,20 @@
       btnToday.classList.toggle('is-today-live', isViewingToday && mainList.length > 0 && _daySvcTab === 'active');
     }
 
-    // 1) Top grid: active/upcoming for selected date (ZERO duplication with overdue section below!)
-    grid.innerHTML = mainList.length
-      ? mainList.map((item, idx) => buildCardHtml(item, idx, 'main')).join('')
-      : `<div class="muted" style="font-size:0.84rem;grid-column:1/-1;">Nenhum atendimento em <strong>${_daySvcTab === 'active' ? 'Em Execução' : (_daySvcTab === 'done' ? 'Finalizados' : 'Cancelados')}</strong> para ${_daySvcDateStr}.</div>`;
+    const pageSize = getCarouselPageSizeV3215();
+    const maxDaySlide = Math.max(0, mainList.length - pageSize);
+    if (_daySlideIdx > maxDaySlide) _daySlideIdx = maxDaySlide;
+    if (_daySlideIdx < 0) _daySlideIdx = 0;
 
-    // 2) Separate bottom section: ALWAYS visible & ALWAYS independent of date navigation!
+    // 1) Top grid: EXACT whole cards visible (ZERO cut-off cards!), steps 1 full card per click!
+    const visibleMain = mainList.slice(_daySlideIdx, _daySlideIdx + pageSize);
+    grid.innerHTML = visibleMain.length
+      ? visibleMain.map((item, localIdx) => buildCardHtml(item, _daySlideIdx + localIdx, 'main')).join('')
+      : `<div class="muted" style="font-size:0.84rem;grid-column:1/-1;">Nenhum atendimento em <strong>${_daySvcTab === 'active' ? 'Em Execução' : (_daySvcTab === 'done' ? 'Finalizados' : 'Cancelados')}</strong> para ${_daySvcDateStr}.</div>`;
+    if ($('btnDayScrollLeft')) $('btnDayScrollLeft').disabled = _daySlideIdx <= 0;
+    if ($('btnDayScrollRight')) $('btnDayScrollRight').disabled = _daySlideIdx >= maxDaySlide;
+
+    // 2) Separate bottom section: ALWAYS visible & ALWAYS independent of date navigation (ZERO cut-off cards!)
     const allOpenSource = realOpenAll.length ? realOpenAll : (v21OwnerDesktopBypass ? (_demoQueueCache || []) : []);
     const effectiveOverdue = allOpenSource
       .filter((a) => {
@@ -4430,16 +4453,23 @@
       .filter((x) => x.slot.phase === 'overdue')
       .sort((x, y) => String(x.a.scheduled_at || '').localeCompare(String(y.a.scheduled_at || '')));
 
+    const maxOverSlide = Math.max(0, effectiveOverdue.length - pageSize);
+    if (_overSlideIdx > maxOverSlide) _overSlideIdx = maxOverSlide;
+    if (_overSlideIdx < 0) _overSlideIdx = 0;
+
     const overCard = $('overdueServicesCard');
     const overGrid = $('overdueServicesGrid');
     const overBadge = $('overdueCountBadge');
     if (overCard && overGrid) {
       overCard.classList.remove('hidden');
       if (overBadge) overBadge.textContent = String(effectiveOverdue.length);
-      overGrid.innerHTML = effectiveOverdue.length
-        ? effectiveOverdue.map((item, idx) => buildCardHtml(item, idx, 'over')).join('')
+      const visibleOver = effectiveOverdue.slice(_overSlideIdx, _overSlideIdx + pageSize);
+      overGrid.innerHTML = visibleOver.length
+        ? visibleOver.map((item, localIdx) => buildCardHtml(item, _overSlideIdx + localIdx, 'over')).join('')
         : '<div class="muted" style="font-size:0.82rem;grid-column:1/-1;">✅ Nenhum atendimento concluído aguardando finalização no momento (0/5).</div>';
     }
+    if ($('btnOverScrollLeft')) $('btnOverScrollLeft').disabled = _overSlideIdx <= 0;
+    if ($('btnOverScrollRight')) $('btnOverScrollRight').disabled = _overSlideIdx >= maxOverSlide;
 
     const bindCardButtons = (container) => {
       if (!container) return;
@@ -4789,26 +4819,13 @@
   }
 
   function initCarouselArrowsAndDragV3210() {
-    const wire = (gridId, leftId, rightId) => {
-      const g = $(gridId);
-      if (!g || g.dataset.v3210ScrollBound) return;
-      g.dataset.v3210ScrollBound = '1';
-      $(leftId)?.addEventListener('click', () => g.scrollBy({ left: -290, behavior: 'smooth' }));
-      $(rightId)?.addEventListener('click', () => g.scrollBy({ left: 290, behavior: 'smooth' }));
-      let isDown = false, startX = 0, scrollL = 0;
-      g.addEventListener('mousedown', (e) => {
-        if (e.target.closest('button, a, input, select')) return;
-        isDown = true; startX = e.pageX - g.offsetLeft; scrollL = g.scrollLeft;
-      });
-      window.addEventListener('mouseup', () => { isDown = false; });
-      g.addEventListener('mousemove', (e) => {
-        if (!isDown) return;
-        e.preventDefault();
-        g.scrollLeft = scrollL - (e.pageX - g.offsetLeft - startX) * 1.25;
-      });
-    };
-    wire('dayServicesGrid', 'btnDayScrollLeft', 'btnDayScrollRight');
-    wire('overdueServicesGrid', 'btnOverScrollLeft', 'btnOverScrollRight');
+    if (window.__ubCarouselV3215Bound) return;
+    window.__ubCarouselV3215Bound = true;
+    $('btnDayScrollLeft')?.addEventListener('click', () => { _daySlideIdx = Math.max(0, _daySlideIdx - 1); renderDayServicesV32(); });
+    $('btnDayScrollRight')?.addEventListener('click', () => { _daySlideIdx += 1; renderDayServicesV32(); });
+    $('btnOverScrollLeft')?.addEventListener('click', () => { _overSlideIdx = Math.max(0, _overSlideIdx - 1); renderDayServicesV32(); });
+    $('btnOverScrollRight')?.addEventListener('click', () => { _overSlideIdx += 1; renderDayServicesV32(); });
+    window.addEventListener('resize', () => renderDayServicesV32());
   }
 
   let _planEntTimer = null;

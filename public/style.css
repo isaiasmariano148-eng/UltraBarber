@@ -2235,22 +2235,33 @@ body.is-twa-mode [data-open-support-only] {
 }
 .nexus-agent-cards-grid {
   flex: 1;
-  display: flex !important;
-  flex-wrap: nowrap !important;
+  display: grid !important;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
   gap: 12px;
-  overflow-x: auto !important;
-  overflow-y: hidden !important;
-  scroll-behavior: smooth;
-  padding: 6px 4px 10px;
-  cursor: grab;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(250, 204, 21, 0.35) transparent;
+  overflow: hidden !important;
+  padding: 6px 2px;
+  cursor: default;
 }
-.nexus-agent-cards-grid:active { cursor: grabbing; }
+@media (max-width: 980px) {
+  .nexus-agent-cards-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+@media (max-width: 640px) {
+  .nexus-agent-cards-grid {
+    grid-template-columns: 1fr !important;
+  }
+}
 .nexus-agent-cards-grid .nx-svc-card {
-  flex: 0 0 268px;
-  min-width: 268px;
-  max-width: 268px;
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: none !important;
+}
+.nx-scroll-arrow:disabled {
+  opacity: 0.28;
+  cursor: default;
+  transform: none !important;
+  box-shadow: none !important;
 }
 @keyframes nxOverdueFirstStrongPulse {
   0%, 100% {

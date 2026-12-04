@@ -1025,26 +1025,52 @@
         const b = res.barber;
         const nowD = new Date();
         const curY = nowD.getFullYear();
-        const curM = String(nowD.getMonth() + 1).padStart(2, '0');
-        const monthsPt = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+        const curM = nowD.getMonth() + 1;
+        const pad2 = (n) => String(n).padStart(2, '0');
+        const mShort = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
         const yearsSet = new Set([curY]);
         (res.sales || []).forEach((s) => { const y = Number(String(s.created_at || '').slice(0, 4)); if (y >= 2020) yearsSet.add(y); });
         (res.payouts || []).forEach((p) => { const y = Number(String(p.paid_at || '').slice(0, 4)); if (y >= 2020) yearsSet.add(y); });
         const years = Array.from(yearsSet).sort((a, c) => c - a);
 
         $('detailModalTitle').textContent = `Extrato de Comissões — [${b.barber_code}] ${b.name}`;
-        let mode = 'full';
-        let selMonth = curM;
-        let selYear = String(curY);
+        let mode = 'full'; // 'full' | 'months' | 'year' | 'range'
+        let selYear = curY;
+        let selMonths = new Set([curM]);
+        let fromDate = `${curY}-${pad2(curM)}-01`;
+        let toDate = `${curY}-${pad2(curM)}-${pad2(nowD.getDate())}`;
+
+        function filterArr(arr, key) {
+          if (mode === 'full') return arr;
+          if (mode === 'year') return arr.filter((x) => String(x[key] || '').startsWith(`${selYear}-`));
+          if (mode === 'months') {
+            if (!selMonths.size) return [];
+            return arr.filter((x) => String(x[key] || '').startsWith(`${selYear}-`) && selMonths.has(Number(String(x[key] || '').slice(5, 7))));
+          }
+          if (mode === 'range') {
+            return arr.filter((x) => {
+              const d = String(x[key] || '').slice(0, 10);
+              return (!fromDate || d >= fromDate) && (!toDate || d <= toDate);
+            });
+          }
+          return arr;
+        }
 
         function renderStatementV325() {
-          const prefix = `${selYear}-${selMonth}`;
-          const fSales = mode === 'month' ? (res.sales || []).filter((s) => String(s.created_at || '').startsWith(prefix)) : (res.sales || []);
-          const fPayouts = mode === 'month' ? (res.payouts || []).filter((p) => String(p.paid_at || '').startsWith(prefix)) : (res.payouts || []);
-          const earnedCents = mode === 'month' ? fSales.reduce((a, s) => a + Number(s.commission_cents || 0), 0) : Number(res.balances?.commission_earned_cents || 0);
-          const paidCents = mode === 'month' ? fPayouts.reduce((a, p) => a + Number(p.amount_cents || 0), 0) : Number(res.balances?.commission_paid_cents || 0);
-          const balCents = mode === 'month' ? Math.max(0, earnedCents - paidCents) : Number(res.balances?.commission_balance_cents || 0);
-          const periodLabel = mode === 'month' ? `${monthsPt[Number(selMonth) - 1]}/${selYear}` : 'Extrato Completo (Todo o Histórico)';
+          const fSales = filterArr(res.sales || [], 'created_at');
+          const fPayouts = filterArr(res.payouts || [], 'paid_at');
+          const earnedCents = mode === 'full' ? Number(res.balances?.commission_earned_cents || 0) : fSales.reduce((a, s) => a + Number(s.commission_cents || 0), 0);
+          const paidCents = mode === 'full' ? Number(res.balances?.commission_paid_cents || 0) : fPayouts.reduce((a, p) => a + Number(p.amount_cents || 0), 0);
+          const balCents = mode === 'full' ? Number(res.balances?.commission_balance_cents || 0) : Math.max(0, earnedCents - paidCents);
+          let periodLabel = 'Extrato Completo (Todo o Histórico)';
+          if (mode === 'year') periodLabel = `Ano Completo — ${selYear}`;
+          else if (mode === 'months') {
+            const listM = Array.from(selMonths).sort((a, c) => a - c).map((m) => mShort[m - 1]);
+            periodLabel = listM.length ? `Meses: ${listM.join(', ')} / ${selYear}` : `Nenhum mês selecionado (${selYear})`;
+          } else if (mode === 'range') {
+            const br = (d) => d && d.length === 10 ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : '—';
+            periodLabel = `Período: ${br(fromDate)} até ${br(toDate)}`;
+          }
 
           const innerHtml = `
             <p class="muted" style="margin:0 0 10px;">Período: <strong>${esc(periodLabel)}</strong> · Barbeiro: <strong>[${esc(b.barber_code)}] ${esc(b.name)}</strong> · Status: ${b.active ? 'ATIVO' : 'DESATIVADO (Histórico Preservado)'} · Comissão: ${b.commission_pct}%</p>
@@ -1056,28 +1082,52 @@
             <h4>Comprovantes Pagos (${fPayouts.length})</h4>
             <div class="list" style="margin-bottom:10px;">${fPayouts.length ? fPayouts.map((p) => `<div class="list-item"><span>${esc(String(p.paid_at || '').slice(0, 16).replace('T', ' '))} · ${esc(String(p.payout_type || '').toUpperCase())} · ${esc(p.receipt_hash || '')}</span><strong>${fmtMoney(p.amount_cents)}</strong></div>`).join('') : '<div class="muted">Nenhum comprovante neste período.</div>'}</div>
             <h4>Vendas Registradas (${fSales.length})</h4>
-            <div class="list">${fSales.length ? fSales.slice(0, 60).map((s) => `<div class="list-item"><span>#${s.id} · ${esc(String(s.created_at || '').slice(0, 16).replace('T', ' '))} · ${esc(s.client_label)}</span><strong>Comissão ${fmtMoney(s.commission_cents)}</strong></div>`).join('') : '<div class="muted">Nenhuma venda neste período.</div>'}</div>`;
+            <div class="list">${fSales.length ? fSales.slice(0, 100).map((s) => `<div class="list-item"><span>#${s.id} · ${esc(String(s.created_at || '').slice(0, 16).replace('T', ' '))} · ${esc(s.client_label)}</span><strong>Comissão ${fmtMoney(s.commission_cents)}</strong></div>`).join('') : '<div class="muted">Nenhuma venda neste período.</div>'}</div>`;
 
           $('detailModalBody').innerHTML = `
-            <div class="stmt-filter-bar no-print">
-              <select id="stmtModeSel" style="width:auto;">
-                <option value="full" ${mode === 'full' ? 'selected' : ''}>📄 Extrato Completo</option>
-                <option value="month" ${mode === 'month' ? 'selected' : ''}>📅 Filtrar por Mês e Ano</option>
-              </select>
-              <select id="stmtMonthSel" class="${mode === 'month' ? '' : 'hidden'}" style="width:auto;">
-                ${monthsPt.map((m, i) => `<option value="${String(i + 1).padStart(2, '0')}" ${selMonth === String(i + 1).padStart(2, '0') ? 'selected' : ''}>${m}</option>`).join('')}
-              </select>
-              <select id="stmtYearSel" class="${mode === 'month' ? '' : 'hidden'}" style="width:auto;">
-                ${years.map((y) => `<option value="${y}" ${selYear === String(y) ? 'selected' : ''}>${y}</option>`).join('')}
-              </select>
-              <button id="btnPrintBarberStmt" type="button" class="btn btn-sm btn-primary" style="margin-left:auto;">🖨 Imprimir Extrato</button>
+            <div class="stmt-filter-bar no-print" style="flex-direction:column;align-items:stretch;">
+              <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
+                <button type="button" class="btn btn-sm ${mode === 'full' ? 'btn-primary' : ''}" data-st-mode="full">📄 Completo</button>
+                <button type="button" class="btn btn-sm ${mode === 'months' ? 'btn-primary' : ''}" data-st-mode="months">🗓️ Escolher Meses</button>
+                <button type="button" class="btn btn-sm ${mode === 'range' ? 'btn-primary' : ''}" data-st-mode="range">📆 De Dia X até Dia Y</button>
+                <button type="button" class="btn btn-sm ${mode === 'year' ? 'btn-primary' : ''}" data-st-mode="year">📅 Ano Todo</button>
+                <button id="btnPrintBarberStmt" type="button" class="btn btn-sm btn-primary" style="margin-left:auto;">🖨 Imprimir Extrato</button>
+              </div>
+              ${(mode === 'months' || mode === 'year') ? `
+                <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
+                  <select id="stmtYearSel" style="width:auto;">${years.map((y) => `<option value="${y}" ${selYear === y ? 'selected' : ''}>${y}</option>`).join('')}</select>
+                  ${mode === 'months' ? `
+                    <button type="button" class="btn btn-sm" id="stQ3m">Últimos 3 meses</button>
+                    <button type="button" class="btn btn-sm" id="stQ6m">Últimos 6 meses</button>
+                    <button type="button" class="btn btn-sm" id="stQAll">Todos (12)</button>
+                  ` : ''}
+                </div>` : ''}
+              ${mode === 'months' ? `
+                <div style="display:grid;grid-template-columns:repeat(6,1fr);gap:5px;">
+                  ${mShort.map((lbl, idx) => `<button type="button" class="btn btn-sm ${selMonths.has(idx + 1) ? 'btn-primary' : ''}" data-st-m="${idx + 1}" style="padding:4px;">${lbl}</button>`).join('')}
+                </div>` : ''}
+              ${mode === 'range' ? `
+                <div class="form-row" style="margin-bottom:0;">
+                  <label class="field">Data Inicial <input id="stFromDate" type="date" value="${esc(fromDate)}"></label>
+                  <label class="field">Data Final <input id="stToDate" type="date" value="${esc(toDate)}"></label>
+                </div>` : ''}
             </div>
             ${buildBrandedPrintShellV325(`Extrato de Comissões — ${b.name}`, res.shop_name || state.user?.shop_name || 'Barbearia', innerHtml)}`;
 
-          $('stmtModeSel')?.addEventListener('change', (ev) => { mode = ev.target.value; renderStatementV325(); });
-          $('stmtMonthSel')?.addEventListener('change', (ev) => { selMonth = ev.target.value; renderStatementV325(); });
-          $('stmtYearSel')?.addEventListener('change', (ev) => { selYear = ev.target.value; renderStatementV325(); });
+          $('detailModalBody').querySelectorAll('[data-st-mode]').forEach((btn) => btn.addEventListener('click', () => { mode = btn.dataset.stMode; renderStatementV325(); }));
+          $('stmtYearSel')?.addEventListener('change', (ev) => { selYear = Number(ev.target.value); renderStatementV325(); });
+          $('detailModalBody').querySelectorAll('[data-st-m]').forEach((btn) => btn.addEventListener('click', () => {
+            const m = Number(btn.dataset.stM);
+            if (selMonths.has(m)) selMonths.delete(m); else selMonths.add(m);
+            renderStatementV325();
+          }));
+          $('stQ3m')?.addEventListener('click', () => { selMonths = new Set(); for (let k = 0; k < 3; k++) { const m = curM - k; if (m >= 1) selMonths.add(m); } selYear = curY; renderStatementV325(); });
+          $('stQ6m')?.addEventListener('click', () => { selMonths = new Set(); for (let k = 0; k < 6; k++) { const m = curM - k; if (m >= 1) selMonths.add(m); } selYear = curY; renderStatementV325(); });
+          $('stQAll')?.addEventListener('click', () => { selMonths = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]); renderStatementV325(); });
+          $('stFromDate')?.addEventListener('change', (ev) => { fromDate = ev.target.value; renderStatementV325(); });
+          $('stToDate')?.addEventListener('change', (ev) => { toDate = ev.target.value; renderStatementV325(); });
           $('btnPrintBarberStmt')?.addEventListener('click', () => {
+            if (mode === 'months' && !selMonths.size) return showToast('Selecione ao menos 1 mês para imprimir.');
             printBrandedDocumentV3210(`Extrato de Comissões — [${b.barber_code}] ${b.name}`, res.shop_name || state.user?.shop_name || 'Barbearia', innerHtml);
           });
         }

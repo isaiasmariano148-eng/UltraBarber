@@ -148,6 +148,17 @@
     </div>
   </main>
 
+  <!-- MODAL: IMPRIMIR EXTRATO COM FILTRO DE PERIODO (DIAS / MULTI-MESES / ANO / COMPLETO) -->
+  <div id="barberPrintModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-box" style="max-width:640px;">
+      <div class="modal-head">
+        <h3>🖨 Imprimir Extrato — Escolha o Período</h3>
+        <button id="btnCloseBarberPrint" class="btn btn-sm btn-ghost" type="button">✕</button>
+      </div>
+      <div id="barberPrintModalBody"></div>
+    </div>
+  </div>
+
   <div id="toast" class="toast hidden" role="status"></div>
   <script src="/barber.js"></script>
 </body>

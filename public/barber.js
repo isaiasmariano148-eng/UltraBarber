@@ -34,12 +34,229 @@
 
   let pollTimer = null;
   let countdownTimer = null;
+  let lastPortalData = null;
 
   $('payoutType').addEventListener('change', () => {
     $('partialValWrap').classList.toggle('hidden', $('payoutType').value !== 'parcial');
   });
 
-  $('btnPrintStmt').addEventListener('click', () => window.print());
+  function printBarberStatementIframeV3211(docTitle, shopName, logoUrl, innerHtml) {
+    const safeShop = esc(shopName || 'Barbearia');
+    const safeLogo = esc(logoUrl || '/icon-192.png');
+    const nowBr = new Date().toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+    const oldFrame = document.getElementById('ubBarberPrintFrame');
+    if (oldFrame) oldFrame.remove();
+    const iframe = document.createElement('iframe');
+    iframe.id = 'ubBarberPrintFrame';
+    iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;';
+    document.body.appendChild(iframe);
+    const doc = iframe.contentWindow.document;
+    doc.open();
+    doc.write(`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(docTitle)}</title>
+      <style>
+        @page { size: A4; margin: 14mm; }
+        * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+        body { margin: 0; font-family: Arial, Helvetica, sans-serif; color: #111; background: #fff; position: relative; min-height: 260mm; }
+        .wm-layer { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; z-index: 0; opacity: 0.14; text-align: center; }
+        .wm-shop-name { font-size: 28pt; font-weight: 900; letter-spacing: 2px; text-transform: uppercase; color: #111; margin-bottom: 12px; }
+        .wm-logo { width: 175px; height: 175px; object-fit: contain; border-radius: 18px; }
+        .sheet { position: relative; z-index: 1; }
+        .doc-head { display: flex; align-items: center; justify-content: space-between; border-bottom: 2px solid #111; padding-bottom: 10px; margin-bottom: 14px; }
+        .shop-left { display: flex; align-items: center; gap: 10px; }
+        .shop-left img { width: 42px; height: 42px; border-radius: 8px; object-fit: cover; border: 1px solid #94a3b8; }
+        .shop-title { font-size: 14pt; font-weight: 800; color: #111; }
+        .doc-sub { font-size: 9pt; color: #444; margin-top: 2px; }
+        .ub-corner { display: flex; align-items: center; gap: 6px; font-size: 8.5pt; font-weight: 700; color: #333; }
+        .ub-corner img { width: 28px; height: 28px; border-radius: 6px; object-fit: contain; }
+        h4 { margin: 14px 0 6px; font-size: 10.5pt; text-transform: uppercase; border-bottom: 1px solid #cbd5e1; padding-bottom: 3px; color: #111; }
+        .list { display: flex; flex-direction: column; gap: 5px; }
+        .list-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 9.5pt; color: #111; background: rgba(255,255,255,0.72); }
+        .muted { color: #475569; font-size: 9pt; }
+      </style></head><body>
+      <div class="wm-layer">
+        <div class="wm-shop-name">${safeShop}</div>
+        <img class="wm-logo" src="${safeLogo}" alt="" onerror="this.src='/icon-192.png'">
+      </div>
+      <div class="sheet">
+        <div class="doc-head">
+          <div class="shop-left">
+            <img src="${safeLogo}" alt="" onerror="this.src='/icon-192.png'">
+            <div>
+              <div class="shop-title">${safeShop}</div>
+              <div class="doc-sub">${esc(docTitle)} · Emitido em ${esc(nowBr)}</div>
+            </div>
+          </div>
+          <div class="ub-corner">
+            <span>UltraBarber</span>
+            <img src="/icon-192.png" alt="UltraBarber">
+          </div>
+        </div>
+        ${innerHtml}
+      </div></body></html>`);
+    doc.close();
+    setTimeout(() => {
+      try {
+        iframe.contentWindow.focus();
+        iframe.contentWindow.print();
+      } catch { window.print(); }
+    }, 260);
+  }
+
+  function openBarberPrintModalV3211() {
+    if (!lastPortalData) return showToast('Aguarde carregar seus dados primeiro.');
+    const modal = $('barberPrintModal');
+    const body = $('barberPrintModalBody');
+    if (!modal || !body) return;
+    const b = lastPortalData.barber;
+    const allSales = lastPortalData.sales_history || [];
+    const allPayouts = lastPortalData.payouts || [];
+    const nowD = new Date();
+    const curY = nowD.getFullYear();
+    const curM = nowD.getMonth() + 1;
+    const pad2 = (n) => String(n).padStart(2, '0');
+    const todayIso = `${curY}-${pad2(curM)}-${pad2(nowD.getDate())}`;
+    const firstMonthIso = `${curY}-${pad2(curM)}-01`;
+    const mShort = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+    const yearsSet = new Set([curY]);
+    allSales.forEach((s) => { const y = Number(String(s.created_at || '').slice(0, 4)); if (y >= 2020) yearsSet.add(y); });
+    allPayouts.forEach((p) => { const y = Number(String(p.paid_at || '').slice(0, 4)); if (y >= 2020) yearsSet.add(y); });
+    const years = Array.from(yearsSet).sort((a, c) => c - a);
+
+    let mode = 'months'; // 'full' | 'year' | 'months' | 'range'
+    let selYear = curY;
+    let selMonths = new Set([curM]);
+    let fromDate = firstMonthIso;
+    let toDate = todayIso;
+
+    function filterByPeriod(arr, dateKey) {
+      if (mode === 'full') return arr;
+      if (mode === 'year') return arr.filter((x) => String(x[dateKey] || '').startsWith(`${selYear}-`));
+      if (mode === 'months') {
+        if (!selMonths.size) return [];
+        return arr.filter((x) => {
+          const ds = String(x[dateKey] || '');
+          if (!ds.startsWith(`${selYear}-`)) return false;
+          const mm = Number(ds.slice(5, 7));
+          return selMonths.has(mm);
+        });
+      }
+      if (mode === 'range') {
+        return arr.filter((x) => {
+          const d = String(x[dateKey] || '').slice(0, 10);
+          return (!fromDate || d >= fromDate) && (!toDate || d <= toDate);
+        });
+      }
+      return arr;
+    }
+
+    function renderModal() {
+      const fSales = filterByPeriod(allSales, 'created_at');
+      const fPayouts = filterByPeriod(allPayouts, 'paid_at');
+      const earned = mode === 'full' ? Number(lastPortalData.balances?.commission_earned_cents || 0) : fSales.reduce((a, s) => a + Number(s.commission_cents || 0), 0);
+      const paid = mode === 'full' ? Number(lastPortalData.balances?.commission_paid_cents || 0) : fPayouts.reduce((a, p) => a + Number(p.amount_cents || 0), 0);
+      const bal = mode === 'full' ? Number(lastPortalData.balances?.commission_balance_cents || 0) : Math.max(0, earned - paid);
+
+      let periodLabel = 'Extrato Completo (Todo o Histórico)';
+      if (mode === 'year') periodLabel = `Ano Completo — ${selYear}`;
+      else if (mode === 'months') {
+        const sortedM = Array.from(selMonths).sort((a, c) => a - c).map((m) => mShort[m - 1]);
+        periodLabel = sortedM.length ? `Meses: ${sortedM.join(', ')} / ${selYear}` : `Nenhum mês selecionado (${selYear})`;
+      } else if (mode === 'range') {
+        const br = (d) => d && d.length === 10 ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : '—';
+        periodLabel = `Período: ${br(fromDate)} até ${br(toDate)}`;
+      }
+
+      const printInnerHtml = `
+        <p class="muted" style="margin:0 0 10px;">Período: <strong>${esc(periodLabel)}</strong> · Barbeiro: <strong>[${esc(b.barber_code)}] ${esc(b.name)}</strong> · Comissão: ${b.commission_pct}%</p>
+        <div class="list" style="margin-bottom:10px;">
+          <div class="list-item"><strong>Comissões no Período</strong><span>${fmtMoney(earned)}</span></div>
+          <div class="list-item"><strong>Total Pago (Comprovado)</strong><span>${fmtMoney(paid)}</span></div>
+          <div class="list-item"><strong>Saldo do Período</strong><strong>${fmtMoney(bal)}</strong></div>
+        </div>
+        <h4>Comprovantes Pagos (${fPayouts.length})</h4>
+        <div class="list" style="margin-bottom:10px;">${fPayouts.length ? fPayouts.map((p) => `<div class="list-item"><span>${esc(String(p.paid_at || '').slice(0, 16).replace('T', ' '))} · ${esc(String(p.payout_type || '').toUpperCase())} · ${esc(p.receipt_hash || '')}</span><strong>${fmtMoney(p.amount_cents)}</strong></div>`).join('') : '<div class="muted">Nenhum comprovante neste período.</div>'}</div>
+        <h4>Atendimentos &amp; Comissões (${fSales.length})</h4>
+        <div class="list">${fSales.length ? fSales.map((s) => `<div class="list-item"><span>#${s.id} · ${esc(String(s.created_at || '').slice(0, 16).replace('T', ' '))} · ${esc(s.client_label)}</span><strong>Comissão ${fmtMoney(s.commission_cents)}</strong></div>`).join('') : '<div class="muted">Nenhum atendimento neste período.</div>'}</div>`;
+
+      body.innerHTML = `
+        <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;">
+          <button type="button" class="btn btn-sm ${mode === 'months' ? 'btn-primary' : ''}" data-bp-mode="months">🗓️ Escolher Meses</button>
+          <button type="button" class="btn btn-sm ${mode === 'range' ? 'btn-primary' : ''}" data-bp-mode="range">📆 De Dia X até Dia Y</button>
+          <button type="button" class="btn btn-sm ${mode === 'year' ? 'btn-primary' : ''}" data-bp-mode="year">📅 Ano Todo</button>
+          <button type="button" class="btn btn-sm ${mode === 'full' ? 'btn-primary' : ''}" data-bp-mode="full">📄 Completo</button>
+        </div>
+        ${(mode === 'months' || mode === 'year') ? `
+          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:10px;">
+            <label style="font-size:0.82rem;">Ano:
+              <select id="bpYearSel" style="width:auto;margin-left:4px;">${years.map((y) => `<option value="${y}" ${y === selYear ? 'selected' : ''}>${y}</option>`).join('')}</select>
+            </label>
+            ${mode === 'months' ? `
+              <button type="button" class="btn btn-sm" id="bpQuick3m">Últimos 3 meses</button>
+              <button type="button" class="btn btn-sm" id="bpQuick6m">Últimos 6 meses</button>
+              <button type="button" class="btn btn-sm" id="bpQuickAllM">Todos (12)</button>
+            ` : ''}
+          </div>` : ''}
+        ${mode === 'months' ? `
+          <div style="display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin-bottom:12px;">
+            ${mShort.map((lbl, idx) => {
+              const mn = idx + 1;
+              const on = selMonths.has(mn);
+              return `<button type="button" class="btn btn-sm ${on ? 'btn-primary' : ''}" data-bp-month="${mn}" style="padding:5px 4px;">${lbl}</button>`;
+            }).join('')}
+          </div>` : ''}
+        ${mode === 'range' ? `
+          <div class="form-row" style="margin-bottom:12px;">
+            <label class="field">Data Inicial
+              <input id="bpFromDate" type="date" value="${esc(fromDate)}">
+            </label>
+            <label class="field">Data Final
+              <input id="bpToDate" type="date" value="${esc(toDate)}">
+            </label>
+          </div>` : ''}
+        <div class="list" style="margin-bottom:12px;">
+          <div class="list-item"><strong>Período Selecionado</strong><span>${esc(periodLabel)}</span></div>
+          <div class="list-item"><strong>Atendimentos / Comprovantes</strong><span>${fSales.length} atend. · ${fPayouts.length} recibos</span></div>
+          <div class="list-item"><strong>Comissões · Pago · Saldo</strong><strong style="color:var(--gold);">${fmtMoney(earned)} · ${fmtMoney(paid)} · ${fmtMoney(bal)}</strong></div>
+        </div>
+        <div style="display:flex;gap:8px;justify-content:flex-end;">
+          <button type="button" id="btnDoBarberPrint" class="btn btn-primary" style="flex:1;">🖨 Imprimir Extrato Selecionado</button>
+          <button type="button" id="btnCancelBarberPrint" class="btn">Fechar</button>
+        </div>`;
+
+      body.querySelectorAll('[data-bp-mode]').forEach((btn) => btn.addEventListener('click', () => { mode = btn.dataset.bpMode; renderModal(); }));
+      $('bpYearSel')?.addEventListener('change', (ev) => { selYear = Number(ev.target.value); renderModal(); });
+      body.querySelectorAll('[data-bp-month]').forEach((btn) => btn.addEventListener('click', () => {
+        const mn = Number(btn.dataset.bpMonth);
+        if (selMonths.has(mn)) selMonths.delete(mn); else selMonths.add(mn);
+        renderModal();
+      }));
+      $('bpQuick3m')?.addEventListener('click', () => {
+        selMonths = new Set();
+        for (let k = 0; k < 3; k++) { const m = curM - k; if (m >= 1) selMonths.add(m); }
+        selYear = curY; renderModal();
+      });
+      $('bpQuick6m')?.addEventListener('click', () => {
+        selMonths = new Set();
+        for (let k = 0; k < 6; k++) { const m = curM - k; if (m >= 1) selMonths.add(m); }
+        selYear = curY; renderModal();
+      });
+      $('bpQuickAllM')?.addEventListener('click', () => {
+        selMonths = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]); renderModal();
+      });
+      $('bpFromDate')?.addEventListener('change', (ev) => { fromDate = ev.target.value; renderModal(); });
+      $('bpToDate')?.addEventListener('change', (ev) => { toDate = ev.target.value; renderModal(); });
+      $('btnCancelBarberPrint')?.addEventListener('click', () => modal.classList.add('hidden'));
+      $('btnDoBarberPrint')?.addEventListener('click', () => {
+        if (mode === 'months' && !selMonths.size) return showToast('Selecione ao menos 1 mês para imprimir.');
+        printBarberStatementIframeV3211(`Extrato de Comissões — [${b.barber_code}] ${b.name}`, lastPortalData.shop?.name, lastPortalData.shop?.logo_data_url, printInnerHtml);
+      });
+    }
+    renderModal();
+    modal.classList.remove('hidden');
+  }
+
+  $('btnPrintStmt').addEventListener('click', openBarberPrintModalV3211);
+  $('btnCloseBarberPrint')?.addEventListener('click', () => $('barberPrintModal')?.classList.add('hidden'));
 
   const SVG_EYE_OPEN = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const SVG_EYE_CLOSED = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -160,6 +377,7 @@
         $('barberAppView').classList.add('hidden');
         return;
       }
+      lastPortalData = data;
       if (data.shop && data.shop.theme) document.body.setAttribute('data-theme', data.shop.theme);
       $('portalShopName').textContent = `${data.shop.name} · ${data.barber.name}`;
       $('portalBarberSub').textContent = `Código: ${data.barber.barber_code} · Comissão: ${data.barber.commission_pct}% · Somente Leitura`;
@@ -217,6 +435,18 @@
       $('barberAppView').classList.add('hidden');
     }
   }
+
+  // Zero-F5 Live Auto-Update on Barber Portal too!
+  let _bKnownHash = null;
+  setInterval(async () => {
+    try {
+      const r = await fetch('/health', { cache: 'no-store' });
+      if (!r.ok) return;
+      const h = await r.json();
+      if (!_bKnownHash) { _bKnownHash = h.assets_hash || h.version; return; }
+      if ((h.assets_hash || h.version) !== _bKnownHash) location.reload();
+    } catch {}
+  }, 4000);
 
   loadPortal();
 })();

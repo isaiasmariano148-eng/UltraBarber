@@ -2,7 +2,7 @@
   "version": 2,
   "functions": {
     "api/index.cjs": {
-      "includeFiles": "public/**"
+      "includeFiles": "{server.cjs,pix-emv.cjs,qr-svg.cjs,license-guard.cjs,public/**}"
     }
   },
   "rewrites": [

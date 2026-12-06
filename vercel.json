@@ -1,14 +1,15 @@
 {
   "version": 2,
+  "buildCommand": "",
   "functions": {
-    "api/index.cjs": {
+    "api/index.js": {
       "includeFiles": "{server.cjs,pix-emv.cjs,qr-svg.cjs,license-guard.cjs,public/**}"
     }
   },
   "rewrites": [
     {
       "source": "/(.*)",
-      "destination": "/api/index.cjs"
+      "destination": "/api/index"
     }
   ]
 }

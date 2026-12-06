@@ -4,6 +4,7 @@
   "description": "UltraBarber v2.0 — Gestão Profissional de Barbearia (Comanda multi-item, Portal QR do Barbeiro, Baixa de Comissão 3 min, 5 temas, Logo própria, Estoque com código de barras e Pix EMV)",
   "main": "server.cjs",
   "scripts": {
+    "build": "node -e \"console.log('UltraBarber v3.4.0 build ok')\"",
     "start": "node server.cjs",
     "test": "node test-ultrabarber.cjs",
     "test:e2e": "node test-ultrabarber-e2e.mjs"

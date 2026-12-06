@@ -1459,6 +1459,31 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
+    if (pathname === '/api/health-cloud' && method === 'GET') {
+      let dbOk = false;
+      try {
+        const qc = db.prepare('PRAGMA quick_check').get();
+        dbOk = Boolean(qc && (qc.quick_check === 'ok' || Object.values(qc)[0] === 'ok'));
+      } catch {}
+      let swCache = '';
+      try {
+        const swTxt = fs.readFileSync(path.join(PUBLIC_DIR, 'sw.js'), 'utf8');
+        const m = swTxt.match(/CACHE_NAME\s*=\s*['"]([^'"]+)['"]/);
+        swCache = m ? m[1] : '';
+      } catch {}
+      return sendJson(res, dbOk ? 200 : 503, {
+        ok: dbOk,
+        app: 'UltraBarber',
+        version: APP_VERSION,
+        sw_cache: swCache,
+        twa_package: 'br.com.nexus.ultrabarber.twa',
+        db_ok: dbOk,
+        rbac_enforced: true,
+        runtime: process.env.VERCEL ? 'vercel-serverless' : 'local-node',
+        ts: nowIso()
+      });
+    }
+
     if (pathname === '/api/public/slots' && method === 'GET') {
       const s = resolvePublicShop(parsedUrl);
       if (!s) return sendJson(res, 404, { error: 'Barbearia não encontrada.' });

@@ -793,7 +793,7 @@
                     ${sampleBadges.slice(0, 3).map((ic) => `<img src="${ic}" style="width:26px;height:26px;border-radius:6px;object-fit:cover;border:1px solid rgba(251,191,36,0.5);">`).join('')}
                   </div>
                   <div style="font-size:0.68rem;color:#cbd5e1;">${b ? `Destaque (${period === 'month' ? 'Mês' : 'Ano'}): ${b.period_cuts} atend. · ${brl(b.period_revenue_cents)}` : 'Aguardando atendimentos'}</div>
-                  ${b ? `<button type="button" class="btn btn-sm v34-buy-btn" style="font-size:0.66rem;padding:3px 7px;margin-top:4px;" onclick="window.print()">🖨 Imprimir</button>` : ''}
+                  ${b ? `<button type="button" class="btn btn-sm v34-buy-btn" data-podium-print="1" style="font-size:0.66rem;padding:3px 7px;margin-top:4px;">🖨 Imprimir</button>` : ''}
                 </div>
               </div>
             </div>
@@ -803,6 +803,7 @@
     `;
     host.querySelectorAll('[data-bp]').forEach((b) => { b.onclick = () => { host.dataset.period = b.dataset.bp; renderTop3BarbersPodium(); }; });
     host.querySelectorAll('[data-bm]').forEach((b) => { b.onclick = () => { host.dataset.metric = b.dataset.bm; renderTop3BarbersPodium(); }; });
+    host.querySelectorAll('[data-podium-print]').forEach((b) => { b.addEventListener('click', () => window.print()); });
     host.querySelectorAll('[data-podium-flip]').forEach((card) => {
       card.addEventListener('click', (e) => {
         if (e.target.closest('.v34-buy-btn')) return;

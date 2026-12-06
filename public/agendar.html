@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#080d17" />
+  <title>Agendamento Online — UltraBarber</title>
+  <link rel="stylesheet" href="/agendar.css" />
+</head>
+<body>
+  <div id="toast" class="toast"></div>
+
+  <main class="app-shell">
+    <!-- Top Bar -->
+    <header class="shop-header">
+      <div class="shop-brand">
+        <div id="shopLogoWrap" class="shop-logo">✂</div>
+        <div class="shop-title-wrap">
+          <div id="shopName" class="shop-name">CARREGANDO...</div>
+          <div class="shop-rating">
+            <button type="button" id="btnOpenReviewsModal" style="background:none;border:none;color:#f59e0b;font-weight:700;font-size:12px;cursor:pointer;padding:0;" title="Ver avaliações dos clientes">★ 4.9</button>
+            <span id="shopHoursBadge" style="color:#93a1b8;font-weight:500;margin-left:4px;">09:00 – 20:00</span>
+          </div>
+        </div>
+      </div>
+      <span class="no-app-pill">Sem baixar app</span>
+    </header>
+
+    <!-- Quick Access Card -->
+    <section class="quick-card" id="quickAccessCard">
+      <div id="guestAccessView">
+        <button type="button" class="btn-google" id="btnGoogleQuick">
+          <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
+            <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
+            <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>
+            <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>
+            <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>
+          </svg>
+          Entrar com Google
+        </button>
+        <div class="quick-sublinks" style="margin-top:8px;">
+          <button type="button" class="link-btn" id="btnOpenEmailLogin">Entrar / Cadastrar com E-mail</button>
+          <span style="font-size:11px;color:#7b8aa3;">Ou agende direto abaixo</span>
+        </div>
+      </div>
+
+      <div id="loggedAccessView" style="display:none;">
+        <div class="logged-bar">
+          <div class="logged-user">
+            <div id="clientAvatarLetter" class="user-avatar">C</div>
+            <div style="min-width:0;">
+              <div id="clientLoggedName" style="font-size:14px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Cliente</div>
+              <div id="clientLoggedSub" style="font-size:11.5px;color:#93a1b8;">Dados salvos para 1 clique</div>
+            </div>
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button type="button" class="link-btn" id="btnOpenHistory">Histórico</button>
+            <button type="button" class="link-btn" id="btnOpenProfile">Perfil</button>
+            <button type="button" class="link-btn muted" id="btnClientLogout">Sair</button>
+          </div>
+        </div>
+      </div>
+
+      <button type="button" class="btn-repeat" id="btnRepeatLast" style="display:none;"></button>
+    </section>
+
+    <!-- Comodidades (Compact Infinite Carousel + Arrows + Touch Drag) -->
+    <section class="section-block" id="amenitiesSection">
+      <div class="section-head">
+        <h2 class="section-title">Comodidades</h2>
+        <div class="amenity-controls">
+          <button type="button" class="arrow-btn" id="btnAmenityPrev" aria-label="Anterior">‹</button>
+          <button type="button" class="arrow-btn" id="btnAmenityNext" aria-label="Próximo">›</button>
+        </div>
+      </div>
+      <div class="amenities-viewport" id="amenitiesViewport">
+        <div class="amenities-track" id="amenitiesTrack"></div>
+      </div>
+      <div class="amenity-footnote">* Alguns itens podem ser cobrados à parte.</div>
+    </section>
+
+    <!-- Serviços (Header + inline search input on the right) -->
+    <section class="section-block">
+      <div class="section-head">
+        <h2 class="section-title">Serviços</h2>
+        <div class="services-search-wrap">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="8"></circle>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+          </svg>
+          <input type="search" id="serviceSearchInput" class="services-search-input" placeholder="Buscar serviço..." autocomplete="off" />
+        </div>
+      </div>
+      <div class="services-list" id="servicesList"></div>
+    </section>
+
+    <!-- Produtos da Barbearia (exibido automaticamente quando houver estoque cadastrado) -->
+    <section class="section-block" id="productsSection" style="display:none;">
+      <div class="section-head">
+        <h2 class="section-title">Produtos</h2>
+        <span style="font-size:11.5px;color:#93a1b8;">Disponíveis na barbearia</span>
+      </div>
+      <div class="services-list" id="productsList"></div>
+    </section>
+
+    <!-- Shop Details Footer -->
+    <section class="shop-footer-card" id="shopFooterCard">
+      <div class="footer-row" id="footerAddressRow" style="display:none;">
+        <div>
+          <div class="footer-label">Localização</div>
+          <div id="footerAddressText"></div>
+        </div>
+        <a id="footerMapsBtn" class="icon-action-btn" target="_blank" rel="noopener">Mapa ↗</a>
+      </div>
+      <div class="footer-row" id="footerPhoneRow" style="display:none;">
+        <div>
+          <div class="footer-label">Contato &amp; WhatsApp</div>
+          <div id="footerPhoneText"></div>
+        </div>
+        <div style="display:flex;gap:6px;">
+          <button type="button" id="footerCopyPhoneBtn" class="icon-action-btn">Copiar</button>
+          <a id="footerWaBtn" class="icon-action-btn" target="_blank" rel="noopener">WhatsApp</a>
+        </div>
+      </div>
+      <div>
+        <div class="footer-label">Formas de Pagamento</div>
+        <div id="footerPayPills" class="pay-pills"></div>
+      </div>
+      <div id="footerUnitsWrap" style="display:none;border-top:1px solid rgba(255,255,255,0.08);padding-top:10px;">
+        <div class="footer-label">Unidades / Filiais</div>
+        <div id="footerUnitsList" style="display:flex;flex-direction:column;gap:8px;margin-top:6px;"></div>
+      </div>
+      <div style="border-top:1px solid rgba(255,255,255,0.08);padding-top:10px;">
+        <div class="footer-label">🔒 Segurança &amp; Verificações</div>
+        <div class="pay-pills" style="margin-top:6px;">
+          <span class="pay-pill" style="border-color:rgba(16,185,129,0.35);color:#6ee7b7;">✓ Conexão Segura HTTPS</span>
+          <span class="pay-pill" style="border-color:rgba(16,185,129,0.35);color:#6ee7b7;">✓ Pagamento Direto à Barbearia</span>
+          <span class="pay-pill" style="border-color:rgba(16,185,129,0.35);color:#6ee7b7;">✓ Proteção LGPD</span>
+          <span class="pay-pill" style="border-color:rgba(16,185,129,0.35);color:#6ee7b7;">✓ Horário em Tempo Real</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Avaliações dos Clientes (Faixa discreta rotativa entre Segurança e Barra Inferior) -->
+    <section class="reviews-ticker-bar" id="reviewsTickerBar" title="Clique para ver todas as avaliações">
+      <div class="reviews-ticker-track" id="reviewsTickerTrack"></div>
+    </section>
+  </main>
+
+  <div class="sticky-bottom">
+    Escolha o horário em tempo real • Pague na barbearia ou via Pix
+  </div>
+
+  <!-- Booking Modal -->
+  <div class="modal-backdrop" id="bookingModal">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <div class="modal-title" id="bookingModalTitle">Agendar Horário</div>
+        <button type="button" class="modal-close" data-close-modal="bookingModal">×</button>
+      </div>
+      <div id="bookingModalBody"></div>
+    </div>
+  </div>
+
+  <!-- Auth / Profile / Recovery Modal -->
+  <div class="modal-backdrop" id="authModal">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <div class="modal-title" id="authModalTitle">Acesso Rápido</div>
+        <button type="button" class="modal-close" data-close-modal="authModal">×</button>
+      </div>
+      <div id="authModalBody"></div>
+    </div>
+  </div>
+
+  <script src="/agendar.js"></script>
+</body>
+</html>

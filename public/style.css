@@ -2472,3 +2472,2620 @@ body.is-twa-mode [data-open-support-only] {
     color: #111 !important;
   }
 }
+
+
+/* === UltraBarber v3.3 — Client Page Studio, Amenities Toggle & Service Photo Gallery === */
+.client-studio-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(270px, 320px);
+  gap: 20px;
+  align-items: start;
+}
+@media (max-width: 920px) {
+  .client-studio-grid { grid-template-columns: 1fr; }
+}
+.cp-amenities-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.cp-amenity-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 11px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  transition: all 0.15s ease;
+}
+.cp-amenity-pill.is-on {
+  background: rgba(16, 185, 129, 0.18);
+  border-color: rgba(16, 185, 129, 0.65);
+  color: #6ee7b7;
+}
+.cp-amenity-pill.is-on .cp-am-dot {
+  width: 8px; height: 8px; border-radius: 50%; background: #10b981; box-shadow: 0 0 8px #10b981;
+}
+.cp-amenity-pill.is-off {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(255, 255, 255, 0.1);
+  color: #7c899f;
+  text-decoration: line-through;
+}
+.cp-amenity-pill.is-off .cp-am-dot {
+  width: 8px; height: 8px; border-radius: 50%; background: #475569;
+}
+.cp-am-del { margin-left: 4px; color: #f87171; font-weight: 800; }
+
+.cp-toggles-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+.cp-toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.83rem;
+  cursor: pointer;
+}
+.cp-toggle-row input { width: 16px; height: 16px; accent-color: #10b981; }
+
+.client-studio-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.phone-preview-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #6ee7b7;
+  margin-bottom: 8px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.phone-preview-frame {
+  width: 296px;
+  height: 580px;
+  background: #060a12;
+  border-radius: 34px;
+  border: 6px solid #1e293b;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.55);
+  overflow: hidden;
+  position: relative;
+}
+.phone-preview-notch {
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 84px;
+  height: 16px;
+  background: #02060f;
+  border-radius: 999px;
+  z-index: 5;
+}
+.phone-preview-frame iframe {
+  width: 100%;
+  height: 100%;
+  border: none;
+  padding-top: 14px;
+  background: #080d17;
+}
+
+.ub-svc-mini-thumb {
+  width: 40px;
+  height: 40px;
+  border-radius: 9px;
+  object-fit: cover;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  margin-right: 10px;
+  flex-shrink: 0;
+}
+.svc-gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 8px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+.svc-gal-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 2px solid transparent;
+  border-radius: 12px;
+  padding: 6px;
+  color: #e2e8f0;
+  font-size: 0.72rem;
+  text-align: center;
+  cursor: pointer;
+}
+.svc-gal-item.selected {
+  border-color: #10b981;
+  background: rgba(16, 185, 129, 0.16);
+}
+.svc-gal-item img {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  object-fit: cover;
+  border-radius: 8px;
+}
+
+
+/* === Persistent Active Branch Banner === */
+.active-branch-banner {
+  position: sticky;
+  top: 0;
+  z-index: 95;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 18px;
+  background: linear-gradient(90deg, rgba(16, 185, 129, 0.22), rgba(15, 23, 42, 0.96) 55%, rgba(245, 158, 11, 0.18));
+  border-bottom: 2px solid #10b981;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+}
+.abb-left { display: flex; align-items: center; gap: 12px; }
+.abb-pill {
+  background: #10b981;
+  color: #03150e;
+  font-weight: 800;
+  font-size: 0.72rem;
+  padding: 4px 10px;
+  border-radius: 999px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+.abb-title { font-size: 0.92rem; color: #f8fafc; }
+.abb-title strong { color: #fde68a; text-transform: uppercase; }
+.abb-sub { font-size: 0.76rem; color: #cbd5e1; }
+.abb-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+
+/* === UltraBarber v3.4 — 3D High-Relief Plans, 6 Boosters, Frosted Client Phone, Dual Podium & 3D Badges === */
+.ub-frosted-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(3, 7, 18, 0.78);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  z-index: 9999;
+  padding: 16px;
+}
+.ub-frosted-backdrop.open { display: flex; }
+.ub-client-phone-stage { display: flex; flex-direction: column; align-items: center; width: 100%; max-width: 370px; }
+.ub-client-phone-shell {
+  width: 344px;
+  height: min(680px, 84vh);
+  background: #060a12;
+  border-radius: 38px;
+  border: 7px solid #1e293b;
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(16, 185, 129, 0.3);
+  overflow: hidden;
+  position: relative;
+}
+.ub-client-phone-shell iframe { width: 100%; height: 100%; border: none; padding-top: 16px; background: #080d17; }
+
+/* Gestao Popover */
+.gestao-tab-wrap { position: relative; display: inline-block; }
+.gestao-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  min-width: 220px;
+  max-height: 260px;
+  overflow-y: auto;
+  background: #0f172a;
+  border: 1px solid rgba(16, 185, 129, 0.4);
+  border-radius: 14px;
+  padding: 8px;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.65);
+  z-index: 120;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.gestao-popover.hidden { display: none; }
+.gestao-popover button { text-align: left; width: 100%; justify-content: flex-start; }
+
+/* 3D High-Relief Plans Grid */
+.v34-plans-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(205px, 1fr));
+  gap: 14px;
+  margin: 14px 0 20px;
+}
+.v34-plan-card {
+  position: relative;
+  border-radius: 18px;
+  padding: 16px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transform: translateY(0);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+  box-shadow: 0 14px 28px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 -4px 10px rgba(0, 0, 0, 0.35);
+}
+.v34-plan-card:hover { transform: translateY(-4px); }
+.v34-plan-card.theme-slate { background: linear-gradient(160deg, #1b2434, #0f172a); border: 1px solid rgba(148, 163, 184, 0.28); }
+.v34-plan-card.theme-blue { background: linear-gradient(160deg, #0f2c5c, #0b1833); border: 1.5px solid #38bdf8; box-shadow: 0 14px 32px rgba(56, 189, 248, 0.22), inset 0 1px 0 rgba(255,255,255,0.2); }
+.v34-plan-card.theme-neon-green { background: linear-gradient(160deg, #063d2d, #071f1b); border: 1.5px solid #34d399; box-shadow: 0 14px 34px rgba(52, 211, 153, 0.26), inset 0 1px 0 rgba(255,255,255,0.22); }
+.v34-plan-card.theme-gold { background: linear-gradient(160deg, #422b06, #1c1305); border: 1.5px solid #fbbf24; box-shadow: 0 14px 36px rgba(251, 191, 36, 0.26), inset 0 1px 0 rgba(255,255,255,0.22); }
+.v34-plan-card.theme-matte-black { background: linear-gradient(160deg, #10131a, #05070b); border: 1.5px solid rgba(226, 232, 240, 0.35); animation: v34EnterprisePulse 3.2s ease-in-out infinite; }
+
+@keyframes v34EnterprisePulse {
+  0%, 100% { box-shadow: 0 12px 28px rgba(0, 0, 0, 0.65), 0 0 14px rgba(226, 232, 240, 0.14); }
+  50% { box-shadow: 0 16px 40px rgba(0, 0, 0, 0.8), 0 0 28px rgba(248, 250, 252, 0.34); }
+}
+/* Plus subtle bottom flames */
+.v34-plan-card.fx-flames::after {
+  content: '';
+  position: absolute; left: 0; right: 0; bottom: 0; height: 28px;
+  background: radial-gradient(ellipse at bottom, rgba(251, 146, 60, 0.45), rgba(239, 68, 68, 0.15) 55%, transparent 80%);
+  animation: v34FlameFlicker 2.2s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes v34FlameFlicker { 0%, 100% { opacity: 0.55; transform: scaleY(0.95); } 50% { opacity: 0.95; transform: scaleY(1.18); } }
+
+/* Pro subtle rising green heat vapor at the top */
+.v34-plan-card.fx-vapor::before {
+  content: '';
+  position: absolute; left: 10%; right: 10%; top: -6px; height: 26px;
+  background: radial-gradient(ellipse at top, rgba(52, 211, 153, 0.5), rgba(16, 185, 129, 0.12) 60%, transparent 85%);
+  filter: blur(5px);
+  animation: v34HeatVapor 3s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes v34HeatVapor { 0%, 100% { opacity: 0.4; transform: translateY(4px) scaleX(0.95); } 50% { opacity: 0.95; transform: translateY(-4px) scaleX(1.06); } }
+
+/* Master electric lightning shimmer */
+.v34-plan-card.fx-lightning::before {
+  content: '';
+  position: absolute; inset: 0;
+  border-radius: 18px;
+  box-shadow: inset 0 0 24px rgba(251, 191, 36, 0.32);
+  animation: v34LightningGlow 2.4s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes v34LightningGlow { 0%, 82%, 100% { opacity: 0.35; } 88% { opacity: 1; } 92% { opacity: 0.45; } 96% { opacity: 0.95; } }
+
+.v34-plan-badge { display: inline-block; font-size: 0.7rem; font-weight: 800; padding: 3px 9px; border-radius: 999px; background: rgba(255, 255, 255, 0.1); text-transform: uppercase; letter-spacing: 0.04em; }
+.v34-plan-name { margin: 6px 0 4px; font-size: 1.05rem; font-weight: 800; }
+.v34-plan-price { font-size: 1.55rem; font-weight: 900; color: #f8fafc; }
+.v34-plan-price span { font-size: 0.8rem; font-weight: 500; color: #94a3b8; }
+.v34-plan-features { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; font-size: 0.78rem; color: #cbd5e1; }
+
+/* 6 Boosters "TURBINE SEU PLANO" */
+.v34-boosters-section {
+  background: rgba(15, 23, 42, 0.75);
+  border: 1px solid rgba(52, 211, 153, 0.32);
+  border-radius: 18px;
+  padding: 16px;
+}
+.v34-boosters-gradient-title {
+  font-size: 1.15rem;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  background: linear-gradient(90deg, #34d399, #a7f3d0, #10b981);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.v34-boosters-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+.v34-booster-card {
+  background: linear-gradient(155deg, rgba(16, 185, 129, 0.12), rgba(15, 23, 42, 0.92));
+  border: 1px solid rgba(16, 185, 129, 0.3);
+  border-radius: 14px;
+  padding: 12px;
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+.v34-booster-target { font-size: 0.68rem; font-weight: 700; text-transform: uppercase; color: #6ee7b7; background: rgba(16, 185, 129, 0.16); padding: 2px 7px; border-radius: 999px; }
+.v34-booster-price { font-size: 0.88rem; color: #fde68a; }
+.v34-booster-name { font-size: 0.94rem; font-weight: 800; margin: 6px 0 4px; }
+.v34-booster-summary { font-size: 0.78rem; color: #e2e8f0; margin-bottom: 4px; }
+.v34-booster-details { font-size: 0.72rem; color: #94a3b8; }
+
+/* Dual Podium & 3D Badges Rack */
+.v34-barber-podium-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.v34-podium-slot {
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  border-radius: 14px;
+  padding: 10px 8px;
+  text-align: center;
+  box-shadow: 0 10px 22px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+.v34-podium-trophy { width: 46px; height: 46px; border-radius: 10px; object-fit: cover; margin-bottom: 4px; }
+.v34-podium-place { font-size: 0.7rem; font-weight: 800; color: #fbbf24; text-transform: uppercase; }
+.v34-podium-name { font-size: 0.84rem; font-weight: 800; margin: 2px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.v34-podium-stat { font-size: 0.74rem; color: #6ee7b7; font-weight: 700; }
+
+.v34-badges-rack { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 10px; }
+.v34-badge-3d {
+  background: linear-gradient(160deg, #131d31, #09101d);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  border-radius: 14px;
+  padding: 10px 8px;
+  text-align: center;
+  box-shadow: 0 10px 20px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.15);
+}
+.v34-badge-3d.is-locked { opacity: 0.42; filter: grayscale(0.85); border-color: rgba(255, 255, 255, 0.1); }
+.v34-badge-3d img { width: 64px; height: 64px; border-radius: 14px; object-fit: cover; margin-bottom: 6px; box-shadow: 0 6px 14px rgba(0, 0, 0, 0.5); }
+.v34-b3d-title { font-size: 0.78rem; font-weight: 800; color: #f8fafc; }
+.v34-b3d-sub { font-size: 0.68rem; color: #94a3b8; margin-top: 2px; }
+
+/* Clickable Security Badges */
+.v34-sec-bar { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 14px; padding: 10px; }
+.v34-sec-pill {
+  font-size: 0.76rem; font-weight: 700; color: #6ee7b7; text-decoration: none;
+  background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.35);
+  padding: 6px 12px; border-radius: 999px; transition: background 0.15s ease;
+}
+.v34-sec-pill:hover { background: rgba(16, 185, 129, 0.22); }
+
+/* Scrollable Fiado Columns (3-4 visible at a time) */
+#fiadoOverdueList, #fiadoUpcomingList { max-height: 230px; overflow-y: auto; padding-right: 4px; }
+
+
+/* === UltraBarber v3.4.1 — 3D High-Relief FLIP Cards, Strict 3x2 Boosters & Barber Neon Gradient === */
+.v34-promo-pill {
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: #fde68a;
+  background: linear-gradient(90deg, rgba(245, 158, 11, 0.22), rgba(16, 185, 129, 0.22));
+  border: 1px solid rgba(245, 158, 11, 0.5);
+  padding: 5px 12px;
+  border-radius: 999px;
+}
+
+.v34-flip-wrap {
+  perspective: 1200px;
+  min-height: 270px;
+  cursor: pointer;
+}
+.v34-flip-wrap.v34-booster-flip { min-height: 215px; }
+.v34-flip-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: inherit;
+  transform-style: preserve-3d;
+  transition: transform 0.62s cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+.v34-flip-wrap.is-flipped .v34-flip-inner { transform: rotateY(180deg); }
+.v34-flip-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.v34-flip-back { transform: rotateY(180deg); overflow-y: auto; }
+
+.v34-card-crest-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.v34-card-crest {
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  object-fit: cover;
+  border: 1.5px solid rgba(255, 255, 255, 0.26);
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+.v34-card-crest.is-booster { width: 44px; height: 44px; border-radius: 12px; }
+.v34-price-block { margin: 4px 0; }
+.v34-old-price {
+  font-size: 0.78rem;
+  color: #f87171;
+  text-decoration: line-through;
+  font-weight: 700;
+}
+.v34-booster-price-big { font-size: 1.32rem; font-weight: 900; color: #fde68a; }
+.v34-booster-price-big span { font-size: 0.76rem; color: #94a3b8; font-weight: 500; }
+.v34-card-cta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 6px;
+}
+.v34-flip-hint { font-size: 0.68rem; color: #94a3b8; font-weight: 600; }
+.v34-referral-note {
+  font-size: 0.72rem;
+  color: #fde68a;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.3);
+  border-radius: 8px;
+  padding: 5px 7px;
+  margin: 4px 0;
+}
+
+/* True Barber Neon-Green Gradient Title */
+.v34-boosters-gradient-title {
+  font-size: 1.28rem;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  background: linear-gradient(90deg, #4ade80 0%, #22d3ee 45%, #10b981 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 0 10px rgba(52, 211, 153, 0.45));
+}
+
+/* Strict Symmetric 3x2 Booster Grid on Desktop (ZERO orphan card!) */
+.v34-boosters-grid-3x2 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 14px;
+}
+@media (max-width: 960px) {
+  .v34-boosters-grid-3x2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 600px) {
+  .v34-boosters-grid-3x2 { grid-template-columns: 1fr; }
+}
+
+
+/* === UltraBarber v3.4.2 — Side-by-Side Split Podium, Double-Beveled Leather/Metallic Plaque Cards & 20 3D Badges === */
+.v34-dual-podium-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 1px minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+  margin-bottom: 14px;
+}
+.v34-dual-divider {
+  width: 1px;
+  min-height: 160px;
+  align-self: stretch;
+  background: linear-gradient(180deg, transparent, rgba(245, 158, 11, 0.45), transparent);
+}
+@media (max-width: 980px) {
+  .v34-dual-podium-split { grid-template-columns: 1fr; }
+  .v34-dual-divider { width: 100%; min-height: 1px; height: 1px; }
+}
+.top-barbers-podium-box {
+  background: rgba(10, 16, 30, 0.72);
+  border: 1px solid rgba(245, 158, 11, 0.25);
+  border-radius: 16px;
+  padding: 12px;
+}
+
+/* Leather/Metallic Double-Beveled High-Relief Plaque Style (matching Top 3 Podium) */
+.v34-plaque-card {
+  box-shadow:
+    0 16px 32px rgba(0, 0, 0, 0.55),
+    inset 0 2px 1px rgba(255, 255, 255, 0.22),
+    inset 0 -3px 8px rgba(0, 0, 0, 0.55),
+    0 0 0 1px rgba(255, 255, 255, 0.08);
+  background-image: radial-gradient(circle at 25% 15%, rgba(255, 255, 255, 0.08), transparent 55%);
+}
+.v34-plaque-flip { min-height: 252px; }
+.v34-booster-flip-compact { min-height: 168px; }
+.v34-podium-flip { min-height: 158px; }
+
+.v34-card-crest-center {
+  width: 56px;
+  height: 56px;
+  border-radius: 14px;
+  object-fit: cover;
+  border: 1.5px solid rgba(251, 191, 36, 0.5);
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.6);
+}
+.v34-flip-icon-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(15, 23, 42, 0.75);
+  color: #e2e8f0;
+  font-size: 0.78rem;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.v34-flip-icon-btn:hover { border-color: #34d399; color: #6ee7b7; }
+
+/* 20 3D High-Relief Badges Horizontal Scroll Strip */
+.v34-badges-20-strip {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 6px;
+}
+.v34-b20-item {
+  flex: 0 0 84px;
+  background: linear-gradient(160deg, #131d31, #09101d);
+  border-radius: 12px;
+  padding: 6px 4px;
+  text-align: center;
+  border: 1.5px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+.v34-b20-item.tier-bronze { border-color: #b45309; }
+.v34-b20-item.tier-silver { border-color: #94a3b8; }
+.v34-b20-item.tier-gold { border-color: #f59e0b; }
+.v34-b20-item.tier-emerald { border-color: #10b981; }
+.v34-b20-item.tier-diamond { border-color: #38bdf8; box-shadow: 0 6px 16px rgba(56, 189, 248, 0.28); }
+.v34-b20-item img { width: 44px; height: 44px; border-radius: 10px; object-fit: cover; margin-bottom: 4px; }
+.v34-b20-item span { display: block; font-size: 0.62rem; font-weight: 700; color: #e2e8f0; line-height: 1.15; }
+
+
+/* === UltraBarber v3.4.3 — Clean Luxury Cohesive Plan & Booster Typography + Vector Emblems === */
+.v34-plan-name-hero {
+  font-size: 1.24rem;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  color: #f8fafc;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.55);
+}
+.v34-plan-subtag {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #94a3b8;
+  margin: 4px 0 6px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.v34-clean-emblem {
+  width: 58px;
+  height: 58px;
+  margin: 0 auto 4px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 25%, rgba(255, 255, 255, 0.12), rgba(0, 0, 0, 0.35));
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  display: grid;
+  place-items: center;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+}
+.v34-clean-emblem-sm {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: rgba(16, 185, 129, 0.1);
+  border: 1px solid rgba(16, 185, 129, 0.3);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.v34-booster-card-clean {
+  background: linear-gradient(155deg, #121c2e, #0a101d);
+  border: 1px solid rgba(52, 211, 153, 0.34);
+  border-radius: 16px;
+  padding: 13px 14px;
+}
+
+
+/* === UltraBarber v3.4.4 — Pyramid Podium (1st Top Center, 2nd+3rd Below), Caixa Alignments & Vivid 3D Plans === */
+.v34-barber-podium-grid,
+.top-clients-podium .podium-grid,
+.top-clients-podium .podium-cards {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 10px !important;
+}
+.v34-barber-podium-grid > :first-child,
+.top-clients-podium .podium-grid > :first-child,
+.top-clients-podium .podium-cards > :first-child {
+  grid-column: 1 / -1 !important;
+  max-width: 240px;
+  width: 100%;
+  margin: 0 auto !important;
+}
+.v34-podium-slot.rank-1 {
+  border: 2px solid #fbbf24 !important;
+  box-shadow: 0 0 22px rgba(251, 191, 36, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.28) !important;
+}
+.v34-podium-slot.rank-2 {
+  background: linear-gradient(155deg, #253652, #162238) !important;
+  border: 1.5px solid #cbd5e1 !important;
+  box-shadow: 0 0 16px rgba(203, 213, 225, 0.22) !important;
+  position: relative;
+  overflow: hidden;
+}
+.v34-podium-slot.rank-2::after {
+  content: '○  °  ○';
+  position: absolute;
+  bottom: 4px;
+  right: 8px;
+  font-size: 0.65rem;
+  color: rgba(148, 197, 255, 0.45);
+  animation: v34FloatBubbles 3s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes v34FloatBubbles { 0%, 100% { transform: translateY(2px); opacity: 0.35; } 50% { transform: translateY(-6px); opacity: 0.85; } }
+.v34-podium-slot.rank-3 {
+  border: 1.5px solid #d97706 !important;
+  animation: v34BronzePulse 2.8s ease-in-out infinite;
+}
+@keyframes v34BronzePulse { 0%, 100% { box-shadow: 0 0 10px rgba(217, 119, 6, 0.2); } 50% { box-shadow: 0 0 22px rgba(245, 158, 11, 0.42); } }
+
+/* Caixa & Comissoes Clean Alignment */
+#panel-caixa .grid-2 { align-items: stretch; }
+#panel-caixa .grid-2 > .card { display: flex; flex-direction: column; justify-content: space-between; }
+.fiado-grid, .fiado-cols { align-items: start !important; }
+
+/* Vivid Deep 3D High-Relief Plans & Boosters */
+.v34-plan-card.v34-plaque-card {
+  border-radius: 20px !important;
+  box-shadow:
+    0 18px 34px rgba(0, 0, 0, 0.65),
+    0 4px 0 rgba(0, 0, 0, 0.45),
+    inset 0 2px 1px rgba(255, 255, 255, 0.28),
+    inset 0 -5px 12px rgba(0, 0, 0, 0.55) !important;
+}
+.v34-plan-card.theme-blue {
+  background: linear-gradient(155deg, #1d4ed8 0%, #1e3a8a 45%, #0b1630 100%) !important;
+  border: 2px solid #60a5fa !important;
+}
+.v34-plan-card.theme-neon-green {
+  background: linear-gradient(155deg, #059669 0%, #065f46 48%, #041d17 100%) !important;
+  border: 2px solid #34d399 !important;
+}
+.v34-plan-card.theme-gold {
+  background: linear-gradient(155deg, #b45309 0%, #78350f 48%, #1c1204 100%) !important;
+  border: 2px solid #fbbf24 !important;
+  animation: v34MasterVibe 3s ease-in-out infinite;
+}
+@keyframes v34MasterVibe {
+  0%, 100% { box-shadow: 0 18px 34px rgba(0,0,0,0.65), 0 0 16px rgba(251, 191, 36, 0.28), inset 0 2px 1px rgba(255,255,255,0.3); }
+  50% { box-shadow: 0 20px 42px rgba(0,0,0,0.75), 0 0 32px rgba(251, 191, 36, 0.62), inset 0 2px 1px rgba(255,255,255,0.45); }
+}
+.v34-plan-card.theme-matte-black {
+  background: linear-gradient(155deg, #1e1b2e 0%, #0c0d14 55%, #05060a 100%) !important;
+  border: 2px solid #a78bfa !important;
+  animation: v34EnterpriseLightning 2.5s ease-in-out infinite !important;
+}
+@keyframes v34EnterpriseLightning {
+  0%, 78%, 100% { box-shadow: 0 18px 36px rgba(0,0,0,0.8), 0 0 14px rgba(167, 139, 250, 0.25), inset 0 2px 1px rgba(255,255,255,0.22); }
+  84% { box-shadow: 0 18px 40px rgba(0,0,0,0.9), 0 0 36px rgba(196, 181, 253, 0.85), inset 0 0 18px rgba(196, 181, 253, 0.45); }
+  90% { box-shadow: 0 18px 36px rgba(0,0,0,0.8), 0 0 18px rgba(167, 139, 250, 0.35); }
+  94% { box-shadow: 0 18px 42px rgba(0,0,0,0.9), 0 0 38px rgba(255, 255, 255, 0.7), inset 0 0 14px rgba(255,255,255,0.3); }
+}
+
+
+/* === UltraBarber v3.4.5 — Clean Logged-Out State + Obsidian Metal / Amex Centurion 3D Pricing System === */
+body.ub-logged-out #btnOpenViewAsClient,
+body.ub-logged-out #btnTour,
+body.ub-logged-out .notif-wrap,
+body.ub-logged-out .topbar-shop-center,
+body.ub-logged-out #birthdayWidget {
+  display: none !important;
+}
+
+.v34-obsidian-card {
+  border-radius: 16px;
+  padding: 18px 16px;
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.05) 0%, #111827 28%, #0b111e 100%);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-top-color: rgba(255, 255, 255, 0.24);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.65),
+    0 20px 40px -12px rgba(0, 0, 0, 0.85),
+    0 2px 6px rgba(0, 0, 0, 0.6);
+  transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.25s ease;
+}
+.v34-obsidian-card:hover { transform: translateY(-3px); }
+
+/* Tier Surfaces (Cohesive Obsidian Metal Palette — Zero Clashing Rainbow!) */
+.v34-obsidian-card.tier-free {
+  background: linear-gradient(155deg, #131b2b 0%, #0d1320 55%, #090e18 100%);
+  border-top-color: rgba(148, 163, 184, 0.3);
+}
+.v34-obsidian-card.tier-free .v34-tier-pip { background: #94a3b8; }
+.v34-obsidian-card.tier-free .v34-obs-hairline { background: linear-gradient(90deg, #64748b, transparent); }
+
+.v34-obsidian-card.tier-plus {
+  background: radial-gradient(circle at 50% 0%, rgba(56, 189, 248, 0.14), transparent 55%), linear-gradient(155deg, #121c30 0%, #0c1322 100%);
+  border-color: rgba(56, 189, 248, 0.24);
+  border-top-color: #38bdf8;
+}
+.v34-obsidian-card.tier-plus .v34-tier-pip { background: #38bdf8; box-shadow: 0 0 8px #38bdf8; }
+.v34-obsidian-card.tier-plus .v34-obs-hairline { background: linear-gradient(90deg, #38bdf8, transparent); }
+
+.v34-obsidian-card.tier-pro {
+  background: radial-gradient(circle at 50% 0%, rgba(16, 185, 129, 0.18), transparent 55%), linear-gradient(155deg, #0e201f 0%, #09121a 100%);
+  border-color: rgba(16, 185, 129, 0.38);
+  border-top-color: #34d399;
+  box-shadow: inset 0 1px 0 rgba(52, 211, 153, 0.25), 0 20px 40px -12px rgba(0, 0, 0, 0.85), 0 0 28px -8px rgba(16, 185, 129, 0.3);
+}
+.v34-obsidian-card.tier-pro .v34-tier-pip { background: #34d399; box-shadow: 0 0 8px #34d399; }
+.v34-obsidian-card.tier-pro .v34-obs-hairline { background: linear-gradient(90deg, #34d399, transparent); }
+
+.v34-obsidian-card.tier-master {
+  background: radial-gradient(circle at 50% 0%, rgba(212, 166, 74, 0.2), transparent 58%), linear-gradient(155deg, #1d1810 0%, #0c0f17 100%);
+  border-color: rgba(212, 166, 74, 0.44);
+  border-top-color: #f3d285;
+  box-shadow: inset 0 1px 0 rgba(243, 210, 133, 0.28), 0 20px 40px -12px rgba(0, 0, 0, 0.85), 0 0 32px -8px rgba(212, 166, 74, 0.32);
+}
+.v34-obsidian-card.tier-master .v34-tier-pip { background: #f3d285; box-shadow: 0 0 10px #f3d285; }
+.v34-obsidian-card.tier-master .v34-obs-hairline { background: linear-gradient(90deg, #f3d285, transparent); }
+
+.v34-obsidian-card.tier-enterprise {
+  background:
+    repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.028) 0 1px, transparent 1px 14px),
+    linear-gradient(145deg, #1c2436 0%, #0e1320 48%, #070a12 100%);
+  border-color: rgba(226, 232, 240, 0.35);
+  border-top-color: #ffffff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 22px 44px -12px rgba(0, 0, 0, 0.9), 0 0 34px -8px rgba(203, 213, 225, 0.26);
+}
+.v34-obsidian-card.tier-enterprise .v34-obs-hairline { background: linear-gradient(90deg, #f8fafc, transparent); }
+
+.v34-obs-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.v34-obs-tier-row { display: flex; align-items: center; gap: 7px; }
+.v34-tier-pip { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+.v34-diamond-pip { font-size: 12px; color: #f8fafc; filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.7)); }
+.v34-obs-tier-name { font-size: 0.85rem; font-weight: 800; letter-spacing: 0.16em; text-transform: uppercase; color: #f8fafc; }
+.v34-obs-hairline { height: 2px; width: 42px; border-radius: 2px; margin: 8px 0 6px; }
+.v34-obs-body { text-align: left; margin: 4px 0 8px; }
+.v34-obs-sub { font-size: 0.72rem; color: #94a3b8; font-weight: 500; margin-bottom: 6px; }
+.v34-obs-old { font-size: 0.78rem; color: #64748b; text-decoration: line-through; font-weight: 600; }
+.v34-obs-old.is-perk { color: #6ee7b7; text-decoration: none; font-size: 0.72rem; }
+.v34-obs-price { font-size: 1.95rem; font-weight: 800; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; color: #f8fafc; line-height: 1.1; margin-top: 2px; }
+.v34-obs-price span { font-size: 0.78rem; font-weight: 500; color: #94a3b8; margin-left: 2px; }
+
+.v34-obs-cta {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 10px;
+  font-size: 0.8rem;
+  font-weight: 800;
+  cursor: pointer;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: #f8fafc;
+  transition: transform 0.15s ease, filter 0.15s ease;
+}
+.v34-obs-cta:hover { filter: brightness(1.1); transform: translateY(-1px); }
+.v34-obs-cta.cta-pro { background: #10b981; color: #051610; border-color: #34d399; }
+.v34-obs-cta.cta-master { background: #d4a64a; color: #161004; border-color: #f3d285; }
+.v34-obs-cta.cta-enterprise { background: #f8fafc; color: #080d17; border-color: #ffffff; }
+.v34-obs-cta.cta-booster { background: rgba(212, 166, 74, 0.14); color: #f3d285; border-color: rgba(212, 166, 74, 0.4); }
+
+/* 6 Compact Booster Cards (Obsidian Metal 3x2) */
+.v34-obs-booster {
+  background: linear-gradient(160deg, #121a2a 0%, #0b101b 100%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-top-color: rgba(255, 255, 255, 0.18);
+  border-radius: 14px;
+  padding: 13px 14px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 12px 24px -8px rgba(0, 0, 0, 0.8);
+  transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.v34-obs-booster:hover {
+  transform: translateY(-2px);
+  border-color: rgba(212, 166, 74, 0.42);
+  box-shadow: inset 0 1px 0 rgba(243, 210, 133, 0.16), 0 0 20px -6px rgba(212, 166, 74, 0.26);
+}
+.v34-obs-micro-pill {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.66rem;
+  font-weight: 800;
+  color: #f3d285;
+  background: rgba(212, 166, 74, 0.1);
+  border: 1px solid rgba(212, 166, 74, 0.28);
+  padding: 2px 7px;
+  border-radius: 6px;
+  letter-spacing: 0.06em;
+}
+.v34-obs-booster-name { font-size: 0.92rem; font-weight: 800; color: #f8fafc; }
+.v34-obs-booster-price { font-size: 1.15rem; font-weight: 800; font-variant-numeric: tabular-nums; color: #f3d285; }
+.v34-obs-booster-price span { font-size: 0.72rem; color: #94a3b8; font-weight: 500; }
+
+
+/* === UltraBarber v3.5 — Modern Dynamic Motion Pricing Cards (3D Tilt, Spotlight, Border Beam, Mensal/Anual Switch) === */
+.v35-plans-topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.v35-plans-head-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.v35-promo-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+.v35-promo-shimmer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 25%, rgba(255, 255, 255, 0.28) 50%, transparent 75%);
+  transform: translateX(-120%);
+  animation: v35Sweep 3.8s ease-in-out infinite;
+  pointer-events: none;
+}
+
+/* Interactive Mensal / Anual Toggle */
+.v35-billing-switch {
+  position: relative;
+  display: inline-grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(9, 14, 26, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.55), 0 8px 20px rgba(0, 0, 0, 0.35);
+  min-width: 214px;
+}
+.v35-bill-btn {
+  position: relative;
+  z-index: 2;
+  background: transparent;
+  border: none;
+  color: #94a3b8;
+  font-size: 0.78rem;
+  font-weight: 800;
+  padding: 7px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  transition: color 0.25s ease;
+}
+.v35-bill-btn.is-active { color: #05130f; }
+.v35-bill-slider {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  width: calc(50% - 4px);
+  border-radius: 999px;
+  background: linear-gradient(135deg, #34d399 0%, #10b981 100%);
+  box-shadow: 0 4px 14px rgba(16, 185, 129, 0.45);
+  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+  z-index: 1;
+}
+.v35-billing-switch.is-annual .v35-bill-slider {
+  transform: translateX(100%);
+  background: linear-gradient(135deg, #fde68a 0%, #d4a64a 100%);
+  box-shadow: 0 4px 16px rgba(212, 166, 74, 0.45);
+}
+.v35-save-pill {
+  font-size: 0.64rem;
+  font-weight: 900;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.22);
+  color: #6ee7b7;
+  transition: background 0.25s ease, color 0.25s ease;
+}
+.v35-billing-switch.is-annual .v35-save-pill {
+  background: rgba(5, 19, 15, 0.22);
+  color: #161004;
+}
+
+/* Dynamic 3D Pricing Grid & Card Stage */
+.v35-plans-grid {
+  gap: 18px !important;
+  padding-top: 14px;
+  align-items: stretch;
+}
+.v35-motion-card-wrap {
+  position: relative;
+  min-height: 368px;
+  perspective: 1200px;
+  --rx: 0deg;
+  --ry: 0deg;
+  --mx: 50%;
+  --my: 20%;
+}
+.v35-motion-card-wrap.is-hero-tier {
+  transform: translateY(-4px);
+}
+.v35-flip-inner {
+  transform: rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+  transition: transform 0.22s cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+.v34-flip-wrap.is-flipped .v35-flip-inner {
+  transform: rotateY(180deg) !important;
+  transition: transform 0.62s cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+/* Floating Luminous Tier Ribbon */
+.v35-floating-ribbon {
+  position: absolute;
+  top: -12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 12;
+  font-size: 0.65rem;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  padding: 4px 12px;
+  border-radius: 999px;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
+}
+.v35-floating-ribbon.ribbon-pro {
+  background: linear-gradient(90deg, #10b981, #34d399, #10b981);
+  background-size: 200% 100%;
+  color: #03150e;
+  animation: v35GradientShift 3.5s ease infinite;
+}
+.v35-floating-ribbon.ribbon-master {
+  background: linear-gradient(90deg, #b45309, #fde68a, #d4a64a);
+  background-size: 200% 100%;
+  color: #1a1103;
+  animation: v35GradientShift 3.5s ease infinite;
+}
+.v35-floating-ribbon.ribbon-enterprise {
+  background: linear-gradient(90deg, #334155, #f8fafc, #94a3b8);
+  background-size: 200% 100%;
+  color: #090e18;
+  animation: v35GradientShift 4.2s ease infinite;
+}
+
+/* Animated Orbiting Border Beam on Featured Cards (PRO & MASTER) */
+.v35-motion-card-wrap.has-border-beam::before {
+  content: '';
+  position: absolute;
+  inset: -1.5px;
+  border-radius: 18px;
+  padding: 1.5px;
+  background: conic-gradient(
+    from var(--beam-angle, 0deg),
+    transparent 0deg,
+    transparent 240deg,
+    rgba(52, 211, 153, 0.95) 300deg,
+    rgba(255, 255, 255, 0.95) 330deg,
+    transparent 360deg
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  animation: v35BorderSpin 4.2s linear infinite;
+  pointer-events: none;
+  z-index: 6;
+  opacity: 0.85;
+}
+.v35-motion-card-wrap[data-plan-id="master"].has-border-beam::before {
+  background: conic-gradient(
+    from var(--beam-angle, 0deg),
+    transparent 0deg,
+    transparent 240deg,
+    rgba(243, 210, 133, 0.95) 300deg,
+    rgba(255, 255, 255, 0.95) 330deg,
+    transparent 360deg
+  );
+}
+@property --beam-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+@keyframes v35BorderSpin {
+  to { --beam-angle: 360deg; }
+}
+
+/* Dynamic Card Surface + Cursor Spotlight + Metallic Sheen */
+.v35-dyn-card,
+.v35-dyn-booster {
+  position: absolute;
+  overflow: hidden;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+.v35-card-content {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+.v35-card-spotlight {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.28s ease;
+  background: radial-gradient(
+    320px circle at var(--mx, 50%) var(--my, 20%),
+    rgba(255, 255, 255, 0.14),
+    rgba(52, 211, 153, 0.06) 42%,
+    transparent 70%
+  );
+}
+.v35-motion-card-wrap:hover .v35-card-spotlight,
+.v35-booster-wrap:hover .v35-card-spotlight {
+  opacity: 1;
+}
+.v35-dyn-card.tier-master .v35-card-spotlight,
+.v35-dyn-booster .v35-card-spotlight {
+  background: radial-gradient(
+    320px circle at var(--mx, 50%) var(--my, 20%),
+    rgba(243, 210, 133, 0.18),
+    rgba(212, 166, 74, 0.06) 45%,
+    transparent 70%
+  );
+}
+.v35-dyn-card.tier-plus .v35-card-spotlight {
+  background: radial-gradient(
+    320px circle at var(--mx, 50%) var(--my, 20%),
+    rgba(56, 189, 248, 0.18),
+    rgba(56, 189, 248, 0.05) 45%,
+    transparent 70%
+  );
+}
+.v35-card-sheen {
+  position: absolute;
+  inset: -40% -60%;
+  z-index: 2;
+  pointer-events: none;
+  background: linear-gradient(
+    115deg,
+    transparent 40%,
+    rgba(255, 255, 255, 0.07) 48%,
+    rgba(255, 255, 255, 0.15) 50%,
+    rgba(255, 255, 255, 0.05) 52%,
+    transparent 60%
+  );
+  transform: translateX(-65%) rotate(8deg);
+  transition: transform 0.75s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.v35-motion-card-wrap:hover .v35-card-sheen {
+  transform: translateX(65%) rotate(8deg);
+}
+
+/* Active Plan Pill & Front Perks Checklist */
+.v35-active-tag {
+  font-size: 0.6rem;
+  font-weight: 900;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(16, 185, 129, 0.22);
+  border: 1px solid rgba(52, 211, 153, 0.5);
+  color: #6ee7b7;
+  letter-spacing: 0.06em;
+}
+.v35-front-perks {
+  list-style: none;
+  padding: 8px 0 4px;
+  margin: 6px 0 auto;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.74rem;
+  color: #cbd5e1;
+  text-align: left;
+}
+.v35-front-perks li,
+.v35-back-perks li {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  line-height: 1.3;
+}
+.v35-perk-check {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  display: inline-grid;
+  place-items: center;
+  font-size: 0.64rem;
+  font-weight: 900;
+  background: rgba(52, 211, 153, 0.18);
+  color: #6ee7b7;
+  margin-top: 1px;
+}
+.tier-master .v35-perk-check {
+  background: rgba(243, 210, 133, 0.2);
+  color: #fde68a;
+}
+.tier-plus .v35-perk-check {
+  background: rgba(56, 189, 248, 0.2);
+  color: #7dd3fc;
+}
+.tier-enterprise .v35-perk-check {
+  background: rgba(248, 250, 252, 0.2);
+  color: #ffffff;
+}
+.v35-more-perks {
+  font-size: 0.69rem !important;
+  color: #94a3b8 !important;
+  font-weight: 700;
+  padding-left: 23px;
+  opacity: 0.9;
+}
+
+/* Price Change Pop & Tactile CTA Shimmer */
+.v35-price-pop {
+  animation: v35PricePop 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes v35PricePop {
+  0% { opacity: 0.3; transform: translateY(6px) scale(0.96); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+.v35-cta-btn {
+  position: relative;
+  z-index: 4;
+  overflow: hidden;
+  margin-top: 10px;
+}
+.v35-cta-btn::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 30%, rgba(255, 255, 255, 0.32) 50%, transparent 70%);
+  transform: translateX(-130%);
+  transition: transform 0.55s ease;
+  pointer-events: none;
+}
+.v35-cta-btn:hover::after {
+  transform: translateX(130%);
+}
+.v35-cta-btn:active {
+  transform: scale(0.97) !important;
+}
+
+/* Boosters Motion Shell */
+.v35-booster-wrap {
+  min-height: 184px;
+  --rx: 0deg;
+  --ry: 0deg;
+  --mx: 50%;
+  --my: 50%;
+}
+
+@keyframes v35Sweep {
+  0%, 70% { transform: translateX(-120%); }
+  100% { transform: translateX(130%); }
+}
+@keyframes v35GradientShift {
+  0%, 100% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v35-motion-card-wrap.has-border-beam::before,
+  .v35-promo-shimmer::after,
+  .v35-floating-ribbon {
+    animation: none !important;
+  }
+  .v35-flip-inner { transform: none !important; }
+}
+
+
+/* === UltraBarber v3.5.1 — Zero-Jitter Flip Fix, Full CTA Visibility, Robust 3D High-Relief Cards, Vibrant Neon Boosters & Thin Scrollbar === */
+
+/* 1. KILL THE FLIP JITTER / DISAPPEARING BUG PERMANENTLY:
+   Never apply translateY on :hover to .v34-obsidian-card or .v34-obs-booster because it overrides rotateY(180deg) on .v34-flip-back! */
+.v34-obsidian-card:hover,
+.v34-obs-booster:hover,
+.v34-plan-card:hover {
+  transform: none !important;
+}
+.v34-flip-front {
+  transform: rotateY(0deg) !important;
+  pointer-events: auto;
+}
+.v34-flip-back {
+  transform: rotateY(180deg) !important;
+  pointer-events: none;
+}
+.v34-flip-wrap.is-flipped .v34-flip-front {
+  pointer-events: none;
+}
+.v34-flip-wrap.is-flipped .v34-flip-back {
+  pointer-events: auto;
+}
+/* Pause border-beam & sheen while flipped so the back face is 100% rock-solid and crystal clear */
+.v34-flip-wrap.is-flipped.has-border-beam::before {
+  opacity: 0.35;
+}
+
+/* 2. AMPLE HEIGHT SO CTA BUTTONS NEVER CLIP & NO UGLY SCROLLBARS INSIDE CARDS */
+.v35-plans-grid {
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)) !important;
+  gap: 18px !important;
+}
+.v35-motion-card-wrap {
+  min-height: 446px !important;
+}
+.v35-booster-wrap {
+  min-height: 224px !important;
+}
+
+/* 3. ROBUST PHYSICAL 3D HIGH-RELIEF CARD LOOK (THICK BEVELED BOTTOM EDGE + METALLIC DEPTH) */
+.v35-dyn-card {
+  border-radius: 20px !important;
+  padding: 20px 18px 18px !important;
+  border-bottom-width: 4px !important;
+  box-shadow:
+    0 22px 44px -10px rgba(0, 0, 0, 0.88),
+    0 6px 0 -1px rgba(0, 0, 0, 0.55),
+    inset 0 2px 1px rgba(255, 255, 255, 0.24),
+    inset 0 -5px 12px rgba(0, 0, 0, 0.65) !important;
+}
+.v35-dyn-card.tier-free {
+  border-bottom-color: #475569 !important;
+}
+.v35-dyn-card.tier-plus {
+  border-bottom-color: #0284c7 !important;
+}
+.v35-dyn-card.tier-pro {
+  border-bottom-color: #059669 !important;
+  box-shadow:
+    0 24px 48px -10px rgba(0, 0, 0, 0.9),
+    0 0 32px -6px rgba(16, 185, 129, 0.38),
+    inset 0 2px 1px rgba(110, 231, 183, 0.32),
+    inset 0 -5px 12px rgba(0, 0, 0, 0.65) !important;
+}
+.v35-dyn-card.tier-master {
+  border-bottom-color: #b45309 !important;
+  box-shadow:
+    0 24px 48px -10px rgba(0, 0, 0, 0.9),
+    0 0 34px -6px rgba(212, 166, 74, 0.4),
+    inset 0 2px 1px rgba(253, 230, 138, 0.34),
+    inset 0 -5px 12px rgba(0, 0, 0, 0.65) !important;
+}
+.v35-dyn-card.tier-enterprise {
+  border-bottom-color: #94a3b8 !important;
+  box-shadow:
+    0 26px 52px -10px rgba(0, 0, 0, 0.92),
+    0 0 36px -6px rgba(226, 232, 240, 0.32),
+    inset 0 2px 1px rgba(255, 255, 255, 0.38),
+    inset 0 -5px 14px rgba(0, 0, 0, 0.72) !important;
+}
+
+/* 4. VIBRANT NEON HIGH-RELIEF BOOSTER CARDS ("TURBINE SEU PLANO") */
+.v35-dyn-booster {
+  border-radius: 18px !important;
+  padding: 16px 16px 15px !important;
+  border-bottom-width: 4px !important;
+  box-shadow:
+    0 18px 36px -8px rgba(0, 0, 0, 0.85),
+    inset 0 2px 1px rgba(255, 255, 255, 0.2),
+    inset 0 -4px 10px rgba(0, 0, 0, 0.6) !important;
+}
+.v35-dyn-booster.booster-neon {
+  background: radial-gradient(circle at 50% 0%, rgba(16, 185, 129, 0.28), transparent 62%), linear-gradient(155deg, #0b2922 0%, #071516 100%) !important;
+  border-color: rgba(52, 211, 153, 0.48) !important;
+  border-top-color: #34d399 !important;
+  border-bottom-color: #047857 !important;
+}
+.v35-dyn-booster.booster-neon .v34-obs-micro-pill {
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.18);
+  border-color: rgba(52, 211, 153, 0.45);
+}
+.v35-dyn-booster.booster-neon .v34-obs-booster-price { color: #6ee7b7; }
+.v35-dyn-booster.booster-neon .v34-obs-cta.cta-booster {
+  background: linear-gradient(135deg, #10b981, #059669);
+  color: #03150e;
+  border-color: #34d399;
+}
+
+.v35-dyn-booster.booster-blue {
+  background: radial-gradient(circle at 50% 0%, rgba(56, 189, 248, 0.26), transparent 62%), linear-gradient(155deg, #0f2442 0%, #091324 100%) !important;
+  border-color: rgba(56, 189, 248, 0.45) !important;
+  border-top-color: #38bdf8 !important;
+  border-bottom-color: #0369a1 !important;
+}
+.v35-dyn-booster.booster-blue .v34-obs-micro-pill {
+  color: #7dd3fc;
+  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(56, 189, 248, 0.45);
+}
+.v35-dyn-booster.booster-blue .v34-obs-booster-price { color: #7dd3fc; }
+.v35-dyn-booster.booster-blue .v34-obs-cta.cta-booster {
+  background: linear-gradient(135deg, #38bdf8, #0284c7);
+  color: #041322;
+  border-color: #7dd3fc;
+}
+
+.v35-dyn-booster.booster-gold {
+  background: radial-gradient(circle at 50% 0%, rgba(245, 158, 11, 0.26), transparent 62%), linear-gradient(155deg, #271d0c 0%, #100e14 100%) !important;
+  border-color: rgba(243, 210, 133, 0.48) !important;
+  border-top-color: #fde68a !important;
+  border-bottom-color: #b45309 !important;
+}
+.v35-dyn-booster.booster-gold .v34-obs-cta.cta-booster {
+  background: linear-gradient(135deg, #f3d285, #d4a64a);
+  color: #161004;
+  border-color: #fde68a;
+}
+
+.v35-dyn-booster.booster-violet {
+  background: radial-gradient(circle at 50% 0%, rgba(167, 139, 250, 0.28), transparent 62%), linear-gradient(155deg, #1d1836 0%, #0b0d19 100%) !important;
+  border-color: rgba(167, 139, 250, 0.48) !important;
+  border-top-color: #c4b5fd !important;
+  border-bottom-color: #6d28d9 !important;
+}
+.v35-dyn-booster.booster-violet .v34-obs-micro-pill {
+  color: #ddd6fe;
+  background: rgba(167, 139, 250, 0.18);
+  border-color: rgba(196, 181, 253, 0.45);
+}
+.v35-dyn-booster.booster-violet .v34-obs-booster-price { color: #ddd6fe; }
+.v35-dyn-booster.booster-violet .v34-obs-cta.cta-booster {
+  background: linear-gradient(135deg, #c4b5fd, #8b5cf6);
+  color: #0e0720;
+  border-color: #ddd6fe;
+}
+
+/* 5. BARBER PORTAL COMPACT SALES LIST + SLEEK THIN SCROLLBARS */
+#bSalesList,
+#bPayoutsList {
+  max-height: 215px;
+  overflow-y: auto;
+  padding-right: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(212, 166, 74, 0.45) rgba(15, 23, 42, 0.3);
+}
+#bSalesList::-webkit-scrollbar,
+#bPayoutsList::-webkit-scrollbar,
+.v34-flip-back::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+#bSalesList::-webkit-scrollbar-track,
+#bPayoutsList::-webkit-scrollbar-track,
+.v34-flip-back::-webkit-scrollbar-track {
+  background: rgba(15, 23, 42, 0.35);
+  border-radius: 999px;
+}
+#bSalesList::-webkit-scrollbar-thumb,
+#bPayoutsList::-webkit-scrollbar-thumb,
+.v34-flip-back::-webkit-scrollbar-thumb {
+  background: rgba(212, 166, 74, 0.48);
+  border-radius: 999px;
+}
+#bSalesList::-webkit-scrollbar-thumb:hover,
+#bPayoutsList::-webkit-scrollbar-thumb:hover {
+  background: rgba(52, 211, 153, 0.7);
+}
+
+
+/* === UltraBarber v3.5.2 — 100% Bulletproof Zero-Vanish Flip + Diamond-Cut Chamfered 3D Bevel Cards + Upgraded Booster Typography === */
+
+/* 1. BULLETPROOF FLIP ENGINE (Eliminates Chrome preserve-3d / backdrop-filter / clip-path vanishing & jitter FOREVER) */
+.v34-flip-wrap,
+.v35-motion-card-wrap,
+.v35-booster-wrap {
+  perspective: none !important;
+  filter: drop-shadow(0 18px 24px rgba(0, 0, 0, 0.72));
+}
+.v34-flip-inner,
+.v35-flip-inner {
+  transform-style: flat !important;
+  transition: transform 0.18s ease-out !important;
+  transform: perspective(1000px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) !important;
+}
+.v34-flip-wrap.is-flipped .v34-flip-inner,
+.v34-flip-wrap.is-flipped .v35-flip-inner {
+  transform: none !important;
+}
+.v34-flip-face {
+  backface-visibility: visible !important;
+  -webkit-backface-visibility: visible !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  transition: transform 0.48s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.24s ease, visibility 0.24s ease !important;
+}
+.v34-flip-front {
+  opacity: 1 !important;
+  visibility: visible !important;
+  pointer-events: auto !important;
+  transform: perspective(1000px) rotateY(0deg) !important;
+  z-index: 2 !important;
+}
+.v34-flip-back {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+  transform: perspective(1000px) rotateY(180deg) !important;
+  z-index: 1 !important;
+}
+.v34-flip-wrap.is-flipped .v34-flip-front {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+  transform: perspective(1000px) rotateY(-180deg) !important;
+  z-index: 1 !important;
+}
+.v34-flip-wrap.is-flipped .v34-flip-back {
+  opacity: 1 !important;
+  visibility: visible !important;
+  pointer-events: auto !important;
+  transform: perspective(1000px) rotateY(0deg) !important;
+  z-index: 3 !important;
+}
+/* Disable border-beam pseudo-element that clashed with chamfered polygon */
+.v35-motion-card-wrap.has-border-beam::before {
+  display: none !important;
+}
+
+/* 2. DIAMOND-CUT CHAMFERED CORNERS (QUINAS QUEBRADAS TIPO DIAMANTE) + DOUBLE 3D HIGH-RELIEF BEVEL */
+.v35-dyn-card,
+.v35-dyn-booster {
+  border-radius: 0 !important;
+  border: none !important;
+  clip-path: polygon(
+    18px 0%,
+    calc(100% - 18px) 0%,
+    100% 18px,
+    100% calc(100% - 18px),
+    calc(100% - 18px) 100%,
+    18px 100%,
+    0% calc(100% - 18px),
+    0% 18px
+  );
+  padding: 22px 20px 20px !important;
+}
+/* Outer faceted metallic bevel rim (top-left specular light, bottom-right deep shadow) */
+.v35-dyn-card::before,
+.v35-dyn-booster::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.55) 0%,
+    rgba(255, 255, 255, 0.14) 28%,
+    rgba(0, 0, 0, 0.45) 68%,
+    rgba(255, 255, 255, 0.22) 100%
+  );
+}
+/* Inner raised diamond-cut metallic plate creating real 3D double-bevel relief */
+.v35-dyn-card::after,
+.v35-dyn-booster::after {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  z-index: 0;
+  pointer-events: none;
+  clip-path: polygon(
+    15px 0%,
+    calc(100% - 15px) 0%,
+    100% 15px,
+    100% calc(100% - 15px),
+    calc(100% - 15px) 100%,
+    15px 100%,
+    0% calc(100% - 15px),
+    0% 15px
+  );
+  background: linear-gradient(155deg, #162033 0%, #0c1220 55%, #070b14 100%);
+  box-shadow: inset 0 2px 3px rgba(255, 255, 255, 0.16), inset 0 -6px 14px rgba(0, 0, 0, 0.72);
+}
+
+/* Tier-specific Faceted Metallic Bevels & Inner Surfaces */
+.v35-dyn-card.tier-free::before {
+  background: linear-gradient(135deg, #cbd5e1 0%, #475569 38%, #1e293b 72%, #64748b 100%);
+}
+.v35-dyn-card.tier-free::after {
+  background: linear-gradient(155deg, #1a2436 0%, #0f1726 55%, #090e18 100%);
+}
+
+.v35-dyn-card.tier-plus::before {
+  background: linear-gradient(135deg, #7dd3fc 0%, #0284c7 38%, #0c2340 72%, #38bdf8 100%);
+}
+.v35-dyn-card.tier-plus::after {
+  background: radial-gradient(circle at 50% 0%, rgba(56, 189, 248, 0.22), transparent 58%), linear-gradient(155deg, #13233d 0%, #0b1426 60%, #070d1a 100%);
+}
+
+.v35-dyn-card.tier-pro::before {
+  background: linear-gradient(135deg, #6ee7b7 0%, #10b981 36%, #064e3b 72%, #34d399 100%);
+}
+.v35-dyn-card.tier-pro::after {
+  background: radial-gradient(circle at 50% 0%, rgba(16, 185, 129, 0.28), transparent 58%), linear-gradient(155deg, #0d2a24 0%, #081819 60%, #050f12 100%);
+}
+
+.v35-dyn-card.tier-master::before {
+  background: linear-gradient(135deg, #fef08a 0%, #d4a64a 36%, #78350f 72%, #fde68a 100%);
+}
+.v35-dyn-card.tier-master::after {
+  background: radial-gradient(circle at 50% 0%, rgba(245, 158, 11, 0.26), transparent 58%), linear-gradient(155deg, #261c0c 0%, #121014 60%, #09090d 100%);
+}
+
+.v35-dyn-card.tier-enterprise::before {
+  background: linear-gradient(135deg, #ffffff 0%, #94a3b8 35%, #1e293b 70%, #e2e8f0 100%);
+}
+.v35-dyn-card.tier-enterprise::after {
+  background:
+    repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.03) 0 1px, transparent 1px 14px),
+    radial-gradient(circle at 50% 0%, rgba(226, 232, 240, 0.16), transparent 55%),
+    linear-gradient(155deg, #1d2536 0%, #0e1320 55%, #06080f 100%);
+}
+
+/* 3. BOOSTER CARDS — PLATINUM & NEON DIAMOND-CUT CHAMFERED 3D PLAQUES + STRONG TYPOGRAPHY */
+.v35-booster-wrap {
+  min-height: 278px !important;
+}
+.v35-dyn-booster {
+  clip-path: polygon(
+    14px 0%,
+    calc(100% - 14px) 0%,
+    100% 14px,
+    100% calc(100% - 14px),
+    calc(100% - 14px) 100%,
+    14px 100%,
+    0% calc(100% - 14px),
+    0% 14px
+  );
+  padding: 18px 18px 16px !important;
+}
+.v35-dyn-booster::after {
+  clip-path: polygon(
+    12px 0%,
+    calc(100% - 12px) 0%,
+    100% 12px,
+    100% calc(100% - 12px),
+    calc(100% - 12px) 100%,
+    12px 100%,
+    0% calc(100% - 12px),
+    0% 12px
+  );
+}
+.v35-dyn-booster.booster-neon::before {
+  background: linear-gradient(135deg, #a7f3d0 0%, #10b981 36%, #064e3b 72%, #34d399 100%);
+}
+.v35-dyn-booster.booster-neon::after {
+  background: radial-gradient(circle at 18% 0%, rgba(52, 211, 153, 0.26), transparent 56%), linear-gradient(155deg, #102b24 0%, #09171a 60%, #060e12 100%);
+}
+.v35-dyn-booster.booster-blue::before {
+  background: linear-gradient(135deg, #bae6fd 0%, #0284c7 36%, #0c2340 72%, #38bdf8 100%);
+}
+.v35-dyn-booster.booster-blue::after {
+  background: radial-gradient(circle at 18% 0%, rgba(56, 189, 248, 0.24), transparent 56%), linear-gradient(155deg, #122644 0%, #0a1426 60%, #070d1a 100%);
+}
+.v35-dyn-booster.booster-gold::before {
+  background: linear-gradient(135deg, #fef08a 0%, #d4a64a 36%, #78350f 72%, #fde68a 100%);
+}
+.v35-dyn-booster.booster-gold::after {
+  background: radial-gradient(circle at 18% 0%, rgba(245, 158, 11, 0.24), transparent 56%), linear-gradient(155deg, #271e0f 0%, #121015 60%, #09090d 100%);
+}
+.v35-dyn-booster.booster-violet::before {
+  background: linear-gradient(135deg, #e9d5ff 0%, #8b5cf6 36%, #3b0764 72%, #c4b5fd 100%);
+}
+.v35-dyn-booster.booster-violet::after {
+  background: radial-gradient(circle at 18% 0%, rgba(167, 139, 250, 0.25), transparent 56%), linear-gradient(155deg, #1f1938 0%, #0d0f1d 60%, #070811 100%);
+}
+
+/* Structured Booster Layout & Crisp Writing Hierarchy */
+.v35-booster-head-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.v35-booster-target-chip {
+  font-size: 0.65rem;
+  font-weight: 700;
+  color: #cbd5e1;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  opacity: 0.85;
+}
+.v35-booster-title-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 10px;
+  margin-top: 10px;
+  text-align: left;
+}
+.v35-booster-title-row .v34-obs-booster-name {
+  font-size: 1rem;
+  font-weight: 900;
+  letter-spacing: 0.01em;
+  line-height: 1.2;
+  color: #f8fafc;
+}
+.v35-booster-price-col {
+  text-align: right;
+  flex-shrink: 0;
+}
+.v35-booster-price-col .v34-obs-old {
+  display: block;
+  font-size: 0.7rem;
+  margin-bottom: 1px;
+}
+.v35-booster-price-col .v34-obs-booster-price {
+  font-size: 1.22rem;
+  font-weight: 900;
+  white-space: nowrap;
+}
+.v35-booster-divider {
+  height: 1px;
+  margin: 10px 0 8px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.04));
+}
+.v35-booster-bullets {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: left;
+  font-size: 0.76rem;
+  color: #e2e8f0;
+  line-height: 1.3;
+}
+.v35-booster-bullets li {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+}
+.v35-b-dot {
+  font-size: 0.6rem;
+  color: #6ee7b7;
+  margin-top: 3px;
+  flex-shrink: 0;
+}
+.booster-blue .v35-b-dot { color: #7dd3fc; }
+.booster-gold .v35-b-dot { color: #fde68a; }
+.booster-violet .v35-b-dot { color: #ddd6fe; }
+
+
+/* === UltraBarber v3.5.3 — Floating Sticky Undo Button, Add-Service Photo Picker & 21-Photo Gallery Grid === */
+.ub-floating-undo {
+  position: fixed;
+  top: 76px;
+  left: 10px;
+  z-index: 950;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(243, 210, 133, 0.55);
+  background: linear-gradient(135deg, rgba(17, 24, 39, 0.94), rgba(10, 15, 28, 0.96));
+  color: #fde68a;
+  font-size: 0.78rem;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  transition: transform 0.18s ease, border-color 0.18s ease, background 0.18s ease;
+}
+.ub-floating-undo:hover {
+  transform: translateY(-1px);
+  border-color: #34d399;
+  color: #6ee7b7;
+}
+.ub-floating-undo.hidden { display: none !important; }
+.ub-undo-arrow { font-size: 0.92rem; line-height: 1; }
+.ub-undo-count {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.22);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  color: #fef08a;
+  font-size: 0.68rem;
+  display: inline-grid;
+  place-items: center;
+}
+
+.ub-add-svc-photo-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  margin: 6px 0 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+.svc-gallery-grid {
+  max-height: 240px;
+  overflow-y: auto;
+  padding-right: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(212, 166, 74, 0.5) rgba(15, 23, 42, 0.3);
+}
+
+
+/* === UltraBarber v3.6 — Ref 2 Metallic Wave Plans (Fixed 5-Col Desktop) + 3D Circular Cart + Ref 3/4 Capsule Boosters (Fixed 3x2) === */
+
+/* Lock Config Grid alignment so zero empty black boxes appear */
+#panel-config .grid-2 {
+  align-items: start;
+}
+
+/* 1. FIXED 5-COLUMN DESKTOP GRID (Never jumps to 3+2 or 4+1 when changing browser zoom 80%/100%/110%!) */
+.v36-plans-grid-fixed5 {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 14px;
+  margin: 18px 0 26px;
+  align-items: stretch;
+}
+@media (max-width: 780px) {
+  .v36-plans-grid-fixed5 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 520px) {
+  .v36-plans-grid-fixed5 {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* 2. REF 2 METALLIC WAVE PLAN CARDS (Smooth rounded corners + curved metallic glossy wave header + sparkling glints + 3D circular cart) */
+.v36-wave-wrap {
+  position: relative;
+  min-height: 438px;
+  filter: drop-shadow(0 18px 26px rgba(0, 0, 0, 0.72));
+}
+.v36-wave-wrap.is-elevated {
+  transform: translateY(-6px);
+}
+.v36-flip-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: inherit;
+  transform: none !important;
+}
+.v36-wave-card {
+  position: absolute;
+  inset: 0;
+  border-radius: 18px !important;
+  clip-path: none !important;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(180deg, #1b212c 0%, #0f131b 55%, #090c12 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.25),
+    inset 0 -4px 12px rgba(0, 0, 0, 0.75);
+}
+.v36-wave-card::before,
+.v36-wave-card::after {
+  display: none !important;
+}
+
+/* Subtle pulsing metallic glints on card edges (Ref 1 & 2) */
+.v36-glint {
+  position: absolute;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 5;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.85) 0%, rgba(255, 255, 255, 0.15) 35%, transparent 70%);
+  animation: v36GlintPulse 3.6s ease-in-out infinite;
+}
+.v36-glint-tl { top: -18px; right: -16px; }
+.v36-glint-br { bottom: 38px; left: -20px; animation-delay: 1.8s; opacity: 0.65; }
+@keyframes v36GlintPulse {
+  0%, 100% { opacity: 0.25; transform: scale(0.85); }
+  50% { opacity: 0.95; transform: scale(1.18); }
+}
+
+/* Curved Metallic Wave Header (Ref 2) */
+.v36-wave-header {
+  position: relative;
+  padding: 20px 14px 28px;
+  text-align: center;
+  border-bottom-left-radius: 52% 24px;
+  border-bottom-right-radius: 22% 10px;
+  box-shadow: 0 4px 0 rgba(255, 255, 255, 0.28), 0 10px 22px rgba(0, 0, 0, 0.55);
+}
+.v36-flip-btn {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1px solid rgba(0, 0, 0, 0.22);
+  background: rgba(0, 0, 0, 0.28);
+  color: #ffffff;
+  font-size: 0.72rem;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  z-index: 6;
+}
+.v36-flip-btn:hover { background: rgba(0, 0, 0, 0.55); }
+.v36-wave-title {
+  font-size: 1.25rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  line-height: 1.1;
+}
+.v36-wave-sub {
+  font-size: 0.7rem;
+  font-weight: 700;
+  opacity: 0.85;
+  margin-top: 3px;
+}
+.v36-current-pill {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.32);
+  color: #ffffff;
+  font-size: 0.64rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+}
+.v36-wave-price-box {
+  margin-top: 8px;
+}
+.v36-wave-old {
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-decoration: line-through;
+  opacity: 0.78;
+  min-height: 14px;
+}
+.metal-emerald .v36-wave-old { text-decoration: none; }
+.v36-wave-price {
+  font-size: 1.55rem;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+.v36-wave-price span {
+  font-size: 0.72rem;
+  font-weight: 600;
+  opacity: 0.85;
+}
+
+/* Dark Gloss Body + Bullets + Circular 3D Cart Button (Ref 2) */
+.v36-wave-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  padding: 16px 14px 14px;
+  text-align: left;
+}
+.v36-wave-perks {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 0.73rem;
+  color: #d1d5db;
+  line-height: 1.32;
+}
+.v36-wave-perks li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.v36-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-top: 4px;
+  flex-shrink: 0;
+  box-shadow: 0 0 8px currentColor;
+}
+.v36-more-link {
+  font-size: 0.68rem !important;
+  color: #94a3b8 !important;
+  font-weight: 700;
+  padding-left: 16px;
+}
+.v36-cart-footer {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 14px;
+  padding-top: 4px;
+  min-height: 52px;
+}
+.v36-cart-line {
+  position: absolute;
+  left: -14px;
+  right: -14px;
+  top: 50%;
+  height: 2px;
+  opacity: 0.7;
+  z-index: 1;
+}
+.v36-cart-circle {
+  position: relative;
+  z-index: 3;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  border: 3px solid #1e293b;
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.7), inset 0 2px 3px rgba(255, 255, 255, 0.75);
+}
+.v36-cart-circle:hover {
+  transform: scale(1.1);
+}
+.v36-invite-btn {
+  position: relative;
+  z-index: 3;
+  padding: 9px 14px;
+  border-radius: 999px;
+  border: 2px solid #064e3b;
+  background: linear-gradient(135deg, #6ee7b7 0%, #10b981 55%, #059669 100%);
+  color: #03150e;
+  font-size: 0.76rem;
+  font-weight: 900;
+  cursor: pointer;
+  box-shadow: 0 8px 18px rgba(16, 185, 129, 0.4), inset 0 1px 2px rgba(255, 255, 255, 0.65);
+  transition: transform 0.2s ease;
+}
+.v36-invite-btn:hover { transform: scale(1.05); }
+
+.v36-wave-back-head {
+  position: relative;
+  padding: 13px 38px 13px 14px;
+  font-size: 0.84rem;
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+/* EXACT 5 METALLIC PALETTES (FREE=Emerald, PLUS=Silver, PRO=Bronze, MASTER=Gold, ENTERPRISE=Black Edition) */
+/* 1. EMERALD (FREE - Plano Atual) */
+.metal-emerald.v36-wave-card { border-color: rgba(52, 211, 153, 0.55); }
+.metal-emerald .v36-wave-header,
+.metal-emerald .v36-wave-back-head {
+  background: linear-gradient(135deg, #a7f3d0 0%, #34d399 42%, #059669 100%);
+  color: #031d14;
+}
+.metal-emerald .v36-dot { background: #34d399; color: #34d399; }
+.metal-emerald .v36-cart-line { background: linear-gradient(90deg, transparent, #34d399, transparent); }
+
+/* 2. SILVER (PLUS) */
+.metal-silver.v36-wave-card { border-color: rgba(226, 232, 240, 0.5); }
+.metal-silver .v36-wave-header,
+.metal-silver .v36-wave-back-head {
+  background: linear-gradient(135deg, #ffffff 0%, #cbd5e1 45%, #94a3b8 100%);
+  color: #0f172a;
+}
+.metal-silver .v36-dot { background: #e2e8f0; color: #e2e8f0; }
+.metal-silver .v36-cart-line { background: linear-gradient(90deg, transparent, #cbd5e1, transparent); }
+.metal-silver .v36-cart-circle {
+  background: radial-gradient(circle at 30% 25%, #ffffff, #cbd5e1 60%, #64748b 100%);
+  color: #0f172a;
+}
+
+/* 3. BRONZE (PRO) */
+.metal-bronze.v36-wave-card { border-color: rgba(234, 154, 98, 0.6); }
+.metal-bronze .v36-wave-header,
+.metal-bronze .v36-wave-back-head {
+  background: linear-gradient(135deg, #fed7aa 0%, #d98a4e 45%, #9a5123 100%);
+  color: #230f03;
+}
+.metal-bronze .v36-dot { background: #ea9a62; color: #ea9a62; }
+.metal-bronze .v36-cart-line { background: linear-gradient(90deg, transparent, #d98a4e, transparent); }
+.metal-bronze .v36-cart-circle {
+  background: radial-gradient(circle at 30% 25%, #ffedd5, #d98a4e 60%, #7c3a14 100%);
+  color: #230f03;
+}
+
+/* 4. GOLD (MASTER) */
+.metal-gold.v36-wave-card { border-color: rgba(250, 204, 21, 0.68); }
+.metal-gold .v36-wave-header,
+.metal-gold .v36-wave-back-head {
+  background: linear-gradient(135deg, #fef9c3 0%, #facc15 45%, #b47b09 100%);
+  color: #1f1402;
+}
+.metal-gold .v36-dot { background: #facc15; color: #facc15; }
+.metal-gold .v36-cart-line { background: linear-gradient(90deg, transparent, #facc15, transparent); }
+.metal-gold .v36-cart-circle {
+  background: radial-gradient(circle at 30% 25%, #fef9c3, #eab308 60%, #854d0e 100%);
+  color: #1f1402;
+}
+
+/* 5. TRUE BLACK EDITION (ENTERPRISE — Deep Glossy Obsidian, NOT silver!) */
+.metal-black.v36-wave-card {
+  border-color: rgba(148, 163, 184, 0.35);
+  background: linear-gradient(180deg, #0b0d12 0%, #050608 55%, #020305 100%);
+}
+.metal-black .v36-wave-header,
+.metal-black .v36-wave-back-head {
+  background: linear-gradient(135deg, #272b36 0%, #11131a 48%, #040507 100%);
+  color: #f8fafc;
+  box-shadow: 0 3px 0 rgba(255, 255, 255, 0.16), 0 10px 22px rgba(0, 0, 0, 0.85);
+}
+.metal-black .v36-dot { background: #94a3b8; color: #f8fafc; }
+.metal-black .v36-cart-line { background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.35), transparent); }
+.metal-black .v36-cart-circle {
+  background: radial-gradient(circle at 30% 25%, #3f4656, #14171f 62%, #030406 100%);
+  color: #f8fafc;
+  border-color: rgba(255, 255, 255, 0.35);
+}
+
+/* Floating Ribbon adjustments for Bronze Pro & Black Enterprise */
+.v35-floating-ribbon.ribbon-pro {
+  background: linear-gradient(90deg, #b45309, #fdba74, #d97706) !important;
+  color: #1c0c02 !important;
+}
+.v35-floating-ribbon.ribbon-enterprise {
+  background: linear-gradient(90deg, #090b10, #272c38, #090b10) !important;
+  color: #f8fafc !important;
+  border: 1px solid rgba(255, 255, 255, 0.32);
+}
+
+/* 3. REF 3 & 4 — 3D CAPSULE METALLIC MEDALLION BOOSTERS (FIXED 3x2 GRID) */
+.v36-capsules-grid-3x2 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+@media (max-width: 960px) {
+  .v36-capsules-grid-3x2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 620px) {
+  .v36-capsules-grid-3x2 { grid-template-columns: 1fr; }
+}
+.v36-capsule-wrap {
+  position: relative;
+  min-height: 118px;
+  filter: drop-shadow(0 14px 20px rgba(0, 0, 0, 0.72));
+}
+.v36-capsule-card {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px !important;
+  clip-path: none !important;
+  padding: 10px 14px 10px 10px !important;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: linear-gradient(180deg, #272d3a 0%, #11151e 50%, #07090e 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 2px 2px rgba(255, 255, 255, 0.2), inset 0 -4px 10px rgba(0, 0, 0, 0.85);
+}
+.v36-capsule-card.v36-cap-back {
+  border-radius: 26px !important;
+  padding: 12px 16px !important;
+}
+.v36-cap-coin {
+  width: 78px;
+  height: 78px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  border: 3px solid rgba(255, 255, 255, 0.35);
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.65), inset 0 3px 5px rgba(255, 255, 255, 0.6);
+}
+.v36-coin-tier { font-size: 0.78rem; font-weight: 900; letter-spacing: 0.06em; line-height: 1.05; }
+.v36-coin-sub { font-size: 0.58rem; font-weight: 800; opacity: 0.85; letter-spacing: 0.05em; }
+
+.metal-emerald .v36-cap-coin { background: radial-gradient(circle at 30% 25%, #a7f3d0, #10b981 62%, #065f46 100%); color: #031d14; }
+.metal-silver .v36-cap-coin  { background: radial-gradient(circle at 30% 25%, #ffffff, #cbd5e1 62%, #64748b 100%); color: #0f172a; }
+.metal-bronze .v36-cap-coin  { background: radial-gradient(circle at 30% 25%, #ffedd5, #d98a4e 62%, #7c3a14 100%); color: #230f03; }
+.metal-gold .v36-cap-coin    { background: radial-gradient(circle at 30% 25%, #fef9c3, #eab308 62%, #854d0e 100%); color: #1f1402; }
+.metal-black .v36-cap-coin   { background: radial-gradient(circle at 30% 25%, #3f4656, #14171f 62%, #030406 100%); color: #f8fafc; border-color: rgba(255, 255, 255, 0.3); }
+
+.v36-cap-mid {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+.v36-cap-stars {
+  font-size: 0.68rem;
+  letter-spacing: 0.1em;
+  color: #facc15;
+  line-height: 1;
+  margin-bottom: 3px;
+}
+.metal-emerald .v36-cap-stars { color: #34d399; }
+.metal-silver .v36-cap-stars { color: #e2e8f0; }
+.metal-bronze .v36-cap-stars { color: #f59e0b; }
+.metal-black .v36-cap-stars { color: #cbd5e1; }
+
+.v36-cap-name {
+  font-size: 0.88rem;
+  font-weight: 900;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.v36-cap-price-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-top: 2px;
+}
+.v36-cap-old {
+  font-size: 0.68rem;
+  color: #94a3b8;
+  text-decoration: line-through;
+}
+.v36-cap-price {
+  font-size: 1rem;
+  font-weight: 900;
+  color: #fde68a;
+}
+.v36-cap-price span { font-size: 0.68rem; color: #94a3b8; font-weight: 500; }
+.v36-cap-hint {
+  font-size: 0.64rem;
+  color: #94a3b8;
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.v36-cap-actions {
+  flex-shrink: 0;
+}
+.v36-cap-cart {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.14), rgba(0, 0, 0, 0.45));
+  color: #f8fafc;
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  transition: transform 0.2s ease, background 0.2s ease;
+}
+.v36-cap-cart:hover {
+  transform: scale(1.1);
+  background: linear-gradient(135deg, #facc15, #b47b09);
+  color: #1a1002;
+}
+.v36-cap-back-body {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+
+
+/* === UltraBarber v3.7 — Zero Capsule Overlap Fix, Level 5-Card Alignment, Smooth Sheen Sweep (No Dots), Rich Luxury Colors & High-Detail Cart === */
+
+/* 1. KILL THE ROUND GLINT DOTS + LEVEL ALL 5 PLAN CARDS ON THE EXACT SAME BASELINE */
+.v36-glint {
+  display: none !important;
+}
+.v36-wave-wrap,
+.v36-wave-wrap.is-elevated {
+  transform: none !important;
+  margin-top: 12px;
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), filter 0.25s ease;
+}
+.v36-wave-wrap:hover {
+  transform: translateY(-5px) !important;
+  filter: drop-shadow(0 24px 32px rgba(0, 0, 0, 0.82));
+}
+.v36-plans-grid-fixed5 {
+  margin-top: 22px !important;
+}
+
+/* Smooth diagonal light sheen sweep across the wave header (like the Christmas promo pill!) */
+.v36-wave-header {
+  overflow: hidden;
+}
+.v36-wave-header::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(112deg, transparent 26%, rgba(255, 255, 255, 0.34) 50%, transparent 74%);
+  transform: translateX(-130%);
+  animation: v37SheenSweep 5.2s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes v37SheenSweep {
+  0%, 62% { transform: translateX(-130%); }
+  100% { transform: translateX(135%); }
+}
+
+/* Richer, deeper, sharper luxury card borders & colors */
+.v36-wave-card {
+  border-width: 2px !important;
+  background: linear-gradient(180deg, #161d2b 0%, #0d121c 56%, #070a11 100%) !important;
+}
+.metal-emerald.v36-wave-card {
+  border-color: #10b981 !important;
+  box-shadow: 0 0 24px -6px rgba(16, 185, 129, 0.38), inset 0 1px 1px rgba(167, 243, 208, 0.35) !important;
+}
+.metal-emerald .v36-wave-header,
+.metal-emerald .v36-wave-back-head {
+  background: linear-gradient(135deg, #34d399 0%, #10b981 48%, #047857 100%) !important;
+  color: #021a12 !important;
+}
+.metal-silver.v36-wave-card {
+  border-color: #cbd5e1 !important;
+  box-shadow: 0 0 22px -6px rgba(203, 213, 225, 0.32), inset 0 1px 1px rgba(255, 255, 255, 0.4) !important;
+}
+.metal-silver .v36-wave-header,
+.metal-silver .v36-wave-back-head {
+  background: linear-gradient(135deg, #f8fafc 0%, #cbd5e1 48%, #64748b 100%) !important;
+  color: #0b1120 !important;
+}
+.metal-bronze.v36-wave-card {
+  border-color: #e08e45 !important;
+  box-shadow: 0 0 24px -6px rgba(224, 142, 69, 0.38), inset 0 1px 1px rgba(254, 215, 170, 0.35) !important;
+}
+.metal-bronze .v36-wave-header,
+.metal-bronze .v36-wave-back-head {
+  background: linear-gradient(135deg, #fdba74 0%, #c9722c 48%, #7c3810 100%) !important;
+  color: #1f0c02 !important;
+}
+.metal-gold.v36-wave-card {
+  border-color: #f59e0b !important;
+  box-shadow: 0 0 28px -6px rgba(245, 158, 11, 0.44), inset 0 1px 1px rgba(254, 240, 138, 0.4) !important;
+}
+.metal-gold .v36-wave-header,
+.metal-gold .v36-wave-back-head {
+  background: linear-gradient(135deg, #fde047 0%, #d99b10 48%, #854d0e 100%) !important;
+  color: #1a1001 !important;
+}
+.metal-black.v36-wave-card {
+  border-color: #475569 !important;
+  background: linear-gradient(180deg, #0b0d13 0%, #050609 55%, #020304 100%) !important;
+  box-shadow: 0 0 26px -6px rgba(148, 163, 184, 0.28), inset 0 1px 1px rgba(255, 255, 255, 0.22) !important;
+}
+.metal-black .v36-wave-header,
+.metal-black .v36-wave-back-head {
+  background: linear-gradient(135deg, #2b3140 0%, #10131c 48%, #040507 100%) !important;
+  color: #f8fafc !important;
+}
+
+/* Crisp High-Relief 3D Shopping Cart Medallion */
+.v36-cart-circle {
+  width: 52px !important;
+  height: 52px !important;
+  border-width: 3px !important;
+  box-shadow:
+    0 10px 22px rgba(0, 0, 0, 0.8),
+    0 0 0 2px rgba(255, 255, 255, 0.14),
+    inset 0 2px 4px rgba(255, 255, 255, 0.8),
+    inset 0 -3px 6px rgba(0, 0, 0, 0.45) !important;
+}
+
+/* 2. FIX CAPSULE BOOSTERS OVERLAP PERMANENTLY (Force flex-direction: row + overflow: hidden + clean spacing!) */
+.v36-capsules-section {
+  margin-bottom: 24px !important;
+  padding-bottom: 22px !important;
+}
+.v36-capsules-grid-3x2 {
+  gap: 18px !important;
+}
+.v36-capsule-wrap {
+  min-height: 108px !important;
+  height: 108px !important;
+  overflow: visible !important;
+}
+.v36-capsule-card {
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  overflow: hidden !important;
+  padding: 10px 14px 10px 10px !important;
+  gap: 12px !important;
+  border-width: 2px !important;
+}
+.v36-capsule-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(112deg, transparent 28%, rgba(255, 255, 255, 0.14) 50%, transparent 72%);
+  transform: translateX(-135%);
+  animation: v37SheenSweep 6.4s ease-in-out infinite;
+  pointer-events: none;
+}
+.v36-capsule-card.metal-emerald { border-color: rgba(16, 185, 129, 0.65) !important; }
+.v36-capsule-card.metal-silver  { border-color: rgba(203, 213, 225, 0.6) !important; }
+.v36-capsule-card.metal-bronze  { border-color: rgba(224, 142, 69, 0.65) !important; }
+.v36-capsule-card.metal-gold    { border-color: rgba(245, 158, 11, 0.72) !important; }
+.v36-capsule-card.metal-black   { border-color: rgba(148, 163, 184, 0.45) !important; }
+
+.v36-cap-coin {
+  width: 72px !important;
+  height: 72px !important;
+  position: relative;
+  z-index: 2;
+}
+.v36-cap-mid {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+}
+.v36-cap-actions {
+  position: relative;
+  z-index: 2;
+}
+.v36-cap-cart {
+  width: 44px !important;
+  height: 44px !important;
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.65), inset 0 1px 2px rgba(255, 255, 255, 0.35);
+}
+.v36-capsule-card.v36-cap-back {
+  flex-direction: row !important;
+  align-items: center !important;
+  border-radius: 22px !important;
+  padding: 10px 14px !important;
+}
+
+
+/* === UltraBarber v3.8 — Rich Dark Neon-Metallic Colors (Zero Pastel!), Chamfered Pack Cards (Big Cart Left), Pyramid Podiums w/ Flame & Fireworks + Photo Remove X === */
+
+/* 1. PHOTO REMOVE "X" BUTTON ON SERVICE THUMBNAIL */
+.ub-thumb-remove-wrap {
+  position: relative;
+  display: inline-block;
+  flex-shrink: 0;
+}
+.ub-thumb-x-btn {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1px solid rgba(248, 113, 113, 0.7);
+  background: #991b1b;
+  color: #ffffff;
+  font-size: 0.66rem;
+  font-weight: 900;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.6);
+}
+.ub-thumb-x-btn:hover { background: #dc2626; transform: scale(1.1); }
+
+/* 2. RICH DARK LUMINOUS NEON-METALLIC PALETTE FOR THE 5 PLANS (ZERO WASHED-OUT PASTEL!) */
+.metal-emerald .v36-wave-header,
+.metal-emerald .v36-wave-back-head {
+  background: linear-gradient(135deg, #064e3b 0%, #059669 52%, #10b981 100%) !important;
+  color: #ecfdf5 !important;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+.metal-silver .v36-wave-header,
+.metal-silver .v36-wave-back-head {
+  background: linear-gradient(135deg, #1e293b 0%, #475569 52%, #94a3b8 100%) !important;
+  color: #f8fafc !important;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
+}
+.metal-bronze .v36-wave-header,
+.metal-bronze .v36-wave-back-head {
+  background: linear-gradient(135deg, #431407 0%, #9a3412 52%, #ea580c 100%) !important;
+  color: #fff7ed !important;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
+}
+.metal-gold .v36-wave-header,
+.metal-gold .v36-wave-back-head {
+  background: linear-gradient(135deg, #451a03 0%, #b45309 52%, #f59e0b 100%) !important;
+  color: #fefce8 !important;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
+}
+.metal-black .v36-wave-header,
+.metal-black .v36-wave-back-head {
+  background: linear-gradient(135deg, #020408 0%, #111827 52%, #1f2937 100%) !important;
+  color: #f8fafc !important;
+}
+
+/* 3. BOOSTER PACKS — SQUARE-ROUNDED CHAMFERED STYLE + BIG CART ON LEFT + BOLD EXCLUSIVE BADGE */
+.v38-bevel-pack-wrap {
+  min-height: 118px !important;
+  height: 118px !important;
+}
+.v38-bevel-pack {
+  border-radius: 14px !important;
+  clip-path: polygon(
+    10px 0%, calc(100% - 10px) 0%, 100% 10px, 100% calc(100% - 10px),
+    calc(100% - 10px) 100%, 10px 100%, 0% calc(100% - 10px), 0% 10px
+  ) !important;
+  padding: 12px 14px !important;
+  background: linear-gradient(155deg, #111927 0%, #090e18 100%) !important;
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.2), inset 0 -4px 12px rgba(0, 0, 0, 0.8) !important;
+}
+.v38-bevel-pack.metal-emerald { background: linear-gradient(155deg, #072922 0%, #051214 100%) !important; border-color: #10b981 !important; }
+.v38-bevel-pack.metal-silver  { background: linear-gradient(155deg, #1b2538 0%, #0c1220 100%) !important; border-color: #94a3b8 !important; }
+.v38-bevel-pack.metal-bronze  { background: linear-gradient(155deg, #2b1509 0%, #110b08 100%) !important; border-color: #ea580c !important; }
+.v38-bevel-pack.metal-gold    { background: linear-gradient(155deg, #2b1f06 0%, #120e07 100%) !important; border-color: #f59e0b !important; }
+.v38-bevel-pack.metal-black   { background: linear-gradient(155deg, #111520 0%, #05070c 100%) !important; border-color: #64748b !important; }
+
+.v38-big-cart-btn {
+  width: 62px;
+  height: 62px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  border: 2.5px solid rgba(255, 255, 255, 0.35);
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  color: #ffffff;
+  transition: transform 0.2s ease, filter 0.2s ease;
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.72), inset 0 2px 4px rgba(255, 255, 255, 0.45);
+  position: relative;
+  z-index: 3;
+}
+.v38-big-cart-btn:hover { transform: scale(1.08); filter: brightness(1.12); }
+.metal-emerald .v38-big-cart-btn { background: radial-gradient(circle at 30% 25%, #34d399, #059669 65%, #064e3b 100%); color: #021a12; }
+.metal-silver .v38-big-cart-btn  { background: radial-gradient(circle at 30% 25%, #e2e8f0, #64748b 65%, #1e293b 100%); color: #0b1120; }
+.metal-bronze .v38-big-cart-btn  { background: radial-gradient(circle at 30% 25%, #fb923c, #c2410c 65%, #431407 100%); color: #fff7ed; }
+.metal-gold .v38-big-cart-btn    { background: radial-gradient(circle at 30% 25%, #fde047, #d97706 65%, #78350f 100%); color: #1c1102; }
+.metal-black .v38-big-cart-btn   { background: radial-gradient(circle at 30% 25%, #475569, #111827 65%, #020408 100%); color: #f8fafc; }
+.is-pack-locked .v38-big-cart-btn { opacity: 0.72; }
+
+.v38-pack-top-tags {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 3px;
+}
+.v38-excl-badge {
+  font-size: 0.66rem;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgba(250, 204, 21, 0.22);
+  border: 1px solid rgba(250, 204, 21, 0.65);
+  color: #fef08a;
+}
+.metal-emerald .v38-excl-badge { background: rgba(16, 185, 129, 0.24); border-color: #34d399; color: #a7f3d0; }
+.metal-silver .v38-excl-badge  { background: rgba(203, 213, 225, 0.22); border-color: #cbd5e1; color: #f8fafc; }
+.metal-bronze .v38-excl-badge  { background: rgba(234, 88, 12, 0.26); border-color: #fb923c; color: #ffedd5; }
+.metal-black .v38-excl-badge   { background: rgba(148, 163, 184, 0.22); border-color: #94a3b8; color: #f8fafc; }
+
+.v38-mini-tag {
+  font-size: 0.62rem;
+  font-weight: 800;
+  color: #94a3b8;
+  letter-spacing: 0.05em;
+}
+.v38-pack-flip-mini {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(15, 23, 42, 0.78);
+  color: #e2e8f0;
+  font-size: 0.78rem;
+  font-weight: 800;
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  position: relative;
+  z-index: 3;
+}
+.v38-pack-flip-mini:hover { border-color: #34d399; color: #6ee7b7; }
+
+/* 4. PYRAMID PODIUMS (IDENTICAL BOTH SIDES: TOP 3 CLIENTS & TOP 3 BARBERS + 1ST PLACE FLAME/ENERGY + FIREWORKS BACKDROP!) */
+.top-clients-podium,
+.top-barbers-podium-box {
+  position: relative;
+  overflow: hidden;
+  border-radius: 18px !important;
+  background:
+    radial-gradient(circle at 20% 22%, rgba(250, 204, 21, 0.16), transparent 28%),
+    radial-gradient(circle at 82% 18%, rgba(56, 189, 248, 0.14), transparent 26%),
+    radial-gradient(circle at 50% 10%, rgba(245, 158, 11, 0.18), transparent 36%),
+    linear-gradient(165deg, #0d1424 0%, #070b14 100%) !important;
+  border: 1.5px solid rgba(245, 158, 11, 0.38) !important;
+}
+.top-clients-podium::before,
+.top-barbers-podium-box::before {
+  content: '✦   ✧   ✦   ✧   ✦';
+  position: absolute;
+  top: 6px;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-size: 0.8rem;
+  letter-spacing: 14px;
+  color: rgba(253, 224, 71, 0.45);
+  animation: v38FireworkTwinkle 2.8s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes v38FireworkTwinkle {
+  0%, 100% { opacity: 0.25; transform: scale(0.96); }
+  50% { opacity: 0.9; transform: scale(1.04); text-shadow: 0 0 12px rgba(250, 204, 21, 0.75); }
+}
+
+/* Strict Equal-Size 2nd & 3rd Below + Centered Larger 1st Above (True Pyramid!) */
+.v34-barber-podium-grid,
+.top-clients-podium .podium-grid,
+.top-clients-podium .podium-cards {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 12px !important;
+  align-items: stretch !important;
+}
+.v34-barber-podium-grid > :first-child,
+.top-clients-podium .podium-grid > :first-child,
+.top-clients-podium .podium-cards > :first-child {
+  grid-column: 1 / -1 !important;
+  max-width: 265px !important;
+  width: 100% !important;
+  margin: 4px auto 2px !important;
+  position: relative;
+}
+/* 1st Place Rising Golden Flame / Energy Aura */
+.v34-podium-slot.rank-1,
+.top-clients-podium .podium-card.rank-1,
+.top-clients-podium .podium-cards > :first-child {
+  box-shadow:
+    0 14px 30px rgba(0, 0, 0, 0.65),
+    0 -8px 26px rgba(245, 158, 11, 0.48),
+    0 0 22px rgba(251, 191, 36, 0.4),
+    inset 0 2px 2px rgba(254, 240, 138, 0.45) !important;
+  animation: v38FirstFlame 2.4s ease-in-out infinite !important;
+}
+@keyframes v38FirstFlame {
+  0%, 100% { box-shadow: 0 14px 30px rgba(0,0,0,0.65), 0 -6px 20px rgba(245,158,11,0.42), 0 0 18px rgba(251,191,36,0.35); }
+  50%      { box-shadow: 0 16px 34px rgba(0,0,0,0.75), 0 -14px 34px rgba(251,146,60,0.72), 0 0 30px rgba(253,224,71,0.62); }
+}
+/* 2nd and 3rd Equal Proportional Height & Pulse */
+.v34-barber-podium-grid > :nth-child(2),
+.v34-barber-podium-grid > :nth-child(3),
+.top-clients-podium .podium-grid > :nth-child(2),
+.top-clients-podium .podium-grid > :nth-child(3),
+.top-clients-podium .podium-cards > :nth-child(2),
+.top-clients-podium .podium-cards > :nth-child(3) {
+  min-height: 158px !important;
+  height: 100% !important;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}

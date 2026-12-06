@@ -9,74 +9,232 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const GITHUB_RELEASES_API = 'https://api.github.com/repos/isaiasmariano148-eng/UltraBarber/releases/latest';
 const LICENSE_SECRET = process.env.UB_LICENSE_SECRET || 'nexus-ultrabarber-hmac-v2-2026-integrity-seal';
 
+function getSeasonalPromoLabel(now = new Date()) {
+  const m = now.getMonth() + 1;
+  const d = now.getDate();
+  if (m === 12 && d <= 25) return '🎄 Promoção de Natal · Tempo limitado';
+  if ((m === 12 && d >= 26) || (m === 1 && d <= 10)) return '🎆 Promoção de Ano Novo · Tempo limitado';
+  return '⚡ Promoção por tempo limitado';
+}
+
+const BOOSTER_PACKAGES = Object.freeze([
+  {
+    id: 'turbo_solo',
+    name: 'Super Turbo Solo',
+    target_plan: 'free',
+    target_label: 'Exclusivo Plano Free',
+    original_price_cents: 1490,
+    price_cents: 1290,
+    icon: '/badges/badge-rocket.svg',
+    summary: '+4 marcações/dia (12/dia) · Agendar até 7 dias antes · Caixa até R$ 3.500/mês',
+    details: 'No Free o cliente só agenda até 3 dias antes; com este pacote ele pode marcar com até 7 dias de antecedência, além de ampliar o limite diário (12/dia) e de caixa (mantendo 1 barbeiro e 1 loja).'
+  },
+  {
+    id: 'impulso_loja_unica',
+    name: 'Impulso Loja Única',
+    target_plan: 'plus',
+    target_label: 'Exclusivo Plano Plus',
+    original_price_cents: 1890,
+    price_cents: 1490,
+    icon: '/badges/badge-dollar.jpg',
+    summary: '+1 barbeiro (total 4) · +10 marcações/dia (30/dia) · Caixa até R$ 11.000/mês',
+    details: 'Ideal para barbearia única de movimento forte que ainda não precisa abrir filial.'
+  },
+  {
+    id: 'equipe_canal_pro',
+    name: 'Equipe & Canal Pro',
+    target_plan: 'pro',
+    target_label: 'Exclusivo Plano Pro',
+    original_price_cents: 1990,
+    price_cents: 1690,
+    icon: '/badges/badge-tiger.jpg',
+    summary: '+2 barbeiros fixos (1/loja) · +1 WhatsApp extra · +1 Sócio',
+    details: 'Reforça a equipe e atendimento no plano Pro sem precisar migrar ainda para 4 lojas.'
+  },
+  {
+    id: 'filial_ponte',
+    name: 'Filial Ponte Pro',
+    target_plan: 'pro',
+    target_label: 'Exclusivo Plano Pro',
+    original_price_cents: 2990,
+    price_cents: 2490,
+    icon: '/badges/badge-bear.jpg',
+    summary: '+1 filial extra (teto 3 lojas) · +3 barbeiros fixos · +1 Subgerente Local',
+    details: 'Adiciona uma 3ª unidade com subgerente local mantendo o plano Pro.'
+  },
+  {
+    id: 'expansao_master',
+    name: 'Expansão Master',
+    target_plan: 'master',
+    target_label: 'Exclusivo Plano Master',
+    original_price_cents: 4990,
+    price_cents: 3490,
+    icon: '/badges/badge-lion.jpg',
+    summary: '+1 filial extra (teto 5 lojas) · +1 Subgerente Geral · +1 Sócio-Gerente',
+    details: 'Inclui Subgerente Geral e 5ª unidade no Master em um único pacote fixo (sem taxas avulsas).'
+  },
+  {
+    id: 'escala_rede',
+    name: 'Escala Rede Enterprise',
+    target_plan: 'enterprise',
+    target_label: 'Exclusivo Enterprise',
+    original_price_cents: 3990,
+    price_cents: 2990,
+    icon: '/badges/badge-crown.jpg',
+    summary: '+1 filial extra · +2 barbeiros realocáveis · +2 WhatsApps (acumulável)',
+    details: 'Expansão modular ilimitada para redes acima de 6 barbearias com barbeiros realocáveis.'
+  }
+]);
+
 const PLANS_CATALOG = Object.freeze([
   {
     id: 'free',
     name: 'Free Autônomo',
+    original_price_cents: 0,
     price_cents: 0,
+    icon: '/badges/badge-scissors.jpg',
+    referral_rule: 'Convide até 5 amigos pelo seu link: quando seu amigo usar o app por pelo menos 15 dias e avaliar, você ganha +15 dias grátis completos por amigo!',
     period: 'mensal (após 15 dias grátis)',
+    color_theme: 'slate',
+    fx_style: 'calm',
     max_shops: 1,
     max_barbers: 1,
     max_clients: 25,
-    monthly_cash_limit_cents: 150000, // R$ 1.500,00
+    max_daily_bookings: 8,
+    max_advance_days: 3,
+    max_partners: 0,
+    max_submanagers_local: 0,
+    max_submanagers_general: 0,
+    whatsapp_numbers: 0,
+    monthly_cash_limit_cents: 150000,
+    online_pix_enabled: false,
+    online_card_gateway_enabled: false,
     badge: 'Gratuito permanente',
     features: [
       '15 dias grátis completos para testar tudo',
-      'Após 15 dias: 1 barbeiro, até 25 clientes e caixa até R$ 1.500/mês',
-      'Agenda anti-conflito + Pix na cadeira + WhatsApp 1-clique',
-      'Downgrade automático sem apagar nenhum dado'
+      'Após 15 dias: 1 barbeiro, até 8 marcações/dia (máx. 3 dias antecedência)',
+      'Caixa até R$ 1.500/mês · Recebimento presencial na barbearia (na hora)',
+      'Sem pagamento online (Pix/Cartão) e sem WhatsApp automático após o teste'
+    ]
+  },
+  {
+    id: 'plus',
+    name: 'Plus Barbearia',
+    original_price_cents: 3990,
+    price_cents: 2490,
+    icon: '/badges/badge-clipper.jpg',
+    period: 'mensal',
+    color_theme: 'blue',
+    fx_style: 'flames',
+    max_shops: 1,
+    max_barbers: 3,
+    max_clients: 999999,
+    max_daily_bookings: 20,
+    max_advance_days: 30,
+    max_partners: 1,
+    max_submanagers_local: 0,
+    max_submanagers_general: 0,
+    whatsapp_numbers: 1,
+    monthly_cash_limit_cents: 700000,
+    online_pix_enabled: true,
+    online_card_gateway_enabled: false,
+    badge: 'Básico Completo',
+    features: [
+      '1 barbearia · até 3 barbeiros · 1 sócio · 1 WhatsApp automático',
+      'Pix Direto no App (chave própria no agendamento online + comprovante)',
+      'Até 20 marcações/dia · gestão de caixa até R$ 7.000/mês',
+      'Comissões separadas + Tabela de Sócios + Pacote Impulso opcional'
     ]
   },
   {
     id: 'pro',
     name: 'Pro Barbearia',
-    price_cents: 2990,
+    original_price_cents: 6990,
+    price_cents: 4490,
+    icon: '/badges/badge-barber-pole.jpg',
     period: 'mensal',
-    max_shops: 1,
-    max_barbers: 4,
+    color_theme: 'neon-green',
+    fx_style: 'vapor',
+    max_shops: 2,
+    max_barbers: 6,
+    barbers_per_shop_fixed: 3,
     max_clients: 999999,
+    max_daily_bookings: 9999,
+    max_advance_days: 365,
+    max_partners: 2,
+    max_submanagers_local: 1,
+    max_submanagers_general: 0,
+    whatsapp_numbers: 2,
     monthly_cash_limit_cents: 999999999,
+    online_pix_enabled: true,
+    online_card_gateway_enabled: true,
     badge: 'Mais escolhido',
     features: [
-      '1 barbearia · até 4 barbeiros com código próprio e Portal QR',
-      'Clientes e fluxo de caixa ilimitados',
-      'Baixa de comissão QR (3 min) + comprovante SHA-256',
-      'Estoque com leitor de código de barras/QR + Senha Mestra'
+      'Até 2 barbearias (Sede + 1 Filial) · 3 barbeiros fixos por unidade',
+      'Pix Direto + Cartão Online (Mercado Pago, InfinitePay, PagBank, Stone, SumUp)',
+      'Marcações e caixa ilimitados · 2 sócios · 1 Subgerente Local incluso',
+      '1 WhatsApp automático/unidade · Portal QR + Estoque + Pacotes Turbo'
     ]
   },
   {
     id: 'master',
-    name: 'Master Barbearia',
-    price_cents: 5990,
+    name: 'Master Rede',
+    original_price_cents: 9990,
+    price_cents: 7990,
+    icon: '/badges/badge-lion.jpg',
     period: 'mensal',
-    max_shops: 1,
-    max_barbers: 10,
+    color_theme: 'gold',
+    fx_style: 'lightning',
+    max_shops: 4,
+    max_barbers: 16,
+    barbers_per_shop_fixed: 4,
     max_clients: 999999,
+    max_daily_bookings: 9999,
+    max_advance_days: 365,
+    max_partners: 2,
+    max_submanagers_local: 1,
+    max_submanagers_general: 0,
+    whatsapp_numbers: 8,
     monthly_cash_limit_cents: 999999999,
-    badge: 'Alta demanda',
+    online_pix_enabled: true,
+    online_card_gateway_enabled: true,
+    badge: 'Sede & Filiais',
     features: [
-      '1 barbearia · até 10 barbeiros simultâneos',
-      'Cobrança pendente com vencimento + página /pay com logo',
-      'Alertas de vencimento + Webhook WhatsApp automático',
-      'Logo própria, 5 temas, extratos imprimíveis e auditoria'
+      'Até 4 barbearias · Gerente + 3 barbeiros fixos por unidade',
+      'Pix Direto + Cartão Online conjugado por filial (operadora própria)',
+      '2 sócios / sócio-gerentes · 1 Subgerente incluso · 2 WhatsApps/loja',
+      'Relatório automático Sede/Filiais + Expansão 5ª loja via Turbine seu Plano'
     ]
   },
   {
-    id: 'empresas',
-    name: 'Empresas / Rede Modular',
-    price_cents: 8990,
-    period: 'mensal (base 2 barbearias)',
+    id: 'enterprise',
+    name: 'Enterprise / Rede',
+    original_price_cents: 19990,
+    price_cents: 12990,
+    icon: '/badges/badge-crown.jpg',
+    period: 'mensal (6+ barbearias)',
+    color_theme: 'matte-black',
+    fx_style: 'pulse',
     max_shops: 40,
-    max_barbers: 200,
+    max_barbers: 240,
+    barbers_per_shop_fixed: 5,
     max_clients: 999999,
+    max_daily_bookings: 9999,
+    max_advance_days: 365,
+    max_partners: 4,
+    max_submanagers_local: 40,
+    max_submanagers_general: 2,
+    whatsapp_numbers: 12,
     monthly_cash_limit_cents: 999999999,
-    badge: '2 a 40 barbearias',
+    online_pix_enabled: true,
+    online_card_gateway_enabled: true,
+    badge: '6+ barbearias',
     modular: true,
     features: [
-      'De 2 até 40 barbearias sob 1 conta central (unidades isoladas)',
-      'Cada nova barbearia já inclui barbeiros proporcionais grátis',
-      'Barbeiros extras com desconto progressivo + bônus a cada 5',
-      'Distribuição justa de cotas por unidade e controle anti-abuso'
+      '6+ barbearias sob 1 conta central · cota fixa + extras realocáveis',
+      'Pix Direto + Cartão Online por unidade (sem intermediação de valores)',
+      '4 sócios / sócio-gerentes · Subgerentes Locais + 2 Gerais inclusos',
+      '2+ WhatsApps/unidade · alertas Sede ↔ Filiais + Escala Rede modular'
     ]
   }
 ]);
@@ -269,6 +427,8 @@ module.exports = {
   OFFLINE_WARN_DAYS,
   OFFLINE_DEGRADE_DAYS,
   PLANS_CATALOG,
+  BOOSTER_PACKAGES,
+  getSeasonalPromoLabel,
   calculateModularEnterprisePrice,
   isChristmasSeason,
   signLicenseRecord,

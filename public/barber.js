@@ -459,32 +459,76 @@
       const r = await api('/api/plans');
       const plans = r.plans || [];
       if (!plans.length) return;
-      const tierCls = (id) => {
-        const s = String(id || '').toLowerCase();
-        if (s.includes('free')) return 'plan-tier-free';
-        if (s.includes('enterprise') || s.includes('rede')) return 'plan-tier-enterprise';
-        if (s.includes('master')) return 'plan-tier-master';
-        return 'plan-tier-pro';
+      const shortTitles = { free: 'FREE', plus: 'PLUS', pro: 'PRO', master: 'MASTER', enterprise: 'ENTERPRISE' };
+      const tierVisual = {
+        free: { metal: 'metal-emerald', ribbon: '' },
+        plus: { metal: 'metal-silver', ribbon: '' },
+        pro: { metal: 'metal-bronze', ribbon: '★ MAIS ESCOLHIDO' },
+        master: { metal: 'metal-gold', ribbon: '👑 ALTA ESCALA' },
+        enterprise: { metal: 'metal-black', ribbon: '◆ BLACK EDITION' }
       };
+      const cartSvg = `<svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M7 18c-1.1 0-1.99.9-1.99 2S5.9 22 7 22s2-.9 2-2-.9-2-2-2zm10 0c-1.1 0-1.99.9-1.99 2s.89 2 1.99 2 2-.9 2-2-.9-2-2-2zM7.16 14.26l.03-.12.9-1.63h7.45c.75 0 1.41-.41 1.75-1.03l3.58-6.49A1 1 0 0 0 20 3.5H5.21l-.94-2H1v2h2l3.6 7.59-1.35 2.44C4.52 14.37 5.48 16 7 16h12v-2H7.42c-.14 0-.25-.11-.26-.24z"/></svg>`;
       const isMobile = /Android|iPhone|iPad/i.test(navigator.userAgent);
+      grid.className = 'v36-plans-grid-fixed5';
       grid.innerHTML = plans.map((p) => {
-        const isFree = String(p.id || '').toLowerCase().includes('free');
+        const isFree = p.id === 'free' || p.price_cents === 0;
+        const vis = tierVisual[p.id] || { metal: 'metal-silver', ribbon: '' };
+        const topPerks = (p.features || []).slice(0, 3);
+        const extraCount = Math.max(0, (p.features || []).length - 3);
         const targetHref = isFree && isMobile
           ? 'https://play.google.com/store/apps/details?id=br.com.nexus.ultrabarber.twa'
           : `/?signup=1&plan=${encodeURIComponent(p.id || 'pro')}`;
-        const ctaLabel = isFree
-          ? (isMobile ? '▶ Instalar Grátis (Google Play)' : '✨ Criar Minha Barbearia Grátis')
-          : '🚀 Adquirir para Minha Barbearia';
-        const priceTxt = p.price_cents > 0 ? `${fmtMoney(p.price_cents)}/mês` : 'Grátis (15 dias)';
-        return `<div class="plan-card ${tierCls(p.id)}" style="padding:12px;">
-          <div>
-            <div style="font-weight:800;font-size:0.94rem;">${esc(p.name)}</div>
-            <div class="plan-price" style="font-size:1.12rem;margin:4px 0;">${esc(priceTxt)}</div>
-            <p class="muted" style="font-size:0.74rem;margin:0 0 8px;">${esc(p.description || 'Conta própria independente para sua barbearia.')}</p>
-          </div>
-          <a href="${targetHref}" ${isFree && isMobile ? 'target="_blank" rel="noopener"' : ''} class="btn btn-sm btn-primary" style="width:100%;text-align:center;">${ctaLabel}</a>
-        </div>`;
+        return `
+          <div class="v34-flip-wrap v36-wave-wrap ${vis.metal} ${p.id === 'master' || p.id === 'pro' ? 'is-elevated' : ''}" data-barber-flip="1" data-plan-id="${esc(p.id)}">
+            ${vis.ribbon ? `<div class="v35-floating-ribbon ribbon-${esc(p.id)}">${vis.ribbon}</div>` : ''}
+            <div class="v34-flip-inner v36-flip-inner">
+              <article class="v34-flip-face v34-flip-front v36-wave-card ${vis.metal}">
+                <span class="v36-glint v36-glint-tl" aria-hidden="true"></span>
+                <span class="v36-glint v36-glint-br" aria-hidden="true"></span>
+                <div class="v36-wave-header">
+                  <button type="button" class="v36-flip-btn" title="Girar 180°">⇄</button>
+                  <div class="v36-wave-title">${shortTitles[p.id] || esc(p.name)}</div>
+                  <div class="v36-wave-sub">${esc(p.badge || '')}</div>
+                  <div class="v36-wave-price-box">
+                    ${p.original_price_cents > p.price_cents ? `<div class="v36-wave-old">De ${fmtMoney(p.original_price_cents)}</div>` : `<div class="v36-wave-old">15 dias grátis completos</div>`}
+                    <div class="v36-wave-price">${isFree ? 'R$ 0' : fmtMoney(p.price_cents)}<span>/mês</span></div>
+                  </div>
+                </div>
+                <div class="v36-wave-body">
+                  <ul class="v36-wave-perks">
+                    ${topPerks.map((f) => `<li><span class="v36-dot"></span><span>${esc(f)}</span></li>`).join('')}
+                    ${extraCount > 0 ? `<li class="v36-more-link">+${extraCount} detalhes — clique p/ girar ⇄</li>` : ''}
+                  </ul>
+                  <div class="v36-cart-footer">
+                    <div class="v36-cart-line"></div>
+                    <a href="${targetHref}" ${isFree && isMobile ? 'target="_blank" rel="noopener"' : ''} class="${isFree ? 'v36-invite-btn' : 'v36-cart-circle'} v34-buy-btn" style="text-decoration:none;" title="Assinar ${esc(shortTitles[p.id] || p.name)}">${isFree ? 'Criar Conta Grátis' : cartSvg}</a>
+                  </div>
+                </div>
+              </article>
+              <article class="v34-flip-face v34-flip-back v36-wave-card ${vis.metal}">
+                <div class="v36-wave-back-head">
+                  <strong>${shortTitles[p.id] || esc(p.name)} — Detalhes</strong>
+                  <button type="button" class="v36-flip-btn" title="Voltar">✕</button>
+                </div>
+                <div class="v36-wave-body" style="padding-top:10px;">
+                  <ul class="v36-wave-perks">
+                    ${(p.features || []).map((f) => `<li><span class="v36-dot"></span><span>${esc(f)}</span></li>`).join('')}
+                  </ul>
+                  <div class="v36-cart-footer">
+                    <div class="v36-cart-line"></div>
+                    <a href="${targetHref}" ${isFree && isMobile ? 'target="_blank" rel="noopener"' : ''} class="${isFree ? 'v36-invite-btn' : 'v36-cart-circle'} v34-buy-btn" style="text-decoration:none;">${isFree ? 'Criar Conta Grátis' : cartSvg}</a>
+                  </div>
+                </div>
+              </article>
+            </div>
+          </div>`;
       }).join('');
+      grid.querySelectorAll('[data-barber-flip]').forEach((card) => {
+        card.addEventListener('click', (e) => {
+          if (e.target.closest('.v34-buy-btn')) return;
+          card.classList.toggle('is-flipped');
+        });
+      });
     } catch {}
   }
 

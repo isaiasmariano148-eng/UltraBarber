@@ -157,19 +157,41 @@
     } catch (err) { showToast(err.message); }
   });
 
-  // --- Auth ---
-  $('tabAuthLogin').addEventListener('click', () => {
-    $('tabAuthLogin').classList.add('active'); $('tabAuthRegister').classList.remove('active');
-    $('loginForm').classList.remove('hidden'); $('registerForm').classList.add('hidden');
+  // --- Auth (Unified Login + Create Account + Secure Recovery) ---
+  $('btnOpenCreateAccount')?.addEventListener('click', () => {
+    $('loginForm')?.classList.add('hidden');
+    $('recoverForm')?.classList.add('hidden');
+    $('registerForm')?.classList.remove('hidden');
   });
-  $('tabAuthRegister').addEventListener('click', () => {
-    $('tabAuthRegister').classList.add('active'); $('tabAuthLogin').classList.remove('active');
-    $('registerForm').classList.remove('hidden'); $('loginForm').classList.add('hidden');
+  $('btnBackToLoginFromReg')?.addEventListener('click', () => {
+    $('registerForm')?.classList.add('hidden');
+    $('recoverForm')?.classList.add('hidden');
+    $('loginForm')?.classList.remove('hidden');
+  });
+  $('btnRecModePwd')?.addEventListener('click', () => {
+    $('btnRecModePwd')?.classList.add('btn-primary');
+    $('btnRecModeCode')?.classList.remove('btn-primary');
+    if ($('recoverSecFieldLabel')) $('recoverSecFieldLabel').textContent = 'Seu Código de Acesso Pessoal';
+    if ($('recoverSecValue')) { $('recoverSecValue').type = 'text'; $('recoverSecValue').placeholder = 'Ex: UB-7959E9'; }
+  });
+  $('btnRecModeCode')?.addEventListener('click', () => {
+    $('btnRecModeCode')?.classList.add('btn-primary');
+    $('btnRecModePwd')?.classList.remove('btn-primary');
+    if ($('recoverSecFieldLabel')) $('recoverSecFieldLabel').textContent = 'Confirme sua Senha Atual';
+    if ($('recoverSecValue')) { $('recoverSecValue').type = 'password'; $('recoverSecValue').placeholder = 'Digite sua senha'; }
   });
   $('loginForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     try {
-      await api('/api/auth/login', { method: 'POST', body: JSON.stringify({ email: $('loginEmail').value, password: $('loginPassword').value }) });
+      const code = ($('loginAccessCode')?.value || '').trim().toUpperCase();
+      const res = await api('/api/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ email: $('loginEmail').value.trim(), password: $('loginPassword').value, access_code: code })
+      });
+      if (res && res.redirect) {
+        window.location.href = res.redirect;
+        return;
+      }
       await boot();
       showToast('Bem-vindo de volta!');
     } catch (err) { showToast(err.message); }
@@ -177,9 +199,19 @@
   $('registerForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     try {
-      await api('/api/auth/register', { method: 'POST', body: JSON.stringify({ name: $('regName').value, shop_name: $('regShop').value, email: $('regEmail').value, password: $('regPassword').value }) });
+      const res = await api('/api/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: $('regName').value,
+          shop_name: $('regShop').value,
+          email: $('regEmail').value,
+          password: $('regPassword').value,
+          owner_is_barber: $('regOwnerIsBarber')?.checked !== false
+        })
+      });
       await boot();
-      showToast('Barbearia criada com 15 dias grátis completos!');
+      const codeMsg = res?.shop_access_code ? ` Seu Código de Gerente: ${res.shop_access_code}` : '';
+      showToast('Conta de Gerente criada com 15 dias grátis completos!' + codeMsg);
     } catch (err) { showToast(err.message); }
   });
   $('btnLogout').addEventListener('click', async () => {
@@ -504,14 +536,28 @@
         </div>
       </div>`).join('');
 
-    $('servicesList').innerHTML = state.services.map((s) => `
-      <div class="list-item">
+    $('servicesList').innerHTML = state.services.map((s, idx) => {
+      const seqNum = String(idx + 1).padStart(2, '0');
+      const thumb = s.photo_url || '/gallery/corte-degrade.jpg';
+      return `
+      <div class="list-item" data-svc-row-id="${s.id}">
+        <img src="${esc(thumb)}" alt="${esc(s.name)}" class="ub-svc-mini-thumb" loading="lazy">
         <div class="item-main">
-          <div class="item-title">#${s.code_num} · ${esc(s.name)}</div>
+          <div class="item-title">${seqNum} · ${esc(s.name)}</div>
           <div class="item-meta">${fmtMoney(s.price_cents)} · ${s.duration_min} min</div>
         </div>
-        <button class="btn btn-sm btn-danger" data-del-service="${s.id}" type="button">Excluir</button>
-      </div>`).join('');
+        <div style="display:flex;gap:6px;align-items:center;">
+          <button class="btn btn-sm" data-edit-service="${s.id}" type="button">✏ Editar</button>
+          <button class="btn btn-sm btn-danger" data-del-service="${s.id}" type="button">Excluir</button>
+        </div>
+      </div>`;
+    }).join('');
+    $('servicesList').querySelectorAll('[data-edit-service]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const sid = Number(btn.dataset.editService);
+        if (typeof window.ubOpenEditServiceById === 'function') window.ubOpenEditServiceById(sid);
+      });
+    });
   }
 
   function renderStock() {
@@ -788,8 +834,27 @@
   $('serviceForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     try {
-      await api('/api/services', { method: 'POST', body: JSON.stringify({ code_num: $('serviceCodeNum').value ? Number($('serviceCodeNum').value) : undefined, name: $('serviceName').value, price_cents: Math.round(Number($('servicePrice').value) * 100), duration_min: Number($('serviceDuration').value) }) });
-      $('serviceCodeNum').value = ''; $('serviceName').value = ''; $('servicePrice').value = '';
+      const photoUrl = ($('newSvcPhotoUrl')?.value || '').trim();
+      const created = await api('/api/services', {
+        method: 'POST',
+        body: JSON.stringify({
+          code_num: $('serviceCodeNum').value ? Number($('serviceCodeNum').value) : undefined,
+          name: $('serviceName').value,
+          price_cents: Math.round(Number(String($('servicePrice').value || '0').replace(',', '.')) * 100),
+          duration_min: Number($('serviceDuration').value),
+          ...(photoUrl ? { photo_url: photoUrl } : {})
+        })
+      });
+      if (created && created.service && typeof window.ubPushUndoAction === 'function') {
+        window.ubPushUndoAction({ type: 'add_service', service: created.service, label: `Adicionar "${created.service.name}"` });
+      }
+      $('serviceCodeNum').value = '';
+      $('serviceName').value = '';
+      $('servicePrice').value = '';
+      if ($('newSvcPhotoUrl')) $('newSvcPhotoUrl').value = '';
+      if ($('newSvcPhotoPreview')) $('newSvcPhotoPreview').src = '/gallery/corte-degrade.jpg';
+      if ($('newSvcPhotoLabel')) $('newSvcPhotoLabel').textContent = 'Foto automática ou escolhida';
+      if ($('newSvcGalleryWrap')) $('newSvcGalleryWrap').classList.add('hidden');
       await refreshAll();
       showToast('Serviço adicionado!');
     } catch (err) { showToast(err.message); }
@@ -926,13 +991,58 @@
 
     const paySale = e.target.closest('[data-pay-sale]');
     if (paySale) {
-      const method = window.prompt('Forma de pagamento (pix, dinheiro, cartao_debito, cartao_credito, outros):', 'pix');
-      if (!method) return;
-      try {
-        await api(`/api/sales/${paySale.getAttribute('data-pay-sale')}/pay`, { method: 'POST', body: JSON.stringify({ payment_method: method.trim().toLowerCase() }) });
-        await refreshAll();
-        showToast('Venda pendente quitada e lançada no caixa!');
-      } catch (err) { showToast(err.message); }
+      const saleId = paySale.getAttribute('data-pay-sale');
+      let bd = $('modalQuitarFiado');
+      if (!bd) {
+        bd = document.createElement('div');
+        bd.id = 'modalQuitarFiado';
+        bd.className = 'modal-backdrop';
+        bd.style.zIndex = '9998';
+        document.body.appendChild(bd);
+      }
+      const nowStr = new Date().toLocaleString('pt-BR');
+      bd.innerHTML = `
+        <div class="modal-box" style="max-width:430px;text-align:left;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+            <h3 style="margin:0;">💰 Quitar Dívida (Fiado #${saleId})</h3>
+            <button type="button" id="btnCloseQuitarModal" class="btn btn-sm">✕</button>
+          </div>
+          <p class="muted" style="font-size:0.82rem;margin:0 0 12px;">Confirme a forma de pagamento recebida. A conta sairá dos pendentes e ficará registrada no histórico como <strong>PAGA (era atrasada/fiado · quitada em ${nowStr})</strong>.</p>
+          <label class="field" style="margin-bottom:12px;">Forma de Pagamento
+            <select id="quitarPayMethodSelect">
+              <option value="pix">💠 Pix</option>
+              <option value="dinheiro">💵 Dinheiro</option>
+              <option value="cartao_debito">💳 Cartão de Débito</option>
+              <option value="cartao_credito">💳 Cartão de Crédito</option>
+              <option value="outros">📝 Outros</option>
+            </select>
+          </label>
+          <div style="display:flex;gap:8px;justify-content:flex-end;">
+            <button type="button" id="btnCancelQuitar" class="btn btn-sm">Cancelar</button>
+            <button type="button" id="btnConfirmQuitar" class="btn btn-primary btn-sm">✓ Sim, Confirmar Quitação</button>
+          </div>
+        </div>
+      `;
+      bd.classList.remove('hidden');
+      const closeQ = () => bd.classList.add('hidden');
+      $('btnCloseQuitarModal').onclick = closeQ;
+      $('btnCancelQuitar').onclick = closeQ;
+      $('btnConfirmQuitar').onclick = async () => {
+        const method = $('quitarPayMethodSelect').value || 'pix';
+        const labels = { pix: 'Pix', dinheiro: 'Dinheiro', cartao_debito: 'Cartão Débito', cartao_credito: 'Cartão Crédito', outros: 'Outros' };
+        try {
+          await api(`/api/sales/${saleId}/pay`, {
+            method: 'POST',
+            body: JSON.stringify({
+              payment_method: method,
+              paid_note: `Conta atrasada/fiado quitada em ${new Date().toLocaleString('pt-BR')} via ${labels[method] || method}`
+            })
+          });
+          closeQ();
+          await refreshAll();
+          showToast(`✓ Dívida quitada via ${labels[method] || method} em ${new Date().toLocaleDateString('pt-BR')}!`);
+        } catch (err) { showToast(err.message); }
+      };
       return;
     }
 
@@ -1150,7 +1260,17 @@
     }
 
     const delSvc = e.target.closest('[data-del-service]');
-    if (delSvc) { await api(`/api/services/${delSvc.getAttribute('data-del-service')}`, { method: 'DELETE' }).catch(() => {}); await refreshAll(); return; }
+    if (delSvc) {
+      const sid = Number(delSvc.getAttribute('data-del-service'));
+      const snap = state.services.find((s) => Number(s.id) === sid);
+      await api(`/api/services/${sid}`, { method: 'DELETE' }).catch(() => {});
+      if (snap && typeof window.ubPushUndoAction === 'function') {
+        window.ubPushUndoAction({ type: 'delete_service', service: { ...snap }, label: `Excluir "${snap.name}"` });
+      }
+      await refreshAll();
+      showToast('Serviço excluído. Use "↩ Desfazer" no canto esquerdo para restaurar.');
+      return;
+    }
 
     const stockAdj = e.target.closest('[data-stock-adj]');
     if (stockAdj) {

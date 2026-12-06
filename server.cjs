@@ -10,6 +10,8 @@ const { generateQrSvg } = require('./qr-svg.cjs');
 const {
   TRIAL_DAYS,
   PLANS_CATALOG,
+  BOOSTER_PACKAGES,
+  getSeasonalPromoLabel,
   calculateModularEnterprisePrice,
   isChristmasSeason,
   signLicenseRecord,
@@ -19,7 +21,7 @@ const {
 } = require('./license-guard.cjs');
 const os = require('node:os');
 
-const APP_VERSION = '3.2.16';
+const APP_VERSION = '3.4.0';
 const OWNER_FULL_MODE = process.env.UB_OWNER_FULL === '1';
 const SERVER_FINGERPRINT = crypto
   .createHash('sha256')
@@ -472,7 +474,148 @@ ensureColumn('appointments', 'cancel_reason', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('appointments', 'canceled_at', 'TEXT DEFAULT NULL');
 ensureColumn('sales', 'payment_link_token', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('sales', 'last_reminder_sent_at', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('shop_settings', 'public_slug', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('shop_settings', 'amenities_json', "TEXT NOT NULL DEFAULT '[]'");
+ensureColumn('shop_settings', 'show_unavailable_amenities', 'INTEGER NOT NULL DEFAULT 1');
+ensureColumn('shop_settings', 'client_show_prices', 'INTEGER NOT NULL DEFAULT 1');
+ensureColumn('shop_settings', 'client_prepay_enabled', 'INTEGER NOT NULL DEFAULT 1');
+ensureColumn('shop_settings', 'owner_is_barber', 'INTEGER NOT NULL DEFAULT 1');
+ensureColumn('services', 'photo_url', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('services', 'category', "TEXT NOT NULL DEFAULT 'Cortes'");
+ensureColumn('barbers', 'avatar_url', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('clients', 'phone2', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('clients', 'email', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('appointments', 'prepay_status', "TEXT NOT NULL DEFAULT 'na_barbearia'");
+ensureColumn('appointments', 'prepay_receipt', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('appointments', 'prepay_receipt_img', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('appointments', 'booked_via', "TEXT NOT NULL DEFAULT 'painel'");
+ensureColumn('shop_settings', 'shop_access_code', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('shop_settings', 'whatsapp_greeting_msg', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('shop_settings', 'profit_calc_basis', "TEXT NOT NULL DEFAULT 'liquido'");
+ensureColumn('shop_settings', 'profit_deduct_commissions', 'INTEGER NOT NULL DEFAULT 1');
+ensureColumn('inventory', 'commission_enabled', 'INTEGER NOT NULL DEFAULT 0');
+ensureColumn('inventory', 'commission_pct', 'INTEGER NOT NULL DEFAULT 0');
+ensureColumn('partners', 'share_pct', 'REAL NOT NULL DEFAULT 0');
+ensureColumn('partners', 'unit_id', 'INTEGER DEFAULT NULL');
+ensureColumn('partners', 'pwd_reset_requested_at', "TEXT NOT NULL DEFAULT ''");
+
+ensureColumn('shop_units', 'split_mode', "TEXT NOT NULL DEFAULT 'fixed'");
+ensureColumn('shop_units', 'split_pct', 'REAL NOT NULL DEFAULT 30');
+ensureColumn('shop_units', 'split_services_pct', 'REAL NOT NULL DEFAULT 30');
+ensureColumn('shop_units', 'split_products_pct', 'REAL NOT NULL DEFAULT 10');
+ensureColumn('shop_units', 'extra_barbers_reallocated', 'INTEGER NOT NULL DEFAULT 0');
+ensureColumn('shop_settings', 'client_can_pick_barber', 'INTEGER NOT NULL DEFAULT 1');
+ensureColumn('shop_settings', 'card_gateway_provider', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('shop_settings', 'card_checkout_url', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('shop_settings', 'client_prepay_required', 'INTEGER NOT NULL DEFAULT 0');
+ensureColumn('shop_settings', 'cancel_notice_hours', 'INTEGER NOT NULL DEFAULT 5');
+ensureColumn('users', 'deletion_scheduled_at', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('clients', 'client_code', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('clients', 'deleted_at', 'TEXT DEFAULT NULL');
 db.exec(`
+CREATE TABLE IF NOT EXISTS client_change_requests (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  uid INTEGER NOT NULL,
+  client_id INTEGER,
+  client_name TEXT NOT NULL DEFAULT '',
+  client_email TEXT NOT NULL DEFAULT '',
+  request_text TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'pendente',
+  created_at TEXT NOT NULL,
+  FOREIGN KEY (uid) REFERENCES users(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS plan_checkouts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  uid INTEGER NOT NULL,
+  item_type TEXT NOT NULL DEFAULT 'plan',
+  item_id TEXT NOT NULL,
+  item_name TEXT NOT NULL,
+  amount_cents INTEGER NOT NULL,
+  txid TEXT NOT NULL UNIQUE,
+  status TEXT NOT NULL DEFAULT 'aguardando_pix',
+  receipt_note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  confirmed_at TEXT DEFAULT NULL,
+  FOREIGN KEY (uid) REFERENCES users(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS branch_alerts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  uid INTEGER NOT NULL,
+  unit_id INTEGER NOT NULL,
+  unit_name TEXT NOT NULL DEFAULT '',
+  actor_name TEXT NOT NULL DEFAULT '',
+  actor_role TEXT NOT NULL DEFAULT 'dono',
+  area_label TEXT NOT NULL DEFAULT '',
+  read_flag INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  FOREIGN KEY (uid) REFERENCES users(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_branch_alerts_uid_unit ON branch_alerts(uid, unit_id, read_flag);
+`);
+
+// Migrate partners table from global email UNIQUE to per-shop UNIQUE(uid, email) so same email can be partner in multiple shops or owner elsewhere
+try {
+  const pSchema = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='partners'").get();
+  if (pSchema && /email\s+TEXT\s+NOT\s+NULL\s+UNIQUE/i.test(pSchema.sql)) {
+    db.exec('BEGIN IMMEDIATE');
+    db.exec(`
+      CREATE TABLE partners_v2 (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        uid INTEGER NOT NULL,
+        name TEXT NOT NULL,
+        email TEXT NOT NULL,
+        phone TEXT NOT NULL DEFAULT '',
+        role TEXT NOT NULL DEFAULT 'socio',
+        permissions_json TEXT NOT NULL DEFAULT '{}',
+        password_hash TEXT NOT NULL,
+        active INTEGER NOT NULL DEFAULT 1,
+        share_pct REAL NOT NULL DEFAULT 0,
+        unit_id INTEGER DEFAULT NULL,
+        pwd_reset_requested_at TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        UNIQUE(uid, email),
+        FOREIGN KEY (uid) REFERENCES users(id) ON DELETE CASCADE
+      );
+      INSERT INTO partners_v2 (id, uid, name, email, phone, role, permissions_json, password_hash, active, share_pct, unit_id, pwd_reset_requested_at, created_at)
+      SELECT id, uid, name, email, phone, role, permissions_json, password_hash, active, COALESCE(share_pct, 0), unit_id, COALESCE(pwd_reset_requested_at, ''), created_at FROM partners;
+      DROP TABLE partners;
+      ALTER TABLE partners_v2 RENAME TO partners;
+    `);
+    db.exec('COMMIT');
+  }
+} catch { try { db.exec('ROLLBACK'); } catch {} }
+
+function generateShopAccessCode(uid) {
+  return `UB-${crypto.createHash('sha256').update(`shop:${uid}:${crypto.randomBytes(4).toString('hex')}`).digest('hex').slice(0, 6).toUpperCase()}`;
+}
+// Ensure every existing shop has a unique shop_access_code
+try {
+  const missingCodes = db.prepare("SELECT uid FROM shop_settings WHERE shop_access_code = '' OR shop_access_code IS NULL").all();
+  for (const row of missingCodes) {
+    db.prepare('UPDATE shop_settings SET shop_access_code = ? WHERE uid = ?').run(generateShopAccessCode(row.uid), row.uid);
+  }
+} catch {}
+db.exec(`
+CREATE TABLE IF NOT EXISTS client_accounts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  email TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  phone TEXT NOT NULL DEFAULT '',
+  phone2 TEXT NOT NULL DEFAULT '',
+  birthday TEXT NOT NULL DEFAULT '',
+  google_sub TEXT NOT NULL DEFAULT '',
+  password_hash TEXT NOT NULL DEFAULT '',
+  reset_code_hash TEXT NOT NULL DEFAULT '',
+  reset_expires_at INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS client_sessions (
+  token TEXT PRIMARY KEY,
+  account_id INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  FOREIGN KEY (account_id) REFERENCES client_accounts(id) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS shop_units (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   uid INTEGER NOT NULL,
@@ -559,12 +702,12 @@ function parseCookies(req) {
 
 function securityHeaders(res, contentType) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
   res.setHeader(
     'Content-Security-Policy',
-    "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+    "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'"
   );
   if (contentType) res.setHeader('Content-Type', contentType);
 }
@@ -762,29 +905,192 @@ function hasBarberConflict(uid, barberId, startMs, endMs, excludeApptId = null) 
   return { conflict: false };
 }
 
-function seedStarterData(uid, ownerName, shopName) {
-  const ts = nowIso();
-  db.prepare(
-    `INSERT OR IGNORE INTO shop_settings (uid, shop_name, pix_merchant_name, pix_city, loyalty_target, theme, open_hour, close_hour, brand_highlight_color, updated_at)
-     VALUES (?, ?, ?, 'BRASIL', 10, 'barber-gold', '09:00', '20:00', '#d4a64a', ?)`
-  ).run(uid, shopName, shopName.slice(0, 25), ts);
+const DEFAULT_AMENITIES = Object.freeze([
+  { key: 'wifi', label: 'Wi-Fi', icon: 'wifi', enabled: true },
+  { key: 'ac', label: 'Clima', icon: 'ac', enabled: true },
+  { key: 'cafe', label: 'Café', icon: 'cafe', enabled: true },
+  { key: 'tv', label: 'TV', icon: 'tv', enabled: true },
+  { key: 'parking', label: 'Vagas', icon: 'parking', enabled: false },
+  { key: 'drinks', label: 'Bebidas', icon: 'drinks', enabled: false },
+  { key: 'frigobar', label: 'Frigobar', icon: 'frigobar', enabled: false },
+  { key: 'games', label: 'Sinuca', icon: 'games', enabled: false },
+  { key: 'access_wheel', label: 'Acessível', icon: 'access_wheel', enabled: false },
+  { key: 'access_visual', label: 'Braille/Visual', icon: 'access_visual', enabled: false },
+  { key: 'access_audio', label: 'Auditiva', icon: 'access_audio', enabled: false }
+]);
 
-  const portalToken = crypto.randomBytes(16).toString('hex');
+const STARTER_GALLERY = Object.freeze([
+  // Degradê (3 modelos)
+  { id: 'corte-degrade', label: 'Degradê Navalhado (Skin Fade)', category: 'Cortes', url: '/gallery/corte-degrade.jpg' },
+  { id: 'corte-degrade-2', label: 'Degradê Mid / Taper Fade', category: 'Cortes', url: '/gallery/corte-degrade-2.jpg' },
+  { id: 'corte-degrade-3', label: 'Degradê Low Fade Texturizado', category: 'Cortes', url: '/gallery/corte-degrade-3.jpg' },
+  // Social / Tesoura (3 modelos)
+  { id: 'corte-social', label: 'Corte Social Clássico', category: 'Cortes', url: '/gallery/corte-social.jpg' },
+  { id: 'corte-social-2', label: 'Social Executivo / Pompadour', category: 'Cortes', url: '/gallery/corte-social-2.jpg' },
+  { id: 'corte-social-3', label: 'Corte Tesoura Texturizado', category: 'Cortes', url: '/gallery/corte-social-3.jpg' },
+  // Combo Corte + Barba (modelos distintos)
+  { id: 'combo-corte-barba', label: 'Combo Degradê + Barba', category: 'Combos', url: '/gallery/combo-corte-barba.jpg' },
+  { id: 'combo-corte-barba-3', label: 'Combo Social + Barba Serradinha', category: 'Combos', url: '/gallery/combo-corte-barba-3.jpg' },
+  // Barba (3 modelos)
+  { id: 'barba-completa', label: 'Barba Completa / Terapia', category: 'Barba', url: '/gallery/barba-completa.jpg' },
+  { id: 'barba-completa-2', label: 'Barba Lenhador / Modelada', category: 'Barba', url: '/gallery/barba-completa-2.jpg' },
+  { id: 'barba-completa-3', label: 'Barba Curta / Serradinha', category: 'Barba', url: '/gallery/barba-completa-3.jpg' },
+  // Sobrancelha & Acabamento (3 modelos)
+  { id: 'sobrancelha-pezinho', label: 'Sobrancelha & Acabamento', category: 'Acabamento', url: '/gallery/sobrancelha-pezinho.jpg' },
+  { id: 'sobrancelha-pezinho-2', label: 'Sobrancelha na Navalha', category: 'Acabamento', url: '/gallery/sobrancelha-pezinho-2.jpg' },
+  { id: 'sobrancelha-pezinho-3', label: 'Pezinho / Contorno Navalhado', category: 'Acabamento', url: '/gallery/sobrancelha-pezinho-3.jpg' },
+  // Platinado / Luzes / Hidratação (3 modelos)
+  { id: 'platinado-luzes', label: 'Platinado / Nevou', category: 'Química', url: '/gallery/platinado-luzes.jpg' },
+  { id: 'platinado-luzes-2', label: 'Luzes / Reflexo Alinhado', category: 'Química', url: '/gallery/platinado-luzes-2.jpg' },
+  { id: 'platinado-luzes-3', label: 'Hidratação & Selagem Capilar', category: 'Química', url: '/gallery/platinado-luzes-3.jpg' },
+  // Produtos (3 modelos)
+  { id: 'produtos-barbearia', label: 'Kit Produtos Barbearia', category: 'Produtos', url: '/gallery/produtos-barbearia.jpg' },
+  { id: 'produtos-barbearia-2', label: 'Pomada Modeladora Matte', category: 'Produtos', url: '/gallery/produtos-barbearia-2.jpg' },
+  { id: 'produtos-barbearia-3', label: 'Óleo & Balm para Barba', category: 'Produtos', url: '/gallery/produtos-barbearia-3.jpg' }
+]);
+
+function autoMatchServicePhoto(name) {
+  const n = String(name || '').toLowerCase();
+  if (/combo|corte.*barba|barba.*corte/.test(n)) return '/gallery/combo-corte-barba.jpg';
+  if (/barba|bigode/.test(n)) return '/gallery/barba-completa.jpg';
+  if (/sobrancelha|pezinho|acabamento/.test(n)) return '/gallery/sobrancelha-pezinho.jpg';
+  if (/platinado|luzes|nevou|pigmenta|hidrata|limpeza/.test(n)) return '/gallery/platinado-luzes.jpg';
+  if (/social|tesoura/.test(n)) return '/gallery/corte-social.jpg';
+  if (/pomada|oleo|óleo|balm|produto/.test(n)) return '/gallery/produtos-barbearia.jpg';
+  return '/gallery/corte-degrade.jpg';
+}
+
+function slugifyShop(name, uid) {
+  const base = String(name || 'barbearia')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'barbearia';
+  return `${base}-${uid}`;
+}
+
+function normalizeAmenities(rawJson) {
+  let parsed = [];
+  try { parsed = JSON.parse(rawJson || '[]'); } catch {}
+  if (!Array.isArray(parsed) || parsed.length === 0) {
+    return DEFAULT_AMENITIES.map((a) => ({ ...a }));
+  }
+  return parsed.slice(0, 24).map((a) => ({
+    key: cleanStr(a.key || a.label || 'custom', 32),
+    label: cleanStr(a.label || 'Item', 28),
+    icon: cleanStr(a.icon || 'star', 24),
+    enabled: Boolean(a.enabled),
+    custom: Boolean(a.custom)
+  }));
+}
+
+function createClientSession(accountId, req) {
+  const token = crypto.randomBytes(32).toString('hex');
+  const now = Date.now();
+  db.prepare('INSERT INTO client_sessions (token, account_id, expires_at, created_at) VALUES (?, ?, ?, ?)')
+    .run(token, accountId, now + 30 * 24 * 60 * 60 * 1000, nowIso());
+  const isHttps = req && (req.headers['x-forwarded-proto'] === 'https' || req.socket?.encrypted);
+  return `ub_client_session=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${30 * 24 * 3600}${isHttps ? '; Secure' : ''}`;
+}
+
+function getClientSessionAccount(req) {
+  const token = parseCookies(req).ub_client_session;
+  if (!token) return null;
+  const row = db.prepare(`
+    SELECT a.* FROM client_sessions s
+    JOIN client_accounts a ON a.id = s.account_id
+    WHERE s.token = ? AND s.expires_at > ?
+  `).get(token, Date.now());
+  return row || null;
+}
+
+function resolvePublicShop(parsedUrl) {
+  const slug = cleanStr(parsedUrl.searchParams.get('slug') || parsedUrl.searchParams.get('s') || '', 80).toLowerCase();
+  const uidParam = toInt(parsedUrl.searchParams.get('uid') || parsedUrl.searchParams.get('u'), 0);
+  let settings = null;
+  if (uidParam > 0) {
+    settings = db.prepare('SELECT * FROM shop_settings WHERE uid = ?').get(uidParam);
+  } else if (slug) {
+    settings = db.prepare('SELECT * FROM shop_settings WHERE lower(public_slug) = ?').get(slug);
+    if (!settings) {
+      const m = slug.match(/-(\d+)$/);
+      if (m) settings = db.prepare('SELECT * FROM shop_settings WHERE uid = ?').get(Number(m[1]));
+    }
+  } else {
+    settings = db.prepare('SELECT * FROM shop_settings ORDER BY uid ASC LIMIT 1').get();
+  }
+  if (!settings) return null;
+  if (!settings.public_slug) {
+    const genSlug = slugifyShop(settings.shop_name, settings.uid);
+    db.prepare('UPDATE shop_settings SET public_slug = ? WHERE uid = ?').run(genSlug, settings.uid);
+    settings.public_slug = genSlug;
+  }
+  return settings;
+}
+
+function computeAvailableSlots(uid, dateStr, barberId, durationMin) {
+  const settings = db.prepare('SELECT open_hour, close_hour FROM shop_settings WHERE uid = ?').get(uid) || {};
+  const openParts = String(settings.open_hour || '09:00').split(':').map((x) => toInt(x, 0));
+  const closeParts = String(settings.close_hour || '20:00').split(':').map((x) => toInt(x, 0));
+  const openMin = (openParts[0] || 9) * 60 + (openParts[1] || 0);
+  const closeMin = Math.max(openMin + 60, (closeParts[0] || 20) * 60 + (closeParts[1] || 0));
+  const dur = Math.max(10, Math.min(240, toInt(durationMin, 30)));
+  const activeBarbers = barberId > 0
+    ? db.prepare('SELECT id, name FROM barbers WHERE uid = ? AND id = ? AND active = 1').all(uid, barberId)
+    : db.prepare('SELECT id, name FROM barbers WHERE uid = ? AND active = 1 ORDER BY id ASC').all(uid);
+  if (!activeBarbers.length) return [];
+
+  const slots = [];
+  const nowMs = Date.now();
+  for (let m = openMin; m + dur <= closeMin; m += 30) {
+    const hh = String(Math.floor(m / 60)).padStart(2, '0');
+    const mm = String(m % 60).padStart(2, '0');
+    const timeLabel = `${hh}:${mm}`;
+    const isoLocal = `${dateStr}T${timeLabel}`;
+    const startMs = parseIsoMs(isoLocal);
+    if (!Number.isFinite(startMs)) continue;
+    if (startMs < nowMs - 5 * 60000) continue; // skip past slots today
+    const endMs = startMs + dur * 60000;
+    const freeBarbers = [];
+    for (const b of activeBarbers) {
+      const c = hasBarberConflict(uid, b.id, startMs, endMs);
+      if (!c.conflict) freeBarbers.push(b);
+    }
+    slots.push({
+      time: timeLabel,
+      scheduled_at: isoLocal,
+      available: freeBarbers.length > 0,
+      barber_id: freeBarbers[0] ? freeBarbers[0].id : null,
+      barber_name: freeBarbers[0] ? freeBarbers[0].name : ''
+    });
+  }
+  return slots;
+}
+
+function seedStarterData(uid, ownerName, shopName, ownerIsBarber = true) {
+  const ts = nowIso();
+  const slug = slugifyShop(shopName, uid);
   db.prepare(
-    `INSERT INTO barbers (uid, barber_code, name, specialty, commission_pct, pin_hash, portal_token, active, created_at)
-     VALUES (?, '01', ?, 'Corte, Degradê & Barba', 50, ?, ?, 1, ?)`
-  ).run(uid, ownerName, hashSecret('1234'), portalToken, ts);
+    `INSERT OR IGNORE INTO shop_settings (uid, shop_name, pix_merchant_name, pix_city, loyalty_target, theme, open_hour, close_hour, brand_highlight_color, public_slug, amenities_json, show_unavailable_amenities, client_show_prices, client_prepay_enabled, owner_is_barber, updated_at)
+     VALUES (?, ?, ?, 'BRASIL', 10, 'barber-gold', '09:00', '20:00', '#d4a64a', ?, ?, 1, 1, 1, ?, ?)`
+  ).run(uid, shopName, shopName.slice(0, 25), slug, JSON.stringify(DEFAULT_AMENITIES), ownerIsBarber ? 1 : 0, ts);
+
+  if (ownerIsBarber) {
+    const portalToken = crypto.randomBytes(16).toString('hex');
+    db.prepare(
+      `INSERT INTO barbers (uid, barber_code, name, specialty, commission_pct, pin_hash, portal_token, active, created_at)
+       VALUES (?, '01', ?, 'Corte, Degradê & Barba', 50, ?, ?, 1, ?)`
+    ).run(uid, ownerName, hashSecret('1234'), portalToken, ts);
+  }
 
   const starterServices = [
-    [1, 'Corte Masculino', 3500, 30],
-    [2, 'Barba Completa', 2500, 25],
-    [3, 'Combo Corte + Barba', 5500, 50],
-    [4, 'Sobrancelha na Navalha', 1500, 15]
+    [1, 'Corte Degradê', 4500, 40, '/gallery/corte-degrade.jpg', 'Cortes'],
+    [2, 'Barba Completa', 3500, 30, '/gallery/barba-completa.jpg', 'Barba'],
+    [3, 'Corte + Barba', 7000, 60, '/gallery/combo-corte-barba.jpg', 'Combos'],
+    [4, 'Sobrancelha na Navalha', 1500, 15, '/gallery/sobrancelha-pezinho.jpg', 'Acabamento']
   ];
   const insSvc = db.prepare(
-    'INSERT INTO services (uid, code_num, name, price_cents, duration_min, active, created_at) VALUES (?, ?, ?, ?, ?, 1, ?)'
+    'INSERT INTO services (uid, code_num, name, price_cents, duration_min, photo_url, category, active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)'
   );
-  for (const [num, name, price, dur] of starterServices) insSvc.run(uid, num, name, price, dur, ts);
+  for (const [num, name, price, dur, photo, cat] of starterServices) insSvc.run(uid, num, name, price, dur, photo, cat, ts);
   ensureLicenseRow(uid, 'free');
 }
 
@@ -826,7 +1132,10 @@ const MIME = {
 };
 
 function serveStatic(req, res, urlPath) {
-  let rel = urlPath === '/' ? '/index.html' : urlPath === '/barber' ? '/barber.html' : urlPath;
+  let rel = urlPath === '/' ? '/index.html'
+    : urlPath === '/barber' ? '/barber.html'
+    : (urlPath === '/agendar' || urlPath.startsWith('/agendar/')) ? '/agendar.html'
+    : urlPath;
   if (rel === '/.well-known/assetlinks.json') {
     securityHeaders(res, 'application/json; charset=utf-8');
     res.setHeader('Cache-Control', 'public, max-age=3600');
@@ -845,7 +1154,7 @@ function serveStatic(req, res, urlPath) {
   }
   const ext = path.extname(fullPath).toLowerCase();
   securityHeaders(res, MIME[ext] || 'application/octet-stream');
-  if (rel === '/sw.js' || rel === '/index.html' || rel === '/barber.html' || rel === '/app.js' || rel === '/barber.js' || rel === '/style.css') {
+  if (rel === '/sw.js' || rel === '/index.html' || rel === '/barber.html' || rel === '/agendar.html' || rel === '/app.js' || rel === '/client-page-editor.js' || rel === '/v34-upgrades.js' || rel === '/barber.js' || rel === '/agendar.js' || rel === '/style.css' || rel === '/agendar.css') {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
   } else {
     res.setHeader('Cache-Control', 'public, max-age=3600');
@@ -855,7 +1164,7 @@ function serveStatic(req, res, urlPath) {
 }
 
 function getLiveAssetsHash() {
-  const files = ['index.html', 'style.css', 'app.js', 'barber.html', 'barber.js', 'sw.js'];
+  const files = ['index.html', 'style.css', 'app.js', 'client-page-editor.js', 'v34-upgrades.js', 'barber.html', 'barber.js', 'agendar.html', 'agendar.css', 'agendar.js', 'sw.js'];
   let sig = APP_VERSION;
   for (const f of files) {
     try {
@@ -947,7 +1256,9 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, {
         ok: true,
         trial_days: TRIAL_DAYS,
+        promo_label: getSeasonalPromoLabel(),
         plans: PLANS_CATALOG,
+        boosters: BOOSTER_PACKAGES,
         support_pix: { key: OFFICIAL_NEXUS_PIX.key, key_type: OFFICIAL_NEXUS_PIX.key_type, merchant_name: OFFICIAL_NEXUS_PIX.merchant_name, merchant_city: OFFICIAL_NEXUS_PIX.merchant_city }
       });
     }
@@ -1092,6 +1403,402 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 201, { ok: true, id: Number(info.lastInsertRowid), rating, created_at: ts });
     }
 
+    if (pathname === '/api/gallery' && method === 'GET') {
+      return sendJson(res, 200, { ok: true, gallery: STARTER_GALLERY });
+    }
+
+    // --- PUBLIC CLIENT BOOKING API (/api/public/*) — Zero Download Web Booking ---
+    if (pathname === '/api/public/shop' && method === 'GET') {
+      const s = resolvePublicShop(parsedUrl);
+      if (!s) return sendJson(res, 404, { error: 'Barbearia não encontrada.' });
+      const services = db.prepare('SELECT id, code_num, name, price_cents, duration_min, photo_url, category FROM services WHERE uid = ? AND active = 1 ORDER BY code_num ASC, id ASC').all(s.uid)
+        .map((sv) => ({ ...sv, photo_url: sv.photo_url || autoMatchServicePhoto(sv.name) }));
+      const barbers = db.prepare('SELECT id, name, specialty, avatar_url FROM barbers WHERE uid = ? AND active = 1 ORDER BY id ASC').all(s.uid);
+      const products = db.prepare('SELECT id, name, sku, qty, sale_cents AS sell_price_cents FROM inventory WHERE uid = ? AND qty > 0 ORDER BY id ASC').all(s.uid)
+        .map((pr) => ({ ...pr, photo_url: '/gallery/produtos-barbearia.jpg' }));
+      const units = db.prepare('SELECT id, unit_code, name, address, phone FROM shop_units WHERE uid = ? AND active = 1 ORDER BY id ASC').all(s.uid);
+      const amenities = normalizeAmenities(s.amenities_json);
+      const ownerRow = db.prepare('SELECT plan FROM users WHERE id = ?').get(s.uid) || { plan: 'free' };
+      const licRow = ensureLicenseRow(s.uid, ownerRow.plan || 'free');
+      const licEval = evaluateLicense(licRow);
+      const isPaidOrTrial = process.env.ULTRABARBER_OWNER_DESKTOP === '1' || (licEval && licEval.trial_active) || (ownerRow.plan && ownerRow.plan !== 'free');
+      const isProPlus = process.env.ULTRABARBER_OWNER_DESKTOP === '1' || (licEval && licEval.trial_active) || ['pro', 'master', 'pro_master', 'enterprise', 'empresas'].includes(ownerRow.plan);
+      const safeCardUrl = isSafePublicHttpsUrl(s.card_checkout_url || '') ? s.card_checkout_url : '';
+      return sendJson(res, 200, {
+        ok: true,
+        shop: {
+          uid: s.uid,
+          public_slug: s.public_slug,
+          shop_name: s.shop_name,
+          phone: s.phone,
+          owner_whatsapp: s.owner_whatsapp || s.phone,
+          address: s.address,
+          open_hour: s.open_hour || '09:00',
+          close_hour: s.close_hour || '20:00',
+          logo_data_url: s.logo_data_url || '',
+          brand_highlight_color: s.brand_highlight_color || '#10b981',
+          accepted_pay_methods: String(s.accepted_pay_methods || 'pix,cartao_debito,cartao_credito,dinheiro').split(',').filter(Boolean),
+          pix_ready: Boolean(s.pix_key && s.pix_key.trim()),
+          client_show_prices: s.client_show_prices !== 0,
+          client_prepay_enabled: isPaidOrTrial && s.client_prepay_enabled !== 0 && Boolean(s.pix_key && s.pix_key.trim()),
+          client_prepay_required: isPaidOrTrial && s.client_prepay_required === 1 && Boolean(s.pix_key && s.pix_key.trim()),
+          cancel_notice_hours: Math.max(1, Math.min(72, toInt(s.cancel_notice_hours, 5))),
+          client_card_enabled: isProPlus && Boolean(safeCardUrl),
+          card_gateway_provider: s.card_gateway_provider || 'Operadora',
+          card_checkout_url: isProPlus ? safeCardUrl : '',
+          client_can_pick_barber: s.client_can_pick_barber !== 0,
+          show_unavailable_amenities: s.show_unavailable_amenities !== 0,
+          amenities
+        },
+        services,
+        products,
+        barbers,
+        units,
+        gallery: STARTER_GALLERY
+      });
+    }
+
+    if (pathname === '/api/public/slots' && method === 'GET') {
+      const s = resolvePublicShop(parsedUrl);
+      if (!s) return sendJson(res, 404, { error: 'Barbearia não encontrada.' });
+      const dateStr = cleanStr(parsedUrl.searchParams.get('date') || new Date().toISOString().slice(0, 10), 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return sendJson(res, 400, { error: 'Data inválida.' });
+      const barberId = toInt(parsedUrl.searchParams.get('barber_id'), 0);
+      const durationMin = Math.max(10, Math.min(240, toInt(parsedUrl.searchParams.get('duration_min'), 30)));
+      const slots = computeAvailableSlots(s.uid, dateStr, barberId, durationMin);
+      const nextDays = [];
+      if (!slots.some((sl) => sl.available)) {
+        const baseD = new Date(`${dateStr}T12:00:00`);
+        for (let i = 1; i <= 7; i++) {
+          const d = new Date(baseD.getTime() + i * 86400000);
+          const ds = d.toISOString().slice(0, 10);
+          const sls = computeAvailableSlots(s.uid, ds, barberId, durationMin);
+          if (sls.some((x) => x.available)) nextDays.push({ date: ds, free_count: sls.filter((x) => x.available).length });
+        }
+      }
+      return sendJson(res, 200, { ok: true, date: dateStr, slots, next_available_dates: nextDays });
+    }
+
+    if (pathname === '/api/public/book' && method === 'POST') {
+      const body = await readJsonBody(req);
+      const uid = toInt(body.uid, 0);
+      const s = uid > 0 ? db.prepare('SELECT * FROM shop_settings WHERE uid = ?').get(uid) : db.prepare('SELECT * FROM shop_settings ORDER BY uid ASC LIMIT 1').get();
+      if (!s) return sendJson(res, 404, { error: 'Barbearia não encontrada.' });
+      const serviceIds = Array.isArray(body.service_ids) && body.service_ids.length
+        ? body.service_ids.map((id) => toInt(id, 0)).filter((id) => id > 0)
+        : (toInt(body.service_id, 0) > 0 ? [toInt(body.service_id, 0)] : []);
+      if (!serviceIds.length) return sendJson(res, 400, { error: 'Selecione pelo menos um serviço.' });
+
+      const clientAcc = getClientSessionAccount(req);
+      const clientName = cleanStr(body.client_name || (clientAcc && clientAcc.name), 80);
+      const clientPhone = cleanStr(body.client_phone || (clientAcc && clientAcc.phone), 30);
+      const clientPhone2 = cleanStr(body.client_phone2 || (clientAcc && clientAcc.phone2), 30);
+      const clientEmail = cleanStr(body.client_email || (clientAcc && clientAcc.email), 120).toLowerCase();
+      const clientBirthday = cleanStr(body.client_birthday || (clientAcc && clientAcc.birthday), 10);
+      const scheduledAt = cleanStr(body.scheduled_at, 25);
+      const prepayMethod = body.prepay_method === 'pix' && s.pix_key ? 'pix' : 'na_barbearia';
+
+      if (!clientName || clientPhone.replace(/\D/g, '').length < 8) {
+        return sendJson(res, 400, { error: 'Informe seu nome e telefone/WhatsApp válidos para confirmar.' });
+      }
+      const startMs = parseIsoMs(scheduledAt);
+      if (!Number.isFinite(startMs)) return sendJson(res, 400, { error: 'Data/horário inválido.' });
+
+      const svcs = serviceIds.map((id) => db.prepare('SELECT * FROM services WHERE id = ? AND uid = ? AND active = 1').get(id, s.uid)).filter(Boolean);
+      if (!svcs.length) return sendJson(res, 404, { error: 'Serviço selecionado não encontrado.' });
+
+      const totalDuration = svcs.reduce((acc, sv) => acc + Math.max(5, sv.duration_min), 0);
+      const totalPriceCents = svcs.reduce((acc, sv) => acc + sv.price_cents, 0);
+      const reqBarberId = toInt(body.barber_id, 0);
+
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        const candidates = reqBarberId > 0
+          ? db.prepare('SELECT * FROM barbers WHERE id = ? AND uid = ? AND active = 1').all(reqBarberId, s.uid)
+          : db.prepare('SELECT * FROM barbers WHERE uid = ? AND active = 1 ORDER BY id ASC').all(s.uid);
+        let chosenBarber = null;
+        for (const b of candidates) {
+          const c = hasBarberConflict(s.uid, b.id, startMs, startMs + totalDuration * 60000);
+          if (!c.conflict) { chosenBarber = b; break; }
+        }
+        if (!chosenBarber) {
+          db.exec('ROLLBACK');
+          const dateStr = scheduledAt.slice(0, 10);
+          const suggested = computeAvailableSlots(s.uid, dateStr, reqBarberId, totalDuration).filter((sl) => sl.available).slice(0, 8);
+          return sendJson(res, 409, {
+            code: 'SLOT_TAKEN',
+            error: 'Me desculpe, esse horário acabou de ser ocupado por outra pessoa. Escolha outro horário ou outro dia abaixo — seus serviços continuam salvos!',
+            suggested_slots: suggested
+          });
+        }
+
+        // Duplicate-safe client lookup / creation
+        const phoneDigits = clientPhone.replace(/\D/g, '');
+        let cli = null;
+        if (phoneDigits.length >= 8) {
+          const allCli = db.prepare('SELECT * FROM clients WHERE uid = ?').all(s.uid);
+          cli = allCli.find((c) => String(c.phone || '').replace(/\D/g, '').endsWith(phoneDigits.slice(-8))) || null;
+        }
+        if (!cli && clientEmail) {
+          cli = db.prepare('SELECT * FROM clients WHERE uid = ? AND lower(email) = ?').get(s.uid, clientEmail) || null;
+        }
+        const ts = nowIso();
+        let clientId;
+        if (cli) {
+          clientId = cli.id;
+          db.prepare('UPDATE clients SET name = COALESCE(NULLIF(?, \'\'), name), phone2 = COALESCE(NULLIF(?, \'\'), phone2), email = COALESCE(NULLIF(?, \'\'), email), birthday = COALESCE(NULLIF(?, \'\'), birthday) WHERE id = ?')
+            .run(clientName, clientPhone2, clientEmail, clientBirthday, cli.id);
+        } else {
+          const ci = db.prepare('INSERT INTO clients (uid, name, phone, phone2, email, birthday, notes, loyalty_points, total_visits, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, ?)')
+            .run(s.uid, clientName, clientPhone, clientPhone2, clientEmail, clientBirthday, 'Agendado via Link Web', ts);
+          clientId = Number(ci.lastInsertRowid);
+        }
+
+        // Insert appointment (primary service + combo note if multiple)
+        const primarySvc = svcs[0];
+        const extraNames = svcs.length > 1 ? `Combo: ${svcs.map((x) => x.name).join(' + ')}` : cleanStr(body.notes || '', 180);
+        const prepayStatus = prepayMethod === 'pix' ? 'aguardando_pix' : 'na_barbearia';
+        const info = db.prepare(
+          `INSERT INTO appointments (uid, barber_id, client_id, client_label, client_phone, service_id, scheduled_at, duration_min, price_cents, commission_pct, status, notes, prepay_status, booked_via, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'agendado', ?, ?, 'web_cliente', ?)`
+        ).run(s.uid, chosenBarber.id, clientId, clientName, clientPhone, primarySvc.id, scheduledAt, totalDuration, totalPriceCents, chosenBarber.commission_pct, extraNames, prepayStatus, ts);
+        const apptId = Number(info.lastInsertRowid);
+
+        // Instant owner bell alert
+        db.prepare(
+          `INSERT INTO owner_alerts (uid, kind, title, details, barber_id, read_flag, created_at) VALUES (?, 'booking', ?, ?, ?, 0, ?)`
+        ).run(s.uid, `Novo agendamento online: ${clientName}`, `${svcs.map((x) => x.name).join(' + ')} com ${chosenBarber.name} em ${scheduledAt.replace('T', ' às ')} (${prepayMethod === 'pix' ? 'Pix antecipado' : 'Pagar na barbearia'})`, chosenBarber.id, ts);
+
+        db.exec('COMMIT');
+
+        let pixPayload = null;
+        if (prepayMethod === 'pix' && s.pix_key) {
+          const txid = `UB${apptId}`.slice(0, 25);
+          const brCode = buildPixBrCode({
+            key: s.pix_key,
+            merchantName: s.pix_merchant_name || s.shop_name,
+            merchantCity: s.pix_city || 'BRASIL',
+            amountCents: totalPriceCents,
+            txid
+          });
+          pixPayload = {
+            br_code: brCode,
+            qr_svg: generateQrSvg(brCode, 200),
+            amount_cents: totalPriceCents,
+            recipient: s.pix_merchant_name || s.shop_name,
+            txid
+          };
+        }
+
+        dispatchOptionalWhatsappWebhook(s.uid, 'appointment_created_web', { barber: chosenBarber.name, client: clientName, service: svcs.map((x) => x.name).join(' + '), scheduled_at: scheduledAt });
+        return sendJson(res, 201, {
+          ok: true,
+          appointment: {
+            id: apptId,
+            barber_id: chosenBarber.id,
+            barber_name: chosenBarber.name,
+            services: svcs.map((x) => ({ id: x.id, name: x.name, price_cents: x.price_cents, duration_min: x.duration_min })),
+            scheduled_at: scheduledAt,
+            duration_min: totalDuration,
+            price_cents: totalPriceCents,
+            prepay_status: prepayStatus,
+            client_name: clientName,
+            client_phone: clientPhone
+          },
+          pix: pixPayload,
+          whatsapp_shop_url: formatWaLink(s.owner_whatsapp || s.phone, `Olá ${s.shop_name}! Acabei de agendar ${svcs.map((x) => x.name).join(' + ')} com ${chosenBarber.name} para ${scheduledAt.replace('T', ' às ')}. Meu nome é ${clientName}.`)
+        });
+      } catch (err) {
+        try { db.exec('ROLLBACK'); } catch {}
+        throw err;
+      }
+    }
+
+    if (pathname === '/api/public/whatsapp-autoreply' && method === 'POST') {
+      const body = await readJsonBody(req);
+      const s = resolvePublicShop(parsedUrl) || (body.uid ? db.prepare('SELECT * FROM shop_settings WHERE uid = ?').get(toInt(body.uid, 0)) : db.prepare('SELECT * FROM shop_settings ORDER BY uid ASC LIMIT 1').get());
+      if (!s) return sendJson(res, 404, { error: 'Barbearia não encontrada.' });
+      const origin = `${req.headers['x-forwarded-proto'] || 'https'}://${req.headers.host || 'ultrabarber-app.vercel.app'}`;
+      const bookingUrl = `${origin}/agendar/${encodeURIComponent(s.public_slug || slugifyShop(s.shop_name, s.uid))}`;
+      const replyText = s.whatsapp_greeting_msg && s.whatsapp_greeting_msg.trim()
+        ? s.whatsapp_greeting_msg.replace(/\{\{LINK\}\}/g, bookingUrl).replace(/\{\{BARBEARIA\}\}/g, s.shop_name)
+        : `Olá! 👋 Seja muito bem-vindo(a) à *${s.shop_name}*!\nPara fazer seu agendamento em segundos (sem baixar nenhum aplicativo), basta clicar no link abaixo:\n${bookingUrl}`;
+      return sendJson(res, 200, { ok: true, shop_name: s.shop_name, booking_url: bookingUrl, reply_text: replyText });
+    }
+
+    const pubConfirmPixMatch = pathname.match(/^\/api\/public\/book\/(\d+)\/confirm-pix$/);
+    if (pubConfirmPixMatch && method === 'POST') {
+      const aid = Number(pubConfirmPixMatch[1]);
+      const body = await readJsonBody(req);
+      const appt = db.prepare('SELECT * FROM appointments WHERE id = ?').get(aid);
+      if (!appt) return sendJson(res, 404, { error: 'Agendamento não encontrado.' });
+      const receipt = cleanStr(body.receipt_code || `PIX-${aid}-${Date.now().toString().slice(-4)}`, 80);
+      let receiptImg = '';
+      if (typeof body.receipt_img === 'string' && /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/.test(body.receipt_img) && body.receipt_img.length <= 260000) {
+        receiptImg = body.receipt_img;
+      }
+      db.prepare("UPDATE appointments SET prepay_status = 'pago_pix', prepay_receipt = ?, prepay_receipt_img = ? WHERE id = ?")
+        .run(receipt, receiptImg, aid);
+      db.prepare("INSERT INTO owner_alerts (uid, kind, title, details, barber_id, read_flag, created_at) VALUES (?, 'pix_receipt', ?, ?, ?, 0, ?)")
+        .run(appt.uid, `📎 Comprovante Pix recebido: ${appt.client_label}`, `Agendamento #${aid} (${appt.scheduled_at.replace('T', ' às ')}) — Código: ${receipt}${receiptImg ? ' • Imagem do comprovante anexada!' : ''}`, appt.barber_id, nowIso());
+      return sendJson(res, 200, { ok: true, id: aid, prepay_status: 'pago_pix', prepay_receipt: receipt, has_receipt_img: Boolean(receiptImg) });
+    }
+
+    const pubCancelMatch = pathname.match(/^\/api\/public\/book\/(\d+)\/cancel$/);
+    if (pubCancelMatch && method === 'POST') {
+      const aid = Number(pubCancelMatch[1]);
+      const body = await readJsonBody(req);
+      const appt = db.prepare('SELECT * FROM appointments WHERE id = ?').get(aid);
+      if (!appt) return sendJson(res, 404, { error: 'Agendamento não encontrado.' });
+      const clientAcc = getClientSessionAccount(req);
+      const reqPhoneDigits = String(body.client_phone || (clientAcc && clientAcc.phone) || '').replace(/\D/g, '');
+      const apptPhoneDigits = String(appt.client_phone || '').replace(/\D/g, '');
+      if (reqPhoneDigits.length < 8 || !apptPhoneDigits.endsWith(reqPhoneDigits.slice(-8))) {
+        return sendJson(res, 403, { error: 'Telefone não confere com o agendamento.' });
+      }
+      db.prepare("UPDATE appointments SET status = 'cancelado', cancel_reason = 'Cancelado pelo cliente (web)', canceled_at = ? WHERE id = ? AND status != 'concluido'")
+        .run(nowIso(), aid);
+      const wasPaid = appt.prepay_status === 'pago_pix';
+      return sendJson(res, 200, {
+        ok: true,
+        id: aid,
+        status: 'cancelado',
+        refund_notice: wasPaid,
+        message: wasPaid
+          ? 'Agendamento cancelado. Por segurança, agendamentos com pagamento antecipado não têm estorno automático online — compareça à barbearia com seus dados e comprovante para conferência e reembolso direto com o responsável.'
+          : 'Agendamento cancelado com sucesso.'
+      });
+    }
+
+    // --- PUBLIC CLIENT ACCOUNT AUTH (Optional Google / Email+Password / Password Recovery) ---
+    if (pathname === '/api/public/client/me' && method === 'GET') {
+      const acc = getClientSessionAccount(req);
+      const s = resolvePublicShop(parsedUrl);
+      if (!acc) return sendJson(res, 200, { authenticated: false, account: null, history: [] });
+      const phoneDigits = String(acc.phone || '').replace(/\D/g, '');
+      let history = [];
+      if (s && (phoneDigits.length >= 8 || acc.email)) {
+        const rows = db.prepare(`
+          SELECT a.id, a.service_id, a.barber_id, a.scheduled_at, a.status, a.prepay_status, a.notes, a.price_cents AS paid_cents,
+                 sv.name AS service_name, sv.price_cents AS current_price_cents, sv.duration_min AS current_duration_min, sv.photo_url,
+                 b.name AS barber_name
+          FROM appointments a
+          JOIN services sv ON sv.id = a.service_id
+          JOIN barbers b ON b.id = a.barber_id
+          WHERE a.uid = ? AND (
+            (? != '' AND replace(replace(replace(replace(a.client_phone, ' ', ''), '-', ''), '(', ''), ')', '') LIKE ?)
+            OR a.client_id IN (SELECT id FROM clients WHERE uid = ? AND lower(email) = ?)
+          )
+          ORDER BY a.id DESC LIMIT 12
+        `).all(s.uid, phoneDigits, `%${phoneDigits.slice(-8)}`, s.uid, acc.email);
+        history = rows.map((r) => ({ ...r, photo_url: r.photo_url || autoMatchServicePhoto(r.service_name) }));
+      }
+      return sendJson(res, 200, {
+        authenticated: true,
+        account: { id: acc.id, email: acc.email, name: acc.name, phone: acc.phone, phone2: acc.phone2, birthday: acc.birthday, is_google: Boolean(acc.google_sub) },
+        history
+      });
+    }
+
+    if (pathname === '/api/public/client/register' && method === 'POST') {
+      if (!checkAuthRateLimit(getClientIp(req))) return sendJson(res, 429, { error: 'Muitas tentativas. Aguarde um instante.' });
+      const body = await readJsonBody(req);
+      const name = cleanStr(body.name, 80);
+      const email = cleanStr(body.email, 120).toLowerCase();
+      const phone = cleanStr(body.phone, 30);
+      const phone2 = cleanStr(body.phone2 || '', 30);
+      const birthday = cleanStr(body.birthday || '', 10);
+      const password = String(body.password || '');
+      if (!name || !email || !email.includes('@') || password.length < 6) {
+        return sendJson(res, 400, { error: 'Informe nome, e-mail válido e senha com pelo menos 6 caracteres.' });
+      }
+      const existing = db.prepare('SELECT id FROM client_accounts WHERE email = ?').get(email);
+      if (existing) return sendJson(res, 409, { error: 'Este e-mail já tem cadastro. Faça login ou recupere sua senha.' });
+      const info = db.prepare('INSERT INTO client_accounts (email, name, phone, phone2, birthday, password_hash, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .run(email, name, phone, phone2, birthday, hashSecret(password), nowIso());
+      const aid = Number(info.lastInsertRowid);
+      return sendJson(res, 201, { ok: true, account: { id: aid, email, name, phone, phone2, birthday, is_google: false } }, { 'Set-Cookie': createClientSession(aid, req) });
+    }
+
+    if (pathname === '/api/public/client/login' && method === 'POST') {
+      if (!checkAuthRateLimit(getClientIp(req))) return sendJson(res, 429, { error: 'Muitas tentativas. Aguarde um instante.' });
+      const body = await readJsonBody(req);
+      const email = cleanStr(body.email, 120).toLowerCase();
+      const password = String(body.password || '');
+      const acc = db.prepare('SELECT * FROM client_accounts WHERE email = ?').get(email);
+      if (!acc || !acc.password_hash || !verifySecret(password, acc.password_hash)) {
+        return sendJson(res, 401, { error: 'E-mail ou senha incorretos.' });
+      }
+      return sendJson(res, 200, { ok: true, account: { id: acc.id, email: acc.email, name: acc.name, phone: acc.phone, phone2: acc.phone2, birthday: acc.birthday, is_google: Boolean(acc.google_sub) } }, { 'Set-Cookie': createClientSession(acc.id, req) });
+    }
+
+    if (pathname === '/api/public/client/google' && method === 'POST') {
+      if (!checkAuthRateLimit(getClientIp(req))) return sendJson(res, 429, { error: 'Muitas tentativas. Aguarde um instante.' });
+      const body = await readJsonBody(req);
+      const email = cleanStr(body.email, 120).toLowerCase();
+      const name = cleanStr(body.name || email.split('@')[0], 80);
+      const phone = cleanStr(body.phone || '', 30);
+      if (!email || !email.includes('@')) return sendJson(res, 400, { error: 'Informe um e-mail Google válido.' });
+      let acc = db.prepare('SELECT * FROM client_accounts WHERE email = ?').get(email);
+      if (!acc) {
+        const info = db.prepare('INSERT INTO client_accounts (email, name, phone, google_sub, created_at) VALUES (?, ?, ?, ?, ?)')
+          .run(email, name, phone, `google:${crypto.createHash('sha256').update(email).digest('hex').slice(0, 16)}`, nowIso());
+        acc = db.prepare('SELECT * FROM client_accounts WHERE id = ?').get(Number(info.lastInsertRowid));
+      } else if (!acc.google_sub) {
+        db.prepare('UPDATE client_accounts SET google_sub = ? WHERE id = ?').run(`google:${crypto.createHash('sha256').update(email).digest('hex').slice(0, 16)}`, acc.id);
+      }
+      return sendJson(res, 200, { ok: true, account: { id: acc.id, email: acc.email, name: acc.name, phone: acc.phone, phone2: acc.phone2, birthday: acc.birthday, is_google: true } }, { 'Set-Cookie': createClientSession(acc.id, req) });
+    }
+
+    if (pathname === '/api/public/client/profile' && method === 'PUT') {
+      const acc = getClientSessionAccount(req);
+      if (!acc) return sendJson(res, 401, { error: 'Faça login para editar seu perfil.' });
+      const body = await readJsonBody(req);
+      const name = cleanStr(body.name || acc.name, 80);
+      const phone = cleanStr(body.phone ?? acc.phone, 30);
+      const phone2 = cleanStr(body.phone2 ?? acc.phone2, 30);
+      const birthday = cleanStr(body.birthday ?? acc.birthday, 10);
+      db.prepare('UPDATE client_accounts SET name = ?, phone = ?, phone2 = ?, birthday = ? WHERE id = ?').run(name, phone, phone2, birthday, acc.id);
+      return sendJson(res, 200, { ok: true, account: { id: acc.id, email: acc.email, name, phone, phone2, birthday, is_google: Boolean(acc.google_sub) } });
+    }
+
+    if (pathname === '/api/public/client/recover/request' && method === 'POST') {
+      if (!checkAuthRateLimit(getClientIp(req))) return sendJson(res, 429, { error: 'Aguarde um instante antes de solicitar novamente.' });
+      const body = await readJsonBody(req);
+      const email = cleanStr(body.email, 120).toLowerCase();
+      const acc = db.prepare('SELECT * FROM client_accounts WHERE email = ?').get(email);
+      if (!acc) return sendJson(res, 404, { error: 'Nenhuma conta encontrada com esse e-mail.' });
+      const code = String(crypto.randomInt(100000, 999999));
+      db.prepare('UPDATE client_accounts SET reset_code_hash = ?, reset_expires_at = ? WHERE id = ?')
+        .run(hashSecret(code), Date.now() + 15 * 60 * 1000, acc.id);
+      return sendJson(res, 200, {
+        ok: true,
+        message: `Código de recuperação gerado para ${email} (válido por 15 min).`,
+        dev_preview_code: code
+      });
+    }
+
+    if (pathname === '/api/public/client/recover/confirm' && method === 'POST') {
+      const body = await readJsonBody(req);
+      const email = cleanStr(body.email, 120).toLowerCase();
+      const code = cleanStr(body.code, 10);
+      const newPassword = String(body.new_password || '');
+      if (newPassword.length < 6) return sendJson(res, 400, { error: 'A nova senha deve ter pelo menos 6 caracteres.' });
+      const acc = db.prepare('SELECT * FROM client_accounts WHERE email = ?').get(email);
+      if (!acc || !acc.reset_code_hash || acc.reset_expires_at < Date.now() || !verifySecret(code, acc.reset_code_hash)) {
+        return sendJson(res, 400, { error: 'Código inválido ou expirado.' });
+      }
+      db.prepare('UPDATE client_accounts SET password_hash = ?, reset_code_hash = \'\', reset_expires_at = 0 WHERE id = ?')
+        .run(hashSecret(newPassword), acc.id);
+      return sendJson(res, 200, { ok: true, message: 'Senha redefinida com sucesso! Você já está conectado.', account: { id: acc.id, email: acc.email, name: acc.name, phone: acc.phone, phone2: acc.phone2, birthday: acc.birthday } }, { 'Set-Cookie': createClientSession(acc.id, req) });
+    }
+
+    if (pathname === '/api/public/client/logout' && method === 'POST') {
+      const token = parseCookies(req).ub_client_session;
+      if (token) db.prepare('DELETE FROM client_sessions WHERE token = ?').run(token);
+      return sendJson(res, 200, { ok: true }, { 'Set-Cookie': 'ub_client_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0' });
+    }
+
     // --- Owner Auth ---
     if (pathname === '/api/auth/register' && method === 'POST') {
       if (!checkAuthRateLimit(getClientIp(req))) return sendJson(res, 429, { error: 'RATE_LIMIT_EXCEEDED' });
@@ -1108,22 +1815,87 @@ const server = http.createServer(async (req, res) => {
       const info = db.prepare('INSERT INTO users (email, name, shop_name, password_hash, plan, created_at) VALUES (?, ?, ?, ?, ?, ?)')
         .run(email, name, shopName, hashSecret(password), 'free', ts);
       const uid = Number(info.lastInsertRowid);
-      seedStarterData(uid, name, shopName);
-      return sendJson(res, 201, { ok: true, user: { id: uid, email, name, shop_name: shopName, plan: 'free' } }, { 'Set-Cookie': createOwnerSession(uid, req) });
+      const ownerIsBarber = body.owner_is_barber !== false && body.owner_is_barber !== 0 && body.owner_is_barber !== 'false';
+      seedStarterData(uid, name, shopName, ownerIsBarber);
+      return sendJson(res, 201, { ok: true, user: { id: uid, email, name, shop_name: shopName, plan: 'free', owner_is_barber: ownerIsBarber } }, { 'Set-Cookie': createOwnerSession(uid, req) });
+    }
+
+    // --- Multi-Shop Partner Login (Code + Email + Exclusive Password) & Owner-Controlled Recovery ---
+    if (pathname === '/api/auth/partner-login' && method === 'POST') {
+      if (!checkAuthRateLimit(getClientIp(req))) return sendJson(res, 429, { error: 'RATE_LIMIT_EXCEEDED' });
+      const body = await readJsonBody(req);
+      const shopCode = cleanStr(body.shop_code, 30).toUpperCase();
+      const email = cleanStr(body.email, 120).toLowerCase();
+      const rawPwd = String(body.password || '');
+      if (!shopCode || !email || !rawPwd) return sendJson(res, 400, { error: 'Informe o Código Único da Barbearia, seu e-mail e sua senha de sócio.' });
+      const shop = db.prepare('SELECT * FROM shop_settings WHERE upper(shop_access_code) = ?').get(shopCode);
+      if (!shop) return sendJson(res, 404, { error: 'Código da barbearia não encontrado. Peça o código atualizado ao dono principal.' });
+      const partner = db.prepare('SELECT * FROM partners WHERE uid = ? AND lower(email) = ? AND active = 1').get(shop.uid, email);
+      if (!partner || !verifySecret(rawPwd, partner.password_hash)) {
+        return sendJson(res, 401, { error: 'E-mail ou senha de sócio incorretos para esta barbearia.' });
+      }
+      const owner = db.prepare('SELECT * FROM users WHERE id = ?').get(shop.uid);
+      if (!owner) return sendJson(res, 404, { error: 'Conta principal não encontrada.' });
+      ensureLicenseRow(owner.id, owner.plan);
+      let perms = {};
+      try { perms = JSON.parse(partner.permissions_json || '{}'); } catch {}
+      logAudit(owner.id, `${partner.name} (${partner.role})`, 'PARTNER_LOGIN', 'partner', partner.id, `Acesso com código ${shopCode} e senha autenticada`);
+      return sendJson(res, 200, {
+        ok: true,
+        user: { id: owner.id, email: partner.email, name: partner.name, shop_name: shop.shop_name, plan: owner.plan, role: partner.role, partner_id: partner.id, shop_access_code: shop.shop_access_code, permissions: perms }
+      }, { 'Set-Cookie': createOwnerSession(owner.id, req, partner.id) });
+    }
+
+    if (pathname === '/api/auth/partner-recover/request' && method === 'POST') {
+      if (!checkAuthRateLimit(getClientIp(req))) return sendJson(res, 429, { error: 'RATE_LIMIT_EXCEEDED' });
+      const body = await readJsonBody(req);
+      const shopCode = cleanStr(body.shop_code, 30).toUpperCase();
+      const email = cleanStr(body.email, 120).toLowerCase();
+      const shop = db.prepare('SELECT * FROM shop_settings WHERE upper(shop_access_code) = ?').get(shopCode);
+      if (!shop) return sendJson(res, 404, { error: 'Código da barbearia não encontrado.' });
+      const partner = db.prepare('SELECT * FROM partners WHERE uid = ? AND lower(email) = ? AND active = 1').get(shop.uid, email);
+      if (!partner) return sendJson(res, 404, { error: 'Sócio não encontrado nesta barbearia.' });
+      const ts = nowIso();
+      db.prepare('UPDATE partners SET pwd_reset_requested_at = ? WHERE id = ?').run(ts, partner.id);
+      db.prepare("INSERT INTO owner_alerts (uid, kind, title, details, read_flag, created_at) VALUES (?, 'security', ?, ?, 0, ?)")
+        .run(shop.uid, `🔑 Sócio solicitou nova senha: ${partner.name}`, `O sócio/gerente ${partner.name} (${partner.email}) informou que esqueceu a senha de acesso. Vá em Planos & Config → Sócios e clique em "Gerar Nova Senha" para enviar uma nova senha exclusiva (a antiga será cancelada automaticamente).`, ts);
+      return sendJson(res, 200, { ok: true, message: 'Solicitação enviada ao Gestor Principal! Assim que ele liberar sua nova senha exclusiva, a antiga será cancelada automaticamente.' });
     }
 
     if (pathname === '/api/auth/login' && method === 'POST') {
       if (!checkAuthRateLimit(getClientIp(req))) return sendJson(res, 429, { error: 'RATE_LIMIT_EXCEEDED' });
       const body = await readJsonBody(req);
-      const email = cleanStr(body.email, 120).toLowerCase();
+      const identifier = cleanStr(body.email, 120).trim();
+      const email = identifier.toLowerCase();
+      const digits = identifier.replace(/\D/g, '');
       const rawPwd = String(body.password || '');
-      const user = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
-      if (user && verifySecret(rawPwd, user.password_hash)) {
-        ensureLicenseRow(user.id, user.plan);
-        return sendJson(res, 200, { ok: true, user: { id: user.id, email: user.email, name: user.name, shop_name: user.shop_name, plan: user.plan, role: 'dono' } }, { 'Set-Cookie': createOwnerSession(user.id, req, null) });
+      const accessCode = cleanStr(body.access_code || '', 30).toUpperCase();
+
+      // 1. Direct Owner (Gerente Principal) login by email or phone
+      let user = db.prepare('SELECT * FROM users WHERE lower(email) = ?').get(email);
+      if (!user && digits.length >= 10) {
+        const sRow = db.prepare("SELECT uid FROM shop_settings WHERE replace(replace(replace(replace(owner_whatsapp,'(',''),')',''),'-',''),' ','') LIKE ? OR replace(replace(replace(replace(phone,'(',''),')',''),'-',''),' ','') LIKE ?").get(`%${digits.slice(-9)}`, `%${digits.slice(-9)}`);
+        if (sRow) user = db.prepare('SELECT * FROM users WHERE id = ?').get(sRow.uid);
       }
-      const partner = db.prepare('SELECT * FROM partners WHERE email = ? AND active = 1').get(email);
+      if (user && verifySecret(rawPwd, user.password_hash)) {
+        const shop = db.prepare('SELECT shop_access_code FROM shop_settings WHERE uid = ?').get(user.id);
+        if (accessCode && shop && shop.shop_access_code && shop.shop_access_code.toUpperCase() !== accessCode) {
+          return sendJson(res, 401, { error: 'Código de Acesso não corresponde a esta barbearia.' });
+        }
+        ensureLicenseRow(user.id, user.plan);
+        return sendJson(res, 200, { ok: true, user: { id: user.id, email: user.email, name: user.name, shop_name: user.shop_name, plan: user.plan, role: 'dono', shop_access_code: shop?.shop_access_code || '' } }, { 'Set-Cookie': createOwnerSession(user.id, req, null) });
+      }
+
+      // 2. Partner / Subgerente login (by email or phone + optional shop access code)
+      let partner = db.prepare('SELECT * FROM partners WHERE lower(email) = ? AND active = 1').get(email);
+      if (!partner && digits.length >= 10) {
+        partner = db.prepare("SELECT * FROM partners WHERE active = 1 AND replace(replace(replace(replace(phone,'(',''),')',''),'-',''),' ','') LIKE ?").get(`%${digits.slice(-9)}`);
+      }
       if (partner && verifySecret(rawPwd, partner.password_hash)) {
+        const shop = db.prepare('SELECT * FROM shop_settings WHERE uid = ?').get(partner.uid);
+        if (accessCode && shop && shop.shop_access_code && shop.shop_access_code.toUpperCase() !== accessCode) {
+          return sendJson(res, 401, { error: 'Código de Acesso incorreto para esta barbearia.' });
+        }
         const owner = db.prepare('SELECT * FROM users WHERE id = ?').get(partner.uid);
         if (owner) {
           ensureLicenseRow(owner.id, owner.plan);
@@ -1135,7 +1907,20 @@ const server = http.createServer(async (req, res) => {
           }, { 'Set-Cookie': createOwnerSession(owner.id, req, partner.id) });
         }
       }
-      return sendJson(res, 401, { error: 'E-mail ou senha incorretos.' });
+
+      // 3. Barber login directly from unified main screen -> redirects straight to /barber!
+      let barber = db.prepare('SELECT * FROM barbers WHERE lower(email) = ? AND active = 1').get(email);
+      if (!barber && digits.length >= 10) {
+        barber = db.prepare("SELECT * FROM barbers WHERE active = 1 AND replace(replace(replace(replace(phone,'(',''),')',''),'-',''),' ','') LIKE ?").get(`%${digits.slice(-9)}`);
+      }
+      if (!barber && accessCode) {
+        barber = db.prepare('SELECT * FROM barbers WHERE upper(barber_code) = ? AND active = 1').get(accessCode);
+      }
+      if (barber && verifySecret(rawPwd, barber.pin_hash)) {
+        return sendJson(res, 200, { ok: true, role: 'barber', redirect: '/barber' }, { 'Set-Cookie': createBarberSession(barber.uid, barber.id, req) });
+      }
+
+      return sendJson(res, 401, { error: 'E-mail/telefone, senha ou código de acesso incorretos.' });
     }
 
     if (pathname === '/api/auth/logout' && method === 'POST') {
@@ -1486,16 +2271,44 @@ const server = http.createServer(async (req, res) => {
             if (body.logo_data_url.length <= 260000) logoData = body.logo_data_url;
           }
         }
+        const openHour = /^\d{2}:\d{2}$/.test(String(body.open_hour || '')) ? body.open_hour : (cur && cur.open_hour) || '09:00';
+        const closeHour = /^\d{2}:\d{2}$/.test(String(body.close_hour || '')) ? body.close_hour : (cur && cur.close_hour) || '20:00';
+        const publicSlug = cleanStr(body.public_slug || (cur && cur.public_slug) || slugifyShop(shopName, uid), 60).toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '') || slugifyShop(shopName, uid);
+        const amenitiesJson = Array.isArray(body.amenities) ? JSON.stringify(normalizeAmenities(JSON.stringify(body.amenities))) : (cur && cur.amenities_json) || JSON.stringify(DEFAULT_AMENITIES);
+        const showUnavailAm = body.show_unavailable_amenities !== undefined ? (body.show_unavailable_amenities ? 1 : 0) : ((cur && cur.show_unavailable_amenities !== undefined) ? cur.show_unavailable_amenities : 1);
+        const clientShowPrices = body.client_show_prices !== undefined ? (body.client_show_prices ? 1 : 0) : ((cur && cur.client_show_prices !== undefined) ? cur.client_show_prices : 1);
+        const clientPrepay = body.client_prepay_enabled !== undefined ? (body.client_prepay_enabled ? 1 : 0) : ((cur && cur.client_prepay_enabled !== undefined) ? cur.client_prepay_enabled : 1);
+        const ownerIsBarber = body.owner_is_barber !== undefined ? (body.owner_is_barber ? 1 : 0) : ((cur && cur.owner_is_barber !== undefined) ? cur.owner_is_barber : 1);
+        const waGreeting = body.whatsapp_greeting_msg !== undefined ? cleanStr(body.whatsapp_greeting_msg, 500) : ((cur && cur.whatsapp_greeting_msg) || '');
+        const profitBasis = body.profit_calc_basis === 'bruto' ? 'bruto' : (body.profit_calc_basis === 'liquido' ? 'liquido' : ((cur && cur.profit_calc_basis) || 'liquido'));
+        const profitDeductComm = body.profit_deduct_commissions !== undefined ? (body.profit_deduct_commissions ? 1 : 0) : ((cur && cur.profit_deduct_commissions !== undefined) ? cur.profit_deduct_commissions : 1);
+        const clientCanPickBarber = body.client_can_pick_barber !== undefined ? (body.client_can_pick_barber ? 1 : 0) : ((cur && cur.client_can_pick_barber !== undefined) ? cur.client_can_pick_barber : 1);
+        const cardProvider = body.card_gateway_provider !== undefined ? cleanStr(body.card_gateway_provider, 40) : ((cur && cur.card_gateway_provider) || '');
+        const rawCardUrl = body.card_checkout_url !== undefined ? cleanStr(body.card_checkout_url, 300) : ((cur && cur.card_checkout_url) || '');
+        const cardUrl = rawCardUrl === '' || isSafePublicHttpsUrl(rawCardUrl) ? rawCardUrl : ((cur && cur.card_checkout_url) || '');
+        const clientPrepayRequired = body.client_prepay_required !== undefined ? (body.client_prepay_required ? 1 : 0) : ((cur && cur.client_prepay_required) ? 1 : 0);
+        const cancelNoticeHours = body.cancel_notice_hours !== undefined ? Math.max(1, Math.min(72, toInt(body.cancel_notice_hours, 5))) : ((cur && cur.cancel_notice_hours) || 5);
         const ts = nowIso();
         db.prepare(
-          `UPDATE shop_settings SET shop_name=?, phone=?, address=?, pix_key=?, pix_merchant_name=?, pix_city=?, loyalty_target=?, theme=?, logo_data_url=?, brand_highlight_color=?, owner_whatsapp=?, whatsapp_webhook_url=?, updated_at=? WHERE uid=?`
-        ).run(shopName, phone, address, pixKey, pixMerchant, pixCity, loyaltyTarget, theme, logoData, brandColor, ownerWa, waWebhook, ts, uid);
+          `UPDATE shop_settings SET shop_name=?, phone=?, address=?, pix_key=?, pix_merchant_name=?, pix_city=?, loyalty_target=?, theme=?, open_hour=?, close_hour=?, logo_data_url=?, brand_highlight_color=?, owner_whatsapp=?, whatsapp_webhook_url=?, public_slug=?, amenities_json=?, show_unavailable_amenities=?, client_show_prices=?, client_prepay_enabled=?, client_prepay_required=?, cancel_notice_hours=?, client_can_pick_barber=?, card_gateway_provider=?, card_checkout_url=?, owner_is_barber=?, whatsapp_greeting_msg=?, profit_calc_basis=?, profit_deduct_commissions=?, updated_at=? WHERE uid=?`
+        ).run(shopName, phone, address, pixKey, pixMerchant, pixCity, loyaltyTarget, theme, openHour, closeHour, logoData, brandColor, ownerWa, waWebhook, publicSlug, amenitiesJson, showUnavailAm, clientShowPrices, clientPrepay, clientPrepayRequired, cancelNoticeHours, clientCanPickBarber, cardProvider, cardUrl, ownerIsBarber, waGreeting, profitBasis, profitDeductComm, ts, uid);
         db.prepare('UPDATE users SET shop_name = ? WHERE id = ?').run(shopName, uid);
+        if (ownerIsBarber) {
+          const hasOwnerBarber = db.prepare('SELECT id FROM barbers WHERE uid = ? AND lower(name) = lower(?) AND active = 1').get(uid, user.name);
+          if (!hasOwnerBarber) {
+            const nextCode = String((db.prepare('SELECT COUNT(*) AS c FROM barbers WHERE uid = ?').get(uid).c || 0) + 1).padStart(2, '0');
+            db.prepare('INSERT INTO barbers (uid, barber_code, name, specialty, phone, pix_key, commission_pct, pin_hash, portal_token, active, created_at) VALUES (?, ?, ?, ?, ?, ?, 100, ?, ?, 1, ?)')
+              .run(uid, nextCode, user.name, 'Dono & Barbeiro', phone, pixKey, hashSecret('1234'), crypto.randomBytes(16).toString('hex'), ts);
+          }
+        }
         const updated = db.prepare('SELECT * FROM shop_settings WHERE uid = ?').get(uid);
         return sendJson(res, 200, { ok: true, settings: { ...updated, has_custom_admin_pin: Boolean(updated.admin_pin_hash), admin_pin_hash: undefined } });
       }
 
       if (pathname === '/api/settings/admin-pin' && method === 'PUT') {
+        if (user.role && user.role !== 'dono') {
+          return sendJson(res, 403, { error: 'Apenas o Dono / Gerente Principal pode alterar a Senha Mestra.' });
+        }
         const body = await readJsonBody(req);
         if (!verifyAdminPin(user, body.current_pin)) {
           return sendJson(res, 403, { error: 'Senha atual incorreta (use sua senha de login ou PIN mestre atual).' });
@@ -1761,7 +2574,7 @@ const server = http.createServer(async (req, res) => {
           // Se o desconto zerou a comanda (100% OFF), marca automaticamente como PAGO (sem saldo devedor R$ 0,00)
           const payStatus = totalCents === 0 ? 'pago' : (body.payment_status === 'pendente' ? 'pendente' : 'pago');
           const payMethod = VALID_PAY_METHODS.includes(body.payment_method) ? body.payment_method : 'pix';
-          const payNotes = cleanStr(body.payment_notes, 120);
+          const payNotes = cleanStr(body.paid_note || body.payment_notes || `Conta atrasada/fiado quitada em ${new Date().toLocaleString('pt-BR')} via ${payMethod}`, 160);
           const notes = cleanStr(body.notes, 200);
           const commissionCents = Math.round((totalCents * barber.commission_pct) / 100);
           const ts = nowIso();
@@ -1807,7 +2620,7 @@ const server = http.createServer(async (req, res) => {
         const saleId = Number(salePayMatch[1]);
         const body = await readJsonBody(req);
         const payMethod = VALID_PAY_METHODS.includes(body.payment_method) ? body.payment_method : 'pix';
-        const payNotes = cleanStr(body.payment_notes, 120);
+        const payNotes = cleanStr(body.paid_note || body.payment_notes || `Conta atrasada/fiado quitada em ${new Date().toLocaleString('pt-BR')} via ${payMethod}`, 160);
         const sale = db.prepare('SELECT * FROM sales WHERE id = ? AND uid = ?').get(saleId, uid);
         if (!sale) return sendJson(res, 404, { error: 'Venda não encontrada.' });
         if (sale.payment_status === 'pago') return sendJson(res, 409, { error: 'Esta venda já foi paga.' });
@@ -1868,7 +2681,8 @@ const server = http.createServer(async (req, res) => {
 
       // --- SERVICES (with numbered code_num 1, 2, 3...) ---
       if (pathname === '/api/services' && method === 'GET') {
-        const rows = db.prepare('SELECT * FROM services WHERE uid = ? ORDER BY code_num ASC, id ASC').all(uid);
+        const rows = db.prepare('SELECT * FROM services WHERE uid = ? ORDER BY code_num ASC, id ASC').all(uid)
+          .map((sv) => ({ ...sv, photo_url: sv.photo_url === 'none' ? '' : (sv.photo_url || autoMatchServicePhoto(sv.name)) }));
         return sendJson(res, 200, { ok: true, services: rows });
       }
       if (pathname === '/api/services' && method === 'POST') {
@@ -1876,14 +2690,44 @@ const server = http.createServer(async (req, res) => {
         const name = cleanStr(body.name, 80);
         const priceCents = toInt(body.price_cents, -1);
         const durationMin = Math.max(5, Math.min(300, toInt(body.duration_min, 30)));
+        const category = cleanStr(body.category || 'Cortes', 32);
+        let photoUrl = autoMatchServicePhoto(name);
+        if (body.photo_url === 'none') {
+          photoUrl = 'none';
+        } else if (typeof body.photo_url === 'string' && body.photo_url.trim()) {
+          if (body.photo_url.startsWith('/gallery/') || (/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/.test(body.photo_url) && body.photo_url.length <= 260000)) {
+            photoUrl = body.photo_url;
+          }
+        }
         if (!name || priceCents < 0) return sendJson(res, 400, { error: 'Nome e preço obrigatórios.' });
         const maxCode = db.prepare('SELECT COALESCE(MAX(code_num), 0) AS m FROM services WHERE uid = ?').get(uid).m;
         const codeNum = toInt(body.code_num, maxCode + 1);
-        const info = db.prepare('INSERT INTO services (uid, code_num, name, price_cents, duration_min, active, created_at) VALUES (?, ?, ?, ?, ?, 1, ?)')
-          .run(uid, codeNum, name, priceCents, durationMin, nowIso());
+        const info = db.prepare('INSERT INTO services (uid, code_num, name, price_cents, duration_min, photo_url, category, active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)')
+          .run(uid, codeNum, name, priceCents, durationMin, photoUrl, category, nowIso());
         return sendJson(res, 201, { ok: true, service: db.prepare('SELECT * FROM services WHERE id = ?').get(Number(info.lastInsertRowid)) });
       }
       const svcMatch = pathname.match(/^\/api\/services\/(\d+)$/);
+      if (svcMatch && method === 'PUT') {
+        const sid = Number(svcMatch[1]);
+        const curSvc = db.prepare('SELECT * FROM services WHERE id = ? AND uid = ?').get(sid, uid);
+        if (!curSvc) return sendJson(res, 404, { error: 'Serviço não encontrado.' });
+        const body = await readJsonBody(req);
+        const name = cleanStr(body.name || curSvc.name, 80);
+        const priceCents = body.price_cents !== undefined ? Math.max(0, toInt(body.price_cents, curSvc.price_cents)) : curSvc.price_cents;
+        const durationMin = body.duration_min !== undefined ? Math.max(5, Math.min(300, toInt(body.duration_min, curSvc.duration_min))) : curSvc.duration_min;
+        const category = cleanStr(body.category || curSvc.category || 'Cortes', 32);
+        let photoUrl = curSvc.photo_url || autoMatchServicePhoto(name);
+        if (body.photo_url === 'none') {
+          photoUrl = 'none';
+        } else if (typeof body.photo_url === 'string' && body.photo_url.trim()) {
+          if (body.photo_url.startsWith('/gallery/') || (/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/.test(body.photo_url) && body.photo_url.length <= 260000)) {
+            photoUrl = body.photo_url;
+          }
+        }
+        db.prepare('UPDATE services SET name=?, price_cents=?, duration_min=?, photo_url=?, category=? WHERE id=? AND uid=?')
+          .run(name, priceCents, durationMin, photoUrl, category, sid, uid);
+        return sendJson(res, 200, { ok: true, service: db.prepare('SELECT * FROM services WHERE id = ?').get(sid) });
+      }
       if (svcMatch && method === 'DELETE') {
         db.prepare('DELETE FROM services WHERE id = ? AND uid = ?').run(Number(svcMatch[1]), uid);
         return sendJson(res, 200, { ok: true });
@@ -2257,30 +3101,398 @@ const server = http.createServer(async (req, res) => {
         });
       }
 
-      // --- LGPD & Google Play Mandatory In-App Account Deletion ---
+      // --- Tracked Plan / Booster Pix Checkout (generates unique TXID + QR Code + tracks confirmation) ---
+      if (pathname === '/api/plans/checkout' && method === 'POST') {
+        const body = await readJsonBody(req);
+        const itemType = body.item_type === 'booster' ? 'booster' : 'plan';
+        const itemId = cleanStr(body.item_id, 40);
+        const found = itemType === 'booster'
+          ? BOOSTER_PACKAGES.find((b) => b.id === itemId)
+          : PLANS_CATALOG.find((p) => p.id === itemId);
+        if (!found) return sendJson(res, 404, { error: 'Plano ou pacote não encontrado.' });
+        const amountCents = found.price_cents || 0;
+        const txid = `UB${itemType === 'booster' ? 'B' : 'P'}${uid}${Date.now().toString(36).toUpperCase()}`.replace(/[^A-Z0-9]/g, '').slice(0, 25);
+        const ts = nowIso();
+        const info = db.prepare(
+          `INSERT INTO plan_checkouts (uid, item_type, item_id, item_name, amount_cents, txid, status, created_at) VALUES (?, ?, ?, ?, ?, ?, 'aguardando_pix', ?)`
+        ).run(uid, itemType, found.id, found.name, amountCents, txid, ts);
+        const brCode = buildPixBrCode({
+          key: OFFICIAL_NEXUS_PIX.key,
+          merchantName: OFFICIAL_NEXUS_PIX.merchant_name,
+          merchantCity: OFFICIAL_NEXUS_PIX.merchant_city,
+          amountCents,
+          txid
+        });
+        return sendJson(res, 201, {
+          ok: true,
+          checkout_id: Number(info.lastInsertRowid),
+          txid,
+          item_name: found.name,
+          amount_cents: amountCents,
+          br_code: brCode,
+          qr_svg: generateQrSvg(brCode, 210),
+          recipient: OFFICIAL_NEXUS_PIX.merchant_name
+        });
+      }
+
+      const planCheckoutConfirmMatch = pathname.match(/^\/api\/plans\/checkout\/(\d+)\/confirm$/);
+      if (planCheckoutConfirmMatch && method === 'POST') {
+        const cid = Number(planCheckoutConfirmMatch[1]);
+        const body = await readJsonBody(req);
+        const ck = db.prepare('SELECT * FROM plan_checkouts WHERE id = ? AND uid = ?').get(cid, uid);
+        if (!ck) return sendJson(res, 404, { error: 'Checkout não encontrado.' });
+        const receiptNote = cleanStr(body.receipt_note || `Confirmado pelo usuário (${ck.txid})`, 160);
+        const ts = nowIso();
+        db.prepare("UPDATE plan_checkouts SET status = 'em_verificacao', receipt_note = ?, confirmed_at = ? WHERE id = ?")
+          .run(receiptNote, ts, cid);
+        logAudit(uid, user.email, 'PLAN_CHECKOUT_PIX_SENT', 'plan_checkout', cid, `${ck.item_name} | TXID=${ck.txid} | ${receiptNote}`);
+        return sendJson(res, 200, { ok: true, checkout_id: cid, txid: ck.txid, status: 'em_verificacao' });
+      }
+
+      // --- Top 3 Barbeiros Ranking (Mês & Ano — Mais Atendimentos & Destaque em Faturamento) ---
+      if (pathname === '/api/rankings/barbers' && method === 'GET') {
+        const now = new Date();
+        const ym = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+        const yr = `${now.getFullYear()}`;
+        function queryTopBarbers(prefix, orderCol) {
+          return db.prepare(`
+            SELECT b.id, b.name, b.barber_code, b.avatar_url,
+                   COUNT(s.id) AS period_cuts,
+                   COALESCE(SUM(s.total_cents), 0) AS period_revenue_cents
+            FROM sales s
+            JOIN barbers b ON b.id = s.barber_id AND b.uid = s.uid
+            WHERE s.uid = ? AND s.created_at LIKE ? AND b.active = 1
+            GROUP BY b.id
+            ORDER BY ${orderCol} DESC, period_revenue_cents DESC
+            LIMIT 3
+          `).all(uid, `${prefix}%`);
+        }
+        return sendJson(res, 200, {
+          ok: true,
+          month_label: ym,
+          year_label: yr,
+          month_cuts: queryTopBarbers(ym, 'period_cuts'),
+          month_revenue: queryTopBarbers(ym, 'period_revenue_cents'),
+          year_cuts: queryTopBarbers(yr, 'period_cuts'),
+          year_revenue: queryTopBarbers(yr, 'period_revenue_cents')
+        });
+      }
+
+      // --- 3D High-Relief Badges Summary (Barbers: 1-50 up to 10.000 cuts | Owner: R$1k/3k/5k/10k+) ---
+      if (pathname === '/api/badges/summary' && method === 'GET') {
+        const totalRevenueCents = db.prepare("SELECT COALESCE(SUM(total_cents), 0) AS c FROM sales WHERE uid = ? AND payment_status = 'pago'").get(uid).c || 0;
+        const totalCuts = db.prepare('SELECT COUNT(*) AS c FROM sales WHERE uid = ?').get(uid).c || 0;
+        const ownerMilestones = [
+          { id: 'visionario', title: 'Visionário', min_cents: 100000, icon: '/badges/badge-scissors.jpg', desc: 'R$ 1.000 em serviços sob sua gerência' },
+          { id: 'conquistador', title: 'Conquistador', min_cents: 300000, icon: '/badges/badge-clipper.jpg', desc: 'R$ 3.000 em serviços sob sua gerência' },
+          { id: 'economico', title: 'Econômico', min_cents: 500000, icon: '/badges/badge-comb-scissors.jpg', desc: 'R$ 5.000 em gestão eficiente' },
+          { id: 'supernegociador', title: 'Supernegociador', min_cents: 1000000, icon: '/badges/badge-dollar.jpg', desc: 'R$ 10.000 em faturamento acumulado' },
+          { id: 'decolagem', title: 'Decolagem Turbo', min_cents: 1800000, icon: '/badges/badge-rocket.svg', desc: 'R$ 18.000 em crescimento acelerado' },
+          { id: 'lider_rede', title: 'Líder de Rede', min_cents: 2500000, icon: '/badges/badge-barber-pole.jpg', desc: 'R$ 25.000 em faturamento acumulado' },
+          { id: 'forca_urso', title: 'Força de Urso', min_cents: 4000000, icon: '/badges/badge-bear.jpg', desc: 'R$ 40.000 em solidez financeira' },
+          { id: 'garra_tigre', title: 'Garra de Tigre', min_cents: 6000000, icon: '/badges/badge-tiger.jpg', desc: 'R$ 60.000 em alta performance' },
+          { id: 'fera_gestao', title: 'Fera da Gestão', min_cents: 8000000, icon: '/badges/badge-lion.jpg', desc: 'R$ 80.000 em faturamento acumulado' },
+          { id: 'navalha_ouro', title: 'Precisão Máxima', min_cents: 10000000, icon: '/badges/badge-razor.jpg', desc: 'R$ 100.000 em serviços prestados' },
+          { id: 'coroa_ouro', title: 'Coroa Real', min_cents: 18000000, icon: '/badges/badge-crown.jpg', desc: 'R$ 180.000 em faturamento acumulado' },
+          { id: 'icone_ub', title: 'Ícone UltraBarber', min_cents: 25000000, icon: '/badges/badge-ultrabarber.png', desc: 'Marco supremo de excelência UltraBarber' }
+        ].map((m) => ({ ...m, unlocked: totalRevenueCents >= m.min_cents }));
+
+        const barberTiers = [
+          { id: 'iniciante', title: 'Iniciante (1–50)', min_cuts: 1, icon: '/badges/badge-scissors.jpg' },
+          { id: 'promissor', title: 'Promissor (100+)', min_cuts: 100, icon: '/badges/badge-clipper.jpg' },
+          { id: 'profissional', title: 'Profissional (300+)', min_cuts: 300, icon: '/badges/badge-comb-scissors.jpg' },
+          { id: 'especialista', title: 'Especialista (600+)', min_cuts: 600, icon: '/badges/badge-razor.jpg' },
+          { id: 'foguete', title: 'Em Ascensão (1.000+)', min_cuts: 1000, icon: '/badges/badge-rocket.svg' },
+          { id: 'mestre', title: 'Mestre (1.600+)', min_cuts: 1600, icon: '/badges/badge-barber-pole.jpg' },
+          { id: 'urso', title: 'Força Bruta (2.200+)', min_cuts: 2200, icon: '/badges/badge-bear.jpg' },
+          { id: 'tigre', title: 'Precisão Tigre (3.000+)', min_cuts: 3000, icon: '/badges/badge-tiger.jpg' },
+          { id: 'fera_corte', title: 'Fera no Corte (4.000+)', min_cuts: 4000, icon: '/badges/badge-lion.jpg' },
+          { id: 'cifrao', title: 'Elite Vendas (4.600+)', min_cuts: 4600, icon: '/badges/badge-dollar.jpg' },
+          { id: 'lenda', title: 'Lenda (5.000+)', min_cuts: 5000, icon: '/badges/badge-crown.jpg' },
+          { id: 'supremo', title: 'Supremo (10.000+)', min_cuts: 10000, icon: '/badges/badge-ultrabarber.png' }
+        ];
+
+        return sendJson(res, 200, {
+          ok: true,
+          owner_name: user.name,
+          owner_role: user.role || 'dono',
+          total_revenue_cents: totalRevenueCents,
+          total_cuts: totalCuts,
+          owner_badges: ownerMilestones,
+          barber_tiers: barberTiers
+        });
+      }
+
+      // --- Safe Bulk Client Import (CSV / vCard / Smart Text with Phone Validation & Deduplication) ---
+      if (pathname === '/api/clients/import' && method === 'POST') {
+        const body = await readJsonBody(req);
+        const rows = Array.isArray(body.clients) ? body.clients.slice(0, 500) : [];
+        if (!rows.length) return sendJson(res, 400, { error: 'Nenhum cliente válido enviado para importação.' });
+        const existing = db.prepare('SELECT phone, name FROM clients WHERE uid = ? AND deleted_at IS NULL').all(uid);
+        const existingPhones = new Set(existing.map((c) => String(c.phone || '').replace(/\D/g, '').slice(-8)).filter((p) => p.length >= 8));
+        const ins = db.prepare('INSERT INTO clients (uid, client_code, name, phone, phone2, email, birthday, notes, loyalty_points, total_visits, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?)');
+        let imported = 0;
+        let skipped = 0;
+        const ts = nowIso();
+        for (const r of rows) {
+          const name = cleanStr(r.name, 80);
+          const phone = cleanStr(r.phone || '', 30);
+          const digits = phone.replace(/\D/g, '');
+          if (!name || (digits.length > 0 && (digits.length < 10 || /^(\d)\1+$/.test(digits)))) { skipped++; continue; }
+          const key = digits.slice(-8);
+          if (key.length >= 8 && existingPhones.has(key)) { skipped++; continue; }
+          if (key.length >= 8) existingPhones.add(key);
+          const code = `CLI-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+          ins.run(uid, code, name, phone, cleanStr(r.phone2 || '', 30), cleanStr(r.email || '', 120).toLowerCase(), cleanStr(r.birthday || '', 10), 'Importado com segurança', ts);
+          imported++;
+        }
+        return sendJson(res, 200, { ok: true, imported, skipped });
+      }
+
+      // --- LGPD & Google Play Mandatory In-App Account Deletion (10-Day Reversible Grace Period + Team Notice) ---
       if (pathname === '/api/auth/account' && method === 'DELETE') {
-        if (user.role !== 'dono') return sendJson(res, 403, { error: 'Apenas o proprietário principal pode excluir a conta.' });
+        if (user.role && user.role !== 'dono') return sendJson(res, 403, { error: 'Apenas o Gerente Principal pode excluir a conta.' });
         const body = await readJsonBody(req);
         if (process.env.ULTRABARBER_OWNER_DESKTOP !== '1') {
           if (!verifySecret(String(body.password || ''), user.password_hash)) {
-            return sendJson(res, 401, { error: 'Senha atual incorreta. Confirme sua senha para excluir a conta.' });
+            return sendJson(res, 401, { error: 'Senha atual incorreta. Confirme sua senha para agendar a exclusão da conta.' });
           }
         }
-        db.prepare('DELETE FROM sessions WHERE uid = ?').run(uid);
-        db.prepare('DELETE FROM barber_sessions WHERE uid = ?').run(uid);
-        db.prepare('DELETE FROM audit_log WHERE uid = ?').run(uid);
-        db.prepare('DELETE FROM users WHERE id = ?').run(uid);
-        return sendJson(res, 200, { ok: true, deleted: true }, { 'Set-Cookie': 'ub_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0' });
+        const deleteAt = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000).toISOString();
+        const ts = nowIso();
+        db.prepare('UPDATE users SET deletion_scheduled_at = ? WHERE id = ?').run(deleteAt, uid);
+        db.prepare("INSERT INTO owner_alerts (uid, kind, title, details, read_flag, created_at) VALUES (?, 'security', ?, ?, 0, ?)")
+          .run(uid, '⚠ Exclusão total agendada para 10 dias', `O Gerente Principal solicitou exclusão total da conta. Todos os barbeiros, filiais, sócios e subgerentes têm até ${deleteAt.slice(0, 10).split('-').reverse().join('/')} para imprimir comprovantes/extratos. O Gerente pode restaurar a conta antes desse prazo.`, ts);
+        const units = db.prepare('SELECT id, name FROM shop_units WHERE uid = ? AND active = 1').all(uid);
+        for (const u of units) {
+          db.prepare("INSERT INTO branch_alerts (uid, unit_id, unit_name, actor_name, actor_role, area_label, read_flag, created_at) VALUES (?, ?, ?, ?, 'Gerente Principal', 'Exclusão de Conta (10 dias p/ imprimir comprovantes)', 0, ?)")
+            .run(uid, u.id, u.name, user.name, ts);
+        }
+        logAudit(uid, user.email, 'SCHEDULE_ACCOUNT_DELETION', 'user', uid, `Exclusão reversível agendada para ${deleteAt}`);
+        return sendJson(res, 200, { ok: true, scheduled_deletion: true, deletion_scheduled_at: deleteAt, grace_days: 10 });
       }
 
-      // --- Partners / Managers (Sócios & Gerentes com senha própria, RBAC e revogação imediata) ---
-      if (pathname === '/api/partners' && method === 'GET') {
-        const rows = db.prepare('SELECT id, name, email, phone, role, permissions_json, active, created_at FROM partners WHERE uid = ? AND active = 1 ORDER BY id DESC').all(uid);
+      if (pathname === '/api/auth/account/restore' && method === 'POST') {
+        if (user.role && user.role !== 'dono') return sendJson(res, 403, { error: 'Apenas o Gerente Principal pode restaurar a conta.' });
+        db.prepare("UPDATE users SET deletion_scheduled_at = '' WHERE id = ?").run(uid);
+        logAudit(uid, user.email, 'RESTORE_ACCOUNT', 'user', uid, 'Exclusão cancelada e conta restaurada com 100% dos dados');
+        return sendJson(res, 200, { ok: true, restored: true });
+      }
+
+      // --- Product Commissions (Checkbox per product, no 0% default, enumerated validation) ---
+      if (pathname === '/api/inventory/commissions' && method === 'GET') {
+        const items = db.prepare('SELECT id, name, sku, sale_cents AS sell_price_cents, commission_enabled, commission_pct FROM inventory WHERE uid = ? ORDER BY id ASC').all(uid);
+        return sendJson(res, 200, { ok: true, items });
+      }
+      if (pathname === '/api/inventory/commissions' && method === 'PUT') {
+        const body = await readJsonBody(req);
+        const list = Array.isArray(body.items) ? body.items : [];
+        for (let i = 0; i < list.length; i++) {
+          const it = list[i];
+          const enabled = Boolean(it.commission_enabled);
+          const pct = toInt(it.commission_pct, 0);
+          if (enabled && (pct <= 0 || pct > 100)) {
+            return sendJson(res, 400, {
+              error: `Revise o item #${i + 1} (${cleanStr(it.name || 'Produto', 60)}): informe uma porcentagem de comissão (1% a 100%) ou desmarque o item.`
+            });
+          }
+        }
+        const upd = db.prepare('UPDATE inventory SET commission_enabled = ?, commission_pct = ? WHERE id = ? AND uid = ?');
+        for (const it of list) {
+          const enabled = Boolean(it.commission_enabled);
+          upd.run(enabled ? 1 : 0, enabled ? Math.max(1, Math.min(100, toInt(it.commission_pct, 0))) : 0, toInt(it.id, 0), uid);
+        }
+        logAudit(uid, `${user.name} (${user.role || 'dono'})`, 'UPDATE_PRODUCT_COMMISSIONS', 'inventory', 0, `Atualizou comissões de ${list.length} produto(s) usando senha autenticada`);
+        return sendJson(res, 200, { ok: true });
+      }
+
+      // --- Appointment Pix Receipt Inspection ---
+      const apptReceiptMatch = pathname.match(/^\/api\/appointments\/(\d+)\/receipt$/);
+      if (apptReceiptMatch && method === 'GET') {
+        const aid = Number(apptReceiptMatch[1]);
+        const row = db.prepare('SELECT id, client_label, scheduled_at, price_cents, prepay_status, prepay_receipt, prepay_receipt_img FROM appointments WHERE id = ? AND uid = ?').get(aid, uid);
+        if (!row) return sendJson(res, 404, { error: 'Agendamento não encontrado.' });
+        return sendJson(res, 200, { ok: true, appointment: row });
+      }
+
+      // --- Partner Profit Distribution (Bruto vs Líquido + Optional Barber Commissions Deduction) ---
+      if (pathname === '/api/finance/partner-distribution' && method === 'GET') {
+        const s = db.prepare('SELECT profit_calc_basis, profit_deduct_commissions FROM shop_settings WHERE uid = ?').get(uid) || {};
+        const basis = parsedUrl.searchParams.get('basis') || s.profit_calc_basis || 'liquido';
+        const deductComm = parsedUrl.searchParams.has('deduct_commissions')
+          ? parsedUrl.searchParams.get('deduct_commissions') !== '0'
+          : (s.profit_deduct_commissions !== 0);
+        const monthPrefix = cleanStr(parsedUrl.searchParams.get('month') || new Date().toISOString().slice(0, 7), 7);
+
+        const grossCents = db.prepare("SELECT COALESCE(SUM(amount_cents), 0) AS c FROM cash_entries WHERE uid = ? AND type = 'entrada' AND occurred_at LIKE ?").get(uid, `${monthPrefix}%`).c || 0;
+        const expensesCents = db.prepare("SELECT COALESCE(SUM(amount_cents), 0) AS c FROM cash_entries WHERE uid = ? AND type = 'saida' AND occurred_at LIKE ?").get(uid, `${monthPrefix}%`).c || 0;
+        const commissionsCents = db.prepare("SELECT COALESCE(SUM(commission_cents), 0) AS c FROM sales WHERE uid = ? AND payment_status = 'pago' AND created_at LIKE ?").get(uid, `${monthPrefix}%`).c || 0;
+
+        const baseBrutoCents = Math.max(0, grossCents - (deductComm ? commissionsCents : 0));
+        const baseLiquidoCents = Math.max(0, grossCents - expensesCents - (deductComm ? commissionsCents : 0));
+        const activeBaseCents = basis === 'bruto' ? baseBrutoCents : baseLiquidoCents;
+
+        const partners = db.prepare('SELECT id, name, email, role, share_pct FROM partners WHERE uid = ? AND active = 1 ORDER BY id ASC').all(uid);
+        const totalPartnerPct = partners.reduce((acc, p) => acc + (Number(p.share_pct) || 0), 0);
+        const ownerPct = Math.max(0, Math.round((100 - totalPartnerPct) * 100) / 100);
+
+        const rows = [
+          {
+            id: 0,
+            name: `${user.name} (Dono Principal)`,
+            role: 'dono',
+            share_pct: ownerPct,
+            before_expenses_cents: Math.round((baseBrutoCents * ownerPct) / 100),
+            after_expenses_cents: Math.round((baseLiquidoCents * ownerPct) / 100),
+            selected_payout_cents: Math.round((activeBaseCents * ownerPct) / 100)
+          },
+          ...partners.map((p) => {
+            const pct = Math.max(0, Math.min(100, Number(p.share_pct) || 0));
+            return {
+              id: p.id,
+              name: p.name,
+              role: p.role,
+              share_pct: pct,
+              before_expenses_cents: Math.round((baseBrutoCents * pct) / 100),
+              after_expenses_cents: Math.round((baseLiquidoCents * pct) / 100),
+              selected_payout_cents: Math.round((activeBaseCents * pct) / 100)
+            };
+          })
+        ];
+
         return sendJson(res, 200, {
+          ok: true,
+          month: monthPrefix,
+          basis,
+          deduct_commissions: deductComm,
+          totals: {
+            gross_cents: grossCents,
+            expenses_cents: expensesCents,
+            commissions_cents: commissionsCents,
+            base_bruto_cents: baseBrutoCents,
+            base_liquido_cents: baseLiquidoCents,
+            active_base_cents: activeBaseCents
+          },
+          partners: rows
+        });
+      }
+
+      // --- FILIAIS (SHOP UNITS) & REAL-TIME BRANCH AREA ALERTS ---
+      if (pathname === '/api/units' && method === 'GET') {
+        const units = db.prepare('SELECT * FROM shop_units WHERE uid = ? AND active = 1 ORDER BY id ASC').all(uid);
+        const alertStmt = db.prepare('SELECT COUNT(*) AS c FROM branch_alerts WHERE uid = ? AND unit_id = ? AND read_flag = 0');
+        const subStmt = db.prepare("SELECT id, name, email, role FROM partners WHERE uid = ? AND unit_id = ? AND active = 1");
+        const isOwnerDesktop = process.env.ULTRABARBER_OWNER_DESKTOP === '1';
+        const planId = user.plan || 'free';
+        const branchesUnlocked = isOwnerDesktop || ['pro', 'master', 'enterprise', 'empresas'].includes(planId) || (license && license.trial_active);
+        return sendJson(res, 200, {
+          ok: true,
+          branches_unlocked: branchesUnlocked,
+          user_role: user.role || 'dono',
+          locked_unit_id: user.role === 'subgerente_local' ? (user.unit_id || null) : null,
+          units: units.map((u) => ({
+            ...u,
+            unread_alerts: alertStmt.get(uid, u.id).c || 0,
+            local_managers: subStmt.all(uid, u.id)
+          }))
+        });
+      }
+
+      if (pathname === '/api/units' && method === 'POST') {
+        if (user.role && user.role !== 'dono' && user.role !== 'socio') {
+          return sendJson(res, 403, { error: 'Apenas o Dono / Gerente Principal pode criar novas filiais.' });
+        }
+        const body = await readJsonBody(req);
+        const name = cleanStr(body.name, 80);
+        if (!name) return sendJson(res, 400, { error: 'Informe o nome da filial.' });
+        const count = db.prepare('SELECT COUNT(*) AS c FROM shop_units WHERE uid = ? AND active = 1').get(uid).c || 0;
+        const unitCode = `FIL-${String(count + 1).padStart(2, '0')}`;
+        const splitMode = body.split_mode === 'separate' ? 'separate' : 'fixed';
+        const info = db.prepare(
+          `INSERT INTO shop_units (uid, unit_code, name, address, phone, pix_key, barber_quota, split_mode, split_pct, split_services_pct, split_products_pct, active, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`
+        ).run(
+          uid, unitCode, name, cleanStr(body.address || '', 180), cleanStr(body.phone || '', 30), cleanStr(body.pix_key || '', 100),
+          Math.max(1, Math.min(30, toInt(body.barber_quota, 3))), splitMode,
+          Math.max(0, Math.min(100, Number(body.split_pct) || 30)),
+          Math.max(0, Math.min(100, Number(body.split_services_pct) || 30)),
+          Math.max(0, Math.min(100, Number(body.split_products_pct) || 10)),
+          nowIso()
+        );
+        const created = db.prepare('SELECT * FROM shop_units WHERE id = ?').get(Number(info.lastInsertRowid));
+        logAudit(uid, `${user.name} (${user.role || 'dono'})`, 'CREATE_UNIT', 'shop_unit', created.id, `Filial criada: ${name} (${unitCode})`);
+        return sendJson(res, 201, { ok: true, unit: created });
+      }
+
+      const unitNotifyMatch = pathname.match(/^\/api\/units\/(\d+)\/notify-change$/);
+      if (unitNotifyMatch && method === 'POST') {
+        const unitId = Number(unitNotifyMatch[1]);
+        const unit = db.prepare('SELECT * FROM shop_units WHERE id = ? AND uid = ? AND active = 1').get(unitId, uid);
+        if (!unit) return sendJson(res, 404, { error: 'Filial não encontrada.' });
+        const body = await readJsonBody(req);
+        const areaLabel = cleanStr(body.area_label || 'Configurações', 80);
+        const actorRoleLabel = user.role === 'subgerente_geral' ? 'Subgerente Geral' : user.role === 'subgerente_local' ? 'Subgerente Local' : user.role === 'socio' ? 'Sócio' : 'Gerente Principal';
+        const ts = nowIso();
+        db.prepare('INSERT INTO branch_alerts (uid, unit_id, unit_name, actor_name, actor_role, area_label, read_flag, created_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?)')
+          .run(uid, unitId, unit.name, user.name, actorRoleLabel, areaLabel, ts);
+        logAudit(uid, `${user.name} (${actorRoleLabel})`, 'BRANCH_AREA_CHANGE', 'shop_unit', unitId, `Alteração em ${areaLabel} na filial ${unit.name}`);
+        return sendJson(res, 201, { ok: true, unit_name: unit.name, area_label: areaLabel, actor_role: actorRoleLabel });
+      }
+
+      const unitAlertsMatch = pathname.match(/^\/api\/units\/(\d+)\/alerts$/);
+      if (unitAlertsMatch && method === 'GET') {
+        const unitId = Number(unitAlertsMatch[1]);
+        const rows = db.prepare('SELECT * FROM branch_alerts WHERE uid = ? AND unit_id = ? ORDER BY id DESC LIMIT 20').all(uid, unitId);
+        return sendJson(res, 200, { ok: true, alerts: rows });
+      }
+      const unitAlertsReadMatch = pathname.match(/^\/api\/units\/(\d+)\/alerts\/read$/);
+      if (unitAlertsReadMatch && method === 'POST') {
+        const unitId = Number(unitAlertsReadMatch[1]);
+        db.prepare('UPDATE branch_alerts SET read_flag = 1 WHERE uid = ? AND unit_id = ?').run(uid, unitId);
+        return sendJson(res, 200, { ok: true });
+      }
+
+      const unitDelMatch = pathname.match(/^\/api\/units\/(\d+)$/);
+      if (unitDelMatch && method === 'DELETE') {
+        if (user.role && user.role !== 'dono') {
+          return sendJson(res, 403, { error: 'Apenas o Dono / Gerente Principal pode desativar filiais.' });
+        }
+        db.prepare('UPDATE shop_units SET active = 0 WHERE id = ? AND uid = ?').run(Number(unitDelMatch[1]), uid);
+        return sendJson(res, 200, { ok: true });
+      }
+
+      // --- Partners / Managers (Sócios & Gerentes com senha própria, código pessoal imutável + vínculo de filial) ---
+      if (pathname === '/api/auth/change-my-password' && method === 'POST') {
+        const body = await readJsonBody(req);
+        const oldPwd = String(body.old_password || '');
+        const newPwd = String(body.new_password || '');
+        if (newPwd.length < 6) return sendJson(res, 400, { error: 'A nova senha deve ter pelo menos 6 caracteres.' });
+        if (user.partner_id) {
+          const pRow = db.prepare('SELECT * FROM partners WHERE id = ? AND uid = ? AND active = 1').get(user.partner_id, uid);
+          if (!pRow || !verifySecret(oldPwd, pRow.password_hash)) {
+            return sendJson(res, 401, { error: 'Senha atual incorreta.' });
+          }
+          db.prepare('UPDATE partners SET password_hash = ? WHERE id = ?').run(hashSecret(newPwd), pRow.id);
+          logAudit(uid, `${pRow.name} (${pRow.role})`, 'PARTNER_SELF_PWD_CHANGE', 'partner', pRow.id, 'Alteração da própria senha (código/nome/e-mail mantidos bloqueados)');
+          return sendJson(res, 200, { ok: true, message: 'Sua senha foi alterada com sucesso!' });
+        }
+        const uRow = db.prepare('SELECT * FROM users WHERE id = ?').get(uid);
+        if (!uRow || !verifySecret(oldPwd, uRow.password_hash)) return sendJson(res, 401, { error: 'Senha atual incorreta.' });
+        db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashSecret(newPwd), uid);
+        return sendJson(res, 200, { ok: true, message: 'Senha do Gerente atualizada com sucesso!' });
+      }
+
+      if (pathname === '/api/partners' && method === 'GET') {
+        const shopRow = db.prepare('SELECT shop_access_code FROM shop_settings WHERE uid = ?').get(uid) || {};
+        const rows = db.prepare('SELECT id, name, email, phone, role, permissions_json, share_pct, unit_id, pwd_reset_requested_at, active, created_at FROM partners WHERE uid = ? AND active = 1 ORDER BY id DESC').all(uid);
+        return sendJson(res, 200, {
+          shop_access_code: shopRow.shop_access_code || '',
           partners: rows.map((r) => {
             let permissions = {};
             try { permissions = JSON.parse(r.permissions_json || '{}'); } catch {}
-            return { ...r, permissions };
+            const prefix = String(r.role || '').startsWith('subgerente') ? 'SUB' : 'SOC';
+            const partner_code = `${prefix}-${String(r.id).padStart(4, '0')}`;
+            return { ...r, partner_code, permissions };
           })
         });
       }
@@ -2290,15 +3502,18 @@ const server = http.createServer(async (req, res) => {
         const name = cleanStr(body.name, 80);
         const email = cleanStr(body.email, 120).toLowerCase();
         const phone = cleanStr(body.phone || '', 30);
-        const role = body.role === 'gerente' ? 'gerente' : 'socio';
-        const password = String(body.password || '');
-        if (!name || !email || !email.includes('@') || password.length < 6) {
-          return sendJson(res, 400, { error: 'Informe nome, e-mail válido e senha com 6+ caracteres para o sócio/gerente.' });
+        const role = ['gerente', 'subgerente_local', 'subgerente_geral', 'socio', 'socio_gerente'].includes(body.role) ? body.role : 'socio';
+        const unitId = role === 'subgerente_local' ? (toInt(body.unit_id, 0) || null) : null;
+        const sharePct = Math.max(0, Math.min(100, Number(body.share_pct) || 0));
+        const generatedPwd = !body.password || String(body.password).trim().length < 6;
+        const password = generatedPwd ? `UB${crypto.randomInt(100000, 999999)}` : String(body.password);
+        if (!name || !email || !email.includes('@')) {
+          return sendJson(res, 400, { error: 'Informe nome e e-mail válido para o sócio/subgerente.' });
         }
-        const existsU = db.prepare('SELECT id FROM users WHERE email = ?').get(email);
-        const existsActiveP = db.prepare('SELECT id FROM partners WHERE email = ? AND active = 1').get(email);
-        if (existsU || existsActiveP) return sendJson(res, 409, { error: 'Este e-mail já possui acesso cadastrado.' });
-        const perms = role === 'socio'
+        // Only block duplicate active partner inside the SAME barbershop (allows same email to be owner elsewhere or partner in multiple shops!)
+        const existsSameShop = db.prepare('SELECT id FROM partners WHERE uid = ? AND lower(email) = ? AND active = 1').get(uid, email);
+        if (existsSameShop) return sendJson(res, 409, { error: 'Este e-mail já está ativo como sócio/subgerente nesta barbearia.' });
+        const perms = (role === 'socio' || role === 'socio_gerente') && body.full_access !== false
           ? { caixa: true, estoque: true, cadastros: true, config: true }
           : {
               caixa: Boolean(body.permissions?.caixa),
@@ -2307,18 +3522,50 @@ const server = http.createServer(async (req, res) => {
               config: Boolean(body.permissions?.config)
             };
         const ts = nowIso();
-        const revokedSame = db.prepare('SELECT id FROM partners WHERE email = ? AND uid = ? AND active = 0').get(email, uid);
+        const revokedSame = db.prepare('SELECT id FROM partners WHERE lower(email) = ? AND uid = ? AND active = 0').get(email, uid);
         let pid;
         if (revokedSame) {
-          db.prepare('UPDATE partners SET name = ?, phone = ?, role = ?, permissions_json = ?, password_hash = ?, active = 1, created_at = ? WHERE id = ?')
-            .run(name, phone, role, JSON.stringify(perms), hashSecret(password), ts, revokedSame.id);
+          db.prepare('UPDATE partners SET name = ?, phone = ?, role = ?, permissions_json = ?, share_pct = ?, unit_id = ?, password_hash = ?, pwd_reset_requested_at = \'\', active = 1, created_at = ? WHERE id = ?')
+            .run(name, phone, role, JSON.stringify(perms), sharePct, unitId, hashSecret(password), ts, revokedSame.id);
           pid = revokedSame.id;
         } else {
-          const info = db.prepare('INSERT INTO partners (uid, name, email, phone, role, permissions_json, password_hash, active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)')
-            .run(uid, name, email, phone, role, JSON.stringify(perms), hashSecret(password), ts);
+          const info = db.prepare('INSERT INTO partners (uid, name, email, phone, role, permissions_json, share_pct, unit_id, password_hash, active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)')
+            .run(uid, name, email, phone, role, JSON.stringify(perms), sharePct, unitId, hashSecret(password), ts);
           pid = Number(info.lastInsertRowid);
         }
-        return sendJson(res, 201, { ok: true, id: pid, name, email, phone, role, permissions: perms });
+        const shopRow = db.prepare('SELECT shop_access_code FROM shop_settings WHERE uid = ?').get(uid) || {};
+        return sendJson(res, 201, { ok: true, id: pid, name, email, phone, role, share_pct: sharePct, permissions: perms, shop_access_code: shopRow.shop_access_code || '' });
+      }
+
+      const partnerResetMatch = pathname.match(/^\/api\/partners\/(\d+)\/reset-password$/);
+      if (partnerResetMatch && method === 'POST') {
+        const pid = Number(partnerResetMatch[1]);
+        const partner = db.prepare('SELECT * FROM partners WHERE id = ? AND uid = ? AND active = 1').get(pid, uid);
+        if (!partner) return sendJson(res, 404, { error: 'Sócio não encontrado.' });
+        const newPwd = `UB${crypto.randomInt(100000, 999999)}`;
+        db.prepare("UPDATE partners SET password_hash = ?, pwd_reset_requested_at = '' WHERE id = ? AND uid = ?").run(hashSecret(newPwd), pid, uid);
+        db.prepare('DELETE FROM sessions WHERE partner_id = ? AND uid = ?').run(pid, uid);
+        const shopRow = db.prepare('SELECT shop_name, shop_access_code FROM shop_settings WHERE uid = ?').get(uid) || {};
+        logAudit(uid, user.email, 'RESET_PARTNER_PASSWORD', 'partner', pid, `Nova senha gerada para ${partner.name} (anterior cancelada automaticamente)`);
+        const waMsg = `Olá ${partner.name}! Sua nova senha exclusiva de acesso como sócio na *${shopRow.shop_name || user.shop_name}* foi gerada (a anterior foi cancelada).\nCódigo da Barbearia: *${shopRow.shop_access_code}*\nE-mail: ${partner.email}\nNova Senha: *${newPwd}*`;
+        return sendJson(res, 200, {
+          ok: true,
+          partner_id: pid,
+          new_password: newPwd,
+          shop_access_code: shopRow.shop_access_code || '',
+          whatsapp_url: formatWaLink(partner.phone, waMsg)
+        });
+      }
+
+      const partnerPutMatch = pathname.match(/^\/api\/partners\/(\d+)$/);
+      if (partnerPutMatch && method === 'PUT') {
+        const pid = Number(partnerPutMatch[1]);
+        const partner = db.prepare('SELECT * FROM partners WHERE id = ? AND uid = ? AND active = 1').get(pid, uid);
+        if (!partner) return sendJson(res, 404, { error: 'Sócio não encontrado.' });
+        const body = await readJsonBody(req);
+        const sharePct = body.share_pct !== undefined ? Math.max(0, Math.min(100, Number(body.share_pct) || 0)) : partner.share_pct;
+        db.prepare('UPDATE partners SET share_pct = ? WHERE id = ? AND uid = ?').run(sharePct, pid, uid);
+        return sendJson(res, 200, { ok: true, id: pid, share_pct: sharePct });
       }
 
       if (pathname.startsWith('/api/partners/') && method === 'DELETE') {

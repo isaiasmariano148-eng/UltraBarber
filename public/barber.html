@@ -20,10 +20,14 @@
         <div id="portalBarberSub" class="brand-sub">UltraBarber · Acesso em Tempo Real (Somente Leitura)</div>
       </div>
     </div>
-    <div class="topbar-actions">
+    <div class="topbar-actions" style="align-items:center;">
       <button id="btnPrintStmt" class="btn btn-sm hidden" type="button">🖨 Imprimir Extrato</button>
+      <a href="/agendar" target="_blank" rel="noopener" class="btn btn-sm" style="border-color:rgba(16,185,129,0.45);color:#6ee7b7;">👁 Ver como Cliente</a>
       <a href="/" class="btn btn-sm">Painel Principal</a>
-      <button id="btnBarberLogout" class="btn btn-sm btn-danger hidden" type="button">Sair</button>
+      <div style="display:flex;flex-direction:column;align-items:center;gap:3px;">
+        <img id="barberTopAvatar" src="/icon-192.png" alt="Barbeiro" style="width:36px;height:36px;border-radius:50%;object-fit:cover;border:1.5px solid #d4a64a;">
+        <button id="btnBarberLogout" class="btn btn-sm btn-danger hidden" type="button" style="padding:2px 8px;font-size:0.68rem;">Sair</button>
+      </div>
     </div>
   </header>
 

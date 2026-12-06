@@ -4,11 +4,13 @@
 *.bak
 *.keystore
 *.jks
-dist/UltraBarber-v1.0.0-win-portable/
+dist/
 node_modules/
 .env
+screenshots/
 
 android-twa/.gradle/
+android-twa/build/
 android-twa/app/build/
 android-twa/*.aab
 android-twa/local.properties

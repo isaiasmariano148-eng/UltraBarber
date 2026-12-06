@@ -438,6 +438,7 @@ CREATE INDEX IF NOT EXISTS idx_payouts_uid_barber ON commission_payouts(uid, bar
 // Safe column migrations for existing v1.0.0 databases
 function ensureColumn(table, col, def) {
   const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+  if (cols.length === 0) return;
   if (!cols.includes(col)) {
     db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
   }
@@ -761,23 +762,23 @@ function getSessionUser(req) {
     return null;
   }
   let role = 'dono';
-  let permissions = { caixa: true, estoque: true, cadastros: true, config: true };
+  let permissions = { caixa: true, caixa_saida: true, estoque: true, cadastros: true, config: true, clientes_delete: true };
   let displayName = row.name;
   let displayEmail = row.email;
+  let unitId = null;
   if (row.partner_id) {
     const p = db.prepare('SELECT * FROM partners WHERE id = ? AND uid = ? AND active = 1').get(row.partner_id, row.id);
     if (!p) {
       db.prepare('DELETE FROM sessions WHERE token = ?').run(token);
       return null;
     }
-    role = p.role === 'gerente' ? 'gerente' : 'socio';
+    role = p.role || 'socio';
     displayName = p.name;
     displayEmail = p.email;
-    if (role === 'gerente') {
-      try { permissions = JSON.parse(p.permissions_json || '{}'); } catch { permissions = {}; }
-    }
+    unitId = p.unit_id || null;
+    try { permissions = JSON.parse(p.permissions_json || '{}'); } catch { permissions = {}; }
   }
-  return { id: row.id, email: displayEmail, name: displayName, shop_name: row.shop_name, plan: row.plan, password_hash: row.password_hash, role, permissions, partner_id: row.partner_id || null, token };
+  return { id: row.id, email: displayEmail, name: displayName, shop_name: row.shop_name, plan: row.plan, password_hash: row.password_hash, role, permissions, unit_id: unitId, partner_id: row.partner_id || null, token };
 }
 
 function getBarberSession(req) {
@@ -1817,7 +1818,9 @@ const server = http.createServer(async (req, res) => {
       const uid = Number(info.lastInsertRowid);
       const ownerIsBarber = body.owner_is_barber !== false && body.owner_is_barber !== 0 && body.owner_is_barber !== 'false';
       seedStarterData(uid, name, shopName, ownerIsBarber);
-      return sendJson(res, 201, { ok: true, user: { id: uid, email, name, shop_name: shopName, plan: 'free', owner_is_barber: ownerIsBarber } }, { 'Set-Cookie': createOwnerSession(uid, req) });
+      const newShopCode = `UB-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+      db.prepare('UPDATE shop_settings SET shop_access_code = ? WHERE uid = ? AND (shop_access_code IS NULL OR shop_access_code = \'\')').run(newShopCode, uid);
+      return sendJson(res, 201, { ok: true, shop_access_code: newShopCode, user: { id: uid, email, name, shop_name: shopName, plan: 'free', owner_is_barber: ownerIsBarber } }, { 'Set-Cookie': createOwnerSession(uid, req) });
     }
 
     // --- Multi-Shop Partner Login (Code + Email + Exclusive Password) & Owner-Controlled Recovery ---
@@ -1909,15 +1912,23 @@ const server = http.createServer(async (req, res) => {
       }
 
       // 3. Barber login directly from unified main screen -> redirects straight to /barber!
-      let barber = db.prepare('SELECT * FROM barbers WHERE lower(email) = ? AND active = 1').get(email);
-      if (!barber && digits.length >= 10) {
-        barber = db.prepare("SELECT * FROM barbers WHERE active = 1 AND replace(replace(replace(replace(phone,'(',''),')',''),'-',''),' ','') LIKE ?").get(`%${digits.slice(-9)}`);
+      let barberCandidates = [];
+      if (email) {
+        barberCandidates = db.prepare('SELECT * FROM barbers WHERE lower(email) = ? AND active = 1').all(email);
       }
-      if (!barber && accessCode) {
-        barber = db.prepare('SELECT * FROM barbers WHERE upper(barber_code) = ? AND active = 1').get(accessCode);
+      if (!barberCandidates.length && digits.length >= 10) {
+        barberCandidates = db.prepare("SELECT * FROM barbers WHERE active = 1 AND replace(replace(replace(replace(phone,'(',''),')',''),'-',''),' ','') LIKE ?").all(`%${digits.slice(-9)}`);
       }
-      if (barber && verifySecret(rawPwd, barber.pin_hash)) {
-        return sendJson(res, 200, { ok: true, role: 'barber', redirect: '/barber' }, { 'Set-Cookie': createBarberSession(barber.uid, barber.id, req) });
+      if (!barberCandidates.length && accessCode) {
+        barberCandidates = db.prepare('SELECT * FROM barbers WHERE upper(barber_code) = ? AND active = 1').all(accessCode);
+      }
+      if (accessCode && accessCode.startsWith('UB-') && barberCandidates.length) {
+        const shopMatch = db.prepare('SELECT uid FROM shop_settings WHERE upper(shop_access_code) = ?').get(accessCode);
+        if (shopMatch) barberCandidates = barberCandidates.filter((b) => b.uid === shopMatch.uid);
+      }
+      const matchedBarber = barberCandidates.find((b) => verifySecret(rawPwd, b.pin_hash));
+      if (matchedBarber) {
+        return sendJson(res, 200, { ok: true, role: 'barber', redirect: '/barber' }, { 'Set-Cookie': createBarberSession(matchedBarber.uid, matchedBarber.id, req) });
       }
 
       return sendJson(res, 401, { error: 'E-mail/telefone, senha ou código de acesso incorretos.' });
@@ -1938,7 +1949,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, {
         authenticated: true,
         version: APP_VERSION,
-        user: { id: user.id, email: user.email, name: user.name, shop_name: user.shop_name, plan: user.plan },
+        user: { id: user.id, email: user.email, name: user.name, shop_name: user.shop_name, plan: user.plan, role: user.role, permissions: user.permissions, unit_id: user.unit_id },
         settings: settings ? { ...settings, has_custom_admin_pin: Boolean(settings.admin_pin_hash), admin_pin_hash: undefined } : null,
         license,
         update: getUpdateCache()
@@ -2069,6 +2080,32 @@ const server = http.createServer(async (req, res) => {
         .prepare("SELECT * FROM commission_payout_tickets WHERE uid = ? AND barber_id = ? AND status = 'pendente' AND expires_at > ? ORDER BY id DESC")
         .all(bs.uid, bs.barber_id, Date.now());
 
+      // Read-Only Barber Schedule: ONLY this barber's appointments (NO fiado/debt info, NO edit capability)
+      const barberApptsRaw = db
+        .prepare("SELECT a.id, a.client_label, COALESCE(s.name, 'Serviço') AS service_name, a.scheduled_at, a.duration_min, a.status FROM appointments a LEFT JOIN services s ON s.id = a.service_id WHERE a.uid = ? AND a.barber_id = ? AND substr(a.scheduled_at,1,10) >= ? AND a.status != 'cancelado' ORDER BY a.scheduled_at ASC LIMIT 80")
+        .all(bs.uid, bs.barber_id, today);
+      const appointments_upcoming = barberApptsRaw.filter((a) => a.status !== 'concluido');
+      const appointments_done = db
+        .prepare("SELECT a.id, a.client_label, COALESCE(s.name, 'Serviço') AS service_name, a.scheduled_at, a.duration_min, a.status FROM appointments a LEFT JOIN services s ON s.id = a.service_id WHERE a.uid = ? AND a.barber_id = ? AND a.status = 'concluido' ORDER BY a.scheduled_at DESC LIMIT 30")
+        .all(bs.uid, bs.barber_id);
+
+      // Read-Only Available Slots Today (based on shop open/close hours minus booked slots)
+      const sCfg = db.prepare('SELECT open_hour, close_hour FROM shop_settings WHERE uid = ?').get(bs.uid) || {};
+      const openH = Number(String(sCfg.open_hour || '09:00').split(':')[0]) || 9;
+      const closeH = Number(String(sCfg.close_hour || '20:00').split(':')[0]) || 20;
+      const bookedTodaySet = new Set(
+        appointments_upcoming
+          .filter((a) => String(a.scheduled_at || '').startsWith(today))
+          .map((a) => String(a.scheduled_at).slice(11, 16))
+      );
+      const available_slots_today = [];
+      for (let h = openH; h < closeH; h++) {
+        for (const m of [0, 30]) {
+          const slot = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+          if (!bookedTodaySet.has(slot)) available_slots_today.push(slot);
+        }
+      }
+
       return sendJson(res, 200, {
         ok: true,
         authenticated: true,
@@ -2078,7 +2115,10 @@ const server = http.createServer(async (req, res) => {
         sales_today: salesToday,
         sales_history: allSales,
         payouts,
-        active_tickets: activeTickets
+        active_tickets: activeTickets,
+        appointments_upcoming,
+        appointments_done,
+        available_slots_today
       });
     }
 
@@ -2143,23 +2183,38 @@ const server = http.createServer(async (req, res) => {
       if (!user) return sendJson(res, 401, { error: 'AUTH_REQUIRED' });
       const uid = user.id;
 
-      // Server-side RBAC enforcement for limited Managers (gerente)
-      if (user.role === 'gerente') {
+      // Strict Server-Side RBAC Enforcement for ALL non-owner roles (gerente, subgerente_local, subgerente_geral, socio, caixa)
+      const isRestrictedRole = Boolean(user.role && user.role !== 'dono' && user.role !== 'socio_gerente');
+      if (isRestrictedRole) {
         const p = user.permissions || {};
+        if (pathname.match(/^\/api\/clients\/\d+$/) && method === 'DELETE' && !p.clientes_delete) {
+          return sendJson(res, 403, { error: 'FORBIDDEN_ROLE_PERMISSION: Você não tem autorização para excluir clientes. Solicite autorização ao Gerente Principal.' });
+        }
         if ((pathname.startsWith('/api/cash') || pathname.startsWith('/api/commissions')) && !p.caixa) {
-          return sendJson(res, 403, { error: 'FORBIDDEN_ROLE_PERMISSION: Acesso ao Caixa/Comissões não liberado para este gerente.' });
+          return sendJson(res, 403, { error: 'FORBIDDEN_ROLE_PERMISSION: Você não tem autorização para acessar Caixa/Comissões. Solicite autorização ao Gerente Principal.' });
         }
         if (pathname.startsWith('/api/inventory') && !p.estoque) {
-          return sendJson(res, 403, { error: 'FORBIDDEN_ROLE_PERMISSION: Acesso ao Estoque não liberado para este gerente.' });
+          return sendJson(res, 403, { error: 'FORBIDDEN_ROLE_PERMISSION: Você não tem autorização para acessar o Estoque. Solicite autorização ao Gerente Principal.' });
         }
         if ((pathname.startsWith('/api/barbers') || pathname.startsWith('/api/services')) && method !== 'GET' && !p.cadastros) {
-          return sendJson(res, 403, { error: 'FORBIDDEN_ROLE_PERMISSION: Cadastro de Barbeiros/Serviços não liberado para este gerente.' });
+          return sendJson(res, 403, { error: 'FORBIDDEN_ROLE_PERMISSION: Você não tem autorização para alterar Barbeiros/Serviços. Solicite autorização ao Gerente Principal.' });
         }
-        if ((pathname.startsWith('/api/settings') || pathname === '/api/export/json') && !p.config) {
-          return sendJson(res, 403, { error: 'FORBIDDEN_ROLE_PERMISSION: Configurações/Planos não liberados para este gerente.' });
+        if ((pathname.startsWith('/api/settings') || pathname === '/api/export/json') && method !== 'GET' && !p.config) {
+          return sendJson(res, 403, { error: 'FORBIDDEN_ROLE_PERMISSION: Você não tem autorização para alterar Configurações/Planos. Solicite autorização ao Gerente Principal.' });
         }
         if (pathname.startsWith('/api/partners') || pathname === '/api/auth/account') {
-          return sendJson(res, 403, { error: 'FORBIDDEN_ROLE_PERMISSION: Apenas o Dono ou Sócio Pleno pode gerenciar acessos ou excluir a conta.' });
+          return sendJson(res, 403, { error: 'FORBIDDEN_ROLE_PERMISSION: Apenas o Gerente Principal ou Sócio-Gerente pode gerenciar acessos ou excluir a conta.' });
+        }
+        // Branch restriction check on /api/units/:id/*
+        const unitScopeMatch = pathname.match(/^\/api\/units\/(\d+)/);
+        if (unitScopeMatch) {
+          const targetUnitId = Number(unitScopeMatch[1]);
+          const allowedIds = Array.isArray(p.allowed_unit_ids) && p.allowed_unit_ids.length
+            ? p.allowed_unit_ids.map(Number)
+            : (user.unit_id ? [Number(user.unit_id)] : null);
+          if (allowedIds && !allowedIds.includes(targetUnitId)) {
+            return sendJson(res, 403, { error: 'BRANCH_ACCESS_DENIED: Você não tem autorização para acessar esta filial. Solicite liberação ao Gerente Principal.' });
+          }
         }
       }
       const licRec = ensureLicenseRow(uid, user.plan);
@@ -2940,6 +2995,12 @@ const server = http.createServer(async (req, res) => {
       if (pathname === '/api/cash' && method === 'POST') {
         const body = await readJsonBody(req);
         const type = body.type === 'saida' ? 'saida' : 'entrada';
+        if (type === 'saida' && user.role && user.role !== 'dono' && user.role !== 'socio_gerente') {
+          const p = user.permissions || {};
+          if (!p.caixa_saida) {
+            return sendJson(res, 403, { error: 'FORBIDDEN_ROLE_PERMISSION: Você não tem autorização para lançar saída no caixa. Solicite autorização ao Gerente Principal.' });
+          }
+        }
         const description = cleanStr(body.description, 160);
         const amountCents = toInt(body.amount_cents, -1);
         const payMethod = VALID_PAY_METHODS.includes(body.payment_method) ? body.payment_method : 'pix';
@@ -3049,7 +3110,7 @@ const server = http.createServer(async (req, res) => {
       if (pathname === '/api/export/json' && method === 'GET') {
         return sendJson(res, 200, {
           exported_at: nowIso(), app: 'UltraBarber', version: APP_VERSION,
-          user: { id: user.id, email: user.email, name: user.name, shop_name: user.shop_name, plan: user.plan },
+          user: { id: user.id, email: user.email, name: user.name, shop_name: user.shop_name, plan: user.plan, role: user.role, permissions: user.permissions, unit_id: user.unit_id },
           barbers: db.prepare('SELECT id, barber_code, name, specialty, commission_pct, active, deleted_at, created_at FROM barbers WHERE uid = ?').all(uid),
           services: db.prepare('SELECT * FROM services WHERE uid = ?').all(uid),
           clients: db.prepare('SELECT * FROM clients WHERE uid = ?').all(uid),
@@ -3385,17 +3446,35 @@ const server = http.createServer(async (req, res) => {
         const isOwnerDesktop = process.env.ULTRABARBER_OWNER_DESKTOP === '1';
         const planId = user.plan || 'free';
         const branchesUnlocked = isOwnerDesktop || ['pro', 'master', 'enterprise', 'empresas'].includes(planId) || (license && license.trial_active);
+        const p = user.permissions || {};
+        const allowedUnitIds = (user.role && user.role !== 'dono' && user.role !== 'socio_gerente')
+          ? (Array.isArray(p.allowed_unit_ids) && p.allowed_unit_ids.length ? p.allowed_unit_ids.map(Number) : (user.unit_id ? [Number(user.unit_id)] : null))
+          : null;
         return sendJson(res, 200, {
           ok: true,
           branches_unlocked: branchesUnlocked,
           user_role: user.role || 'dono',
           locked_unit_id: user.role === 'subgerente_local' ? (user.unit_id || null) : null,
-          units: units.map((u) => ({
-            ...u,
-            unread_alerts: alertStmt.get(uid, u.id).c || 0,
-            local_managers: subStmt.all(uid, u.id)
-          }))
+          allowed_unit_ids: allowedUnitIds,
+          units: units.map((u) => {
+            const hasAccess = !allowedUnitIds || allowedUnitIds.includes(Number(u.id));
+            return {
+              ...u,
+              has_access: hasAccess,
+              locked: !hasAccess,
+              unread_alerts: hasAccess ? (alertStmt.get(uid, u.id).c || 0) : 0,
+              local_managers: subStmt.all(uid, u.id)
+            };
+          })
         });
+      }
+
+      const unitEnterMatch = pathname.match(/^\/api\/units\/(\d+)\/enter$/);
+      if (unitEnterMatch && method === 'POST') {
+        const targetId = Number(unitEnterMatch[1]);
+        const unit = db.prepare('SELECT * FROM shop_units WHERE id = ? AND uid = ? AND active = 1').get(targetId, uid);
+        if (!unit) return sendJson(res, 404, { error: 'Filial não encontrada.' });
+        return sendJson(res, 200, { ok: true, unit, access_granted: true });
       }
 
       if (pathname === '/api/units' && method === 'POST') {
@@ -3490,7 +3569,7 @@ const server = http.createServer(async (req, res) => {
           partners: rows.map((r) => {
             let permissions = {};
             try { permissions = JSON.parse(r.permissions_json || '{}'); } catch {}
-            const prefix = String(r.role || '').startsWith('subgerente') ? 'SUB' : 'SOC';
+            const prefix = String(r.role || '').startsWith('subgerente') ? 'SUB' : (r.role === 'caixa' ? 'CXA' : 'SOC');
             const partner_code = `${prefix}-${String(r.id).padStart(4, '0')}`;
             return { ...r, partner_code, permissions };
           })
@@ -3502,24 +3581,29 @@ const server = http.createServer(async (req, res) => {
         const name = cleanStr(body.name, 80);
         const email = cleanStr(body.email, 120).toLowerCase();
         const phone = cleanStr(body.phone || '', 30);
-        const role = ['gerente', 'subgerente_local', 'subgerente_geral', 'socio', 'socio_gerente'].includes(body.role) ? body.role : 'socio';
-        const unitId = role === 'subgerente_local' ? (toInt(body.unit_id, 0) || null) : null;
+        const role = ['gerente', 'subgerente_local', 'subgerente_geral', 'socio', 'socio_gerente', 'caixa'].includes(body.role) ? body.role : 'socio';
+        const allowedUnitIds = Array.isArray(body.allowed_unit_ids)
+          ? body.allowed_unit_ids.map((x) => toInt(x, 0)).filter((x) => x > 0)
+          : (Array.isArray(body.permissions?.allowed_unit_ids) ? body.permissions.allowed_unit_ids.map((x) => toInt(x, 0)).filter((x) => x > 0) : []);
+        const unitId = allowedUnitIds.length ? allowedUnitIds[0] : (role === 'subgerente_local' ? (toInt(body.unit_id, 0) || null) : null);
         const sharePct = Math.max(0, Math.min(100, Number(body.share_pct) || 0));
         const generatedPwd = !body.password || String(body.password).trim().length < 6;
         const password = generatedPwd ? `UB${crypto.randomInt(100000, 999999)}` : String(body.password);
         if (!name || !email || !email.includes('@')) {
           return sendJson(res, 400, { error: 'Informe nome e e-mail válido para o sócio/subgerente.' });
         }
-        // Only block duplicate active partner inside the SAME barbershop (allows same email to be owner elsewhere or partner in multiple shops!)
         const existsSameShop = db.prepare('SELECT id FROM partners WHERE uid = ? AND lower(email) = ? AND active = 1').get(uid, email);
-        if (existsSameShop) return sendJson(res, 409, { error: 'Este e-mail já está ativo como sócio/subgerente nesta barbearia.' });
-        const perms = (role === 'socio' || role === 'socio_gerente') && body.full_access !== false
-          ? { caixa: true, estoque: true, cadastros: true, config: true }
+        if (existsSameShop) return sendJson(res, 409, { error: 'Este e-mail já está ativo como sócio/subgerente/caixa nesta barbearia.' });
+        const perms = role === 'socio_gerente' && body.full_access !== false
+          ? { caixa: true, caixa_saida: true, estoque: true, cadastros: true, config: true, clientes_delete: true, allowed_unit_ids: allowedUnitIds }
           : {
-              caixa: Boolean(body.permissions?.caixa),
+              caixa: body.permissions?.caixa !== undefined ? Boolean(body.permissions.caixa) : (role === 'caixa'),
+              caixa_saida: Boolean(body.permissions?.caixa_saida),
               estoque: Boolean(body.permissions?.estoque),
               cadastros: Boolean(body.permissions?.cadastros),
-              config: Boolean(body.permissions?.config)
+              config: Boolean(body.permissions?.config),
+              clientes_delete: Boolean(body.permissions?.clientes_delete),
+              allowed_unit_ids: allowedUnitIds
             };
         const ts = nowIso();
         const revokedSame = db.prepare('SELECT id FROM partners WHERE lower(email) = ? AND uid = ? AND active = 0').get(email, uid);

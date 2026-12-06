@@ -146,6 +146,28 @@
       </div>
     </div>
 
+    <div class="card" id="barberScheduleCard" style="margin-bottom:14px;border-color:rgba(52,211,153,0.35);">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+        <div>
+          <h2 style="margin:0;">📅 Minha Agenda &amp; Horários Livres (Somente Leitura)</h2>
+          <p class="muted" style="margin:2px 0 0;font-size:0.78rem;">Apenas suas marcações e horários disponíveis de hoje. Alterações e disponibilidade ficam sob controle da chefia.</p>
+        </div>
+        <span class="badge" style="background:rgba(16,185,129,0.16);color:#6ee7b7;border:1px solid rgba(52,211,153,0.4);">🔒 Somente Visualização</span>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;">
+        <div>
+          <div style="font-size:0.8rem;font-weight:800;color:#fde68a;margin-bottom:6px;">⏰ Próximos Clientes Marcados</div>
+          <div id="bUpcomingAppts" class="list" style="max-height:200px;overflow-y:auto;"></div>
+        </div>
+        <div>
+          <div style="font-size:0.8rem;font-weight:800;color:#6ee7b7;margin-bottom:6px;">🟢 Meus Horários Disponíveis Hoje</div>
+          <div id="bAvailableSlots" style="display:flex;flex-wrap:wrap;gap:6px;max-height:110px;overflow-y:auto;margin-bottom:10px;"></div>
+          <div style="font-size:0.76rem;font-weight:800;color:#94a3b8;margin-bottom:4px;">✓ Já Atendidos (Recentes)</div>
+          <div id="bDoneAppts" class="list" style="max-height:110px;overflow-y:auto;"></div>
+        </div>
+      </div>
+    </div>
+
     <div class="card">
       <h2>✂ Minhas Vendas &amp; Comissões (Tempo Real — Somente Leitura)</h2>
       <div id="bSalesList" class="list"></div>
@@ -185,6 +207,6 @@
   </div>
 
   <div id="toast" class="toast hidden" role="status"></div>
-  <script src="/barber.js"></script>
+  <script src="/barber.js?v=65"></script>
 </body>
 </html>

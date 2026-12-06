@@ -422,6 +422,36 @@
             .join('')
         : '<div class="muted">Nenhum pagamento de comissão registrado ainda.</div>';
 
+      // Render Read-Only Live Barber Agenda (Upcoming, Available Slots Today & Done — ZERO debt/fiado info, ZERO edit controls)
+      const upEl = $('bUpcomingAppts');
+      if (upEl) {
+        const up = data.appointments_upcoming || [];
+        upEl.innerHTML = up.length
+          ? up.map((a) => `
+              <div class="list-item">
+                <div class="item-main">
+                  <div class="item-title">⏰ ${esc(String(a.scheduled_at || '').replace('T', ' às ').slice(0, 19))} · ${esc(a.client_label)}</div>
+                  <div class="item-meta">${esc(a.service_name || 'Serviço agendado')} · ${a.duration_min || 30} min</div>
+                </div>
+                <span class="badge" style="background:rgba(56,189,248,0.16);color:#7dd3fc;">Agendado</span>
+              </div>`).join('')
+          : '<div class="muted" style="font-size:0.8rem;">Nenhum cliente agendado nos próximos horários.</div>';
+      }
+      const slEl = $('bAvailableSlots');
+      if (slEl) {
+        const slots = data.available_slots_today || [];
+        slEl.innerHTML = slots.length
+          ? slots.map((s) => `<span style="font-size:0.74rem;font-weight:700;padding:4px 9px;border-radius:8px;background:rgba(16,185,129,0.12);border:1px solid rgba(52,211,153,0.35);color:#a7f3d0;">${esc(s)}</span>`).join('')
+          : '<div class="muted" style="font-size:0.78rem;">Agenda de hoje preenchida.</div>';
+      }
+      const dnEl = $('bDoneAppts');
+      if (dnEl) {
+        const dn = data.appointments_done || [];
+        dnEl.innerHTML = dn.length
+          ? dn.map((a) => `<div class="list-item" style="padding:6px 8px;opacity:0.85;"><div class="item-main"><div class="item-title" style="font-size:0.78rem;">✓ ${esc(a.client_label)} · ${esc(a.service_name || 'Atendimento')}</div><div class="item-meta" style="font-size:0.7rem;">${esc(String(a.scheduled_at || '').replace('T', ' às ').slice(0, 19))}</div></div></div>`).join('')
+          : '<div class="muted" style="font-size:0.76rem;">Nenhum atendimento finalizado ainda.</div>';
+      }
+
       $('bSalesList').innerHTML = data.sales_history.length
         ? data.sales_history
             .map(
@@ -459,74 +489,66 @@
       const r = await api('/api/plans');
       const plans = r.plans || [];
       if (!plans.length) return;
-      const shortTitles = { free: 'FREE', plus: 'PLUS', pro: 'PRO', master: 'MASTER', enterprise: 'ENTERPRISE' };
+      const shortTitles = { free: 'Free', plus: 'Plus', pro: 'Pro', master: 'Master', enterprise: 'Enterprise' };
+      const crownGoldSvg = `<svg class="ub6-crown-svg" viewBox="0 0 64 46" fill="none" aria-hidden="true"><defs><linearGradient id="bcg1" x1="0" y1="0" x2="64" y2="46" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#fef08a"/><stop offset="45%" stop-color="#e5b343"/><stop offset="100%" stop-color="#926213"/></linearGradient></defs><path d="M6 38L2 12L19 23L32 4L45 23L62 12L58 38H6Z" fill="url(#bcg1)" stroke="#fef9c3" stroke-width="2" stroke-linejoin="round"/><rect x="7" y="39" width="50" height="5" rx="2.5" fill="url(#bcg1)" stroke="#fef9c3" stroke-width="1.2"/></svg>`;
+      const crownGreenSvg = `<svg class="ub6-crown-svg" viewBox="0 0 64 46" fill="none" aria-hidden="true"><defs><linearGradient id="bcg2" x1="0" y1="0" x2="64" y2="46" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#d9f99d"/><stop offset="45%" stop-color="#84cc16"/><stop offset="100%" stop-color="#15803d"/></linearGradient></defs><path d="M6 38L2 12L19 23L32 4L45 23L62 12L58 38H6Z" fill="url(#bcg2)" stroke="#ecfccb" stroke-width="2" stroke-linejoin="round"/><rect x="7" y="39" width="50" height="5" rx="2.5" fill="url(#bcg2)" stroke="#ecfccb" stroke-width="1.2"/></svg>`;
       const tierVisual = {
-        free: { metal: 'metal-emerald', ribbon: '' },
-        plus: { metal: 'metal-silver', ribbon: '' },
-        pro: { metal: 'metal-bronze', ribbon: '★ MAIS ESCOLHIDO' },
-        master: { metal: 'metal-gold', ribbon: '👑 ALTA ESCALA' },
-        enterprise: { metal: 'metal-black', ribbon: '◆ BLACK EDITION' }
+        free: { cls: 'ub6-tier-free', crown: '', cta: 'Começar Grátis' },
+        plus: { cls: 'ub6-tier-plus', crown: '', cta: 'Assinar Plus' },
+        pro: { cls: 'ub6-tier-pro', crown: '', cta: 'Assinar Pro' },
+        master: { cls: 'ub6-tier-master', crown: crownGoldSvg, cta: 'Assinar Master' },
+        enterprise: { cls: 'ub6-tier-enterprise', crown: crownGreenSvg, cta: 'Assinar Enterprise' }
       };
-      const cartSvg = `<svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M7 18c-1.1 0-1.99.9-1.99 2S5.9 22 7 22s2-.9 2-2-.9-2-2-2zm10 0c-1.1 0-1.99.9-1.99 2s.89 2 1.99 2 2-.9 2-2-.9-2-2-2zM7.16 14.26l.03-.12.9-1.63h7.45c.75 0 1.41-.41 1.75-1.03l3.58-6.49A1 1 0 0 0 20 3.5H5.21l-.94-2H1v2h2l3.6 7.59-1.35 2.44C4.52 14.37 5.48 16 7 16h12v-2H7.42c-.14 0-.25-.11-.26-.24z"/></svg>`;
       const isMobile = /Android|iPhone|iPad/i.test(navigator.userAgent);
-      grid.className = 'v36-plans-grid-fixed5';
+      grid.className = 'ub6-plans-grid';
       grid.innerHTML = plans.map((p) => {
         const isFree = p.id === 'free' || p.price_cents === 0;
-        const vis = tierVisual[p.id] || { metal: 'metal-silver', ribbon: '' };
+        const vis = tierVisual[p.id] || { cls: 'ub6-tier-plus', crown: '', cta: 'Assinar' };
         const topPerks = (p.features || []).slice(0, 3);
         const extraCount = Math.max(0, (p.features || []).length - 3);
         const targetHref = isFree && isMobile
           ? 'https://play.google.com/store/apps/details?id=br.com.nexus.ultrabarber.twa'
           : `/?signup=1&plan=${encodeURIComponent(p.id || 'pro')}`;
         return `
-          <div class="v34-flip-wrap v36-wave-wrap ${vis.metal} ${p.id === 'master' || p.id === 'pro' ? 'is-elevated' : ''}" data-barber-flip="1" data-plan-id="${esc(p.id)}">
-            ${vis.ribbon ? `<div class="v35-floating-ribbon ribbon-${esc(p.id)}">${vis.ribbon}</div>` : ''}
-            <div class="v34-flip-inner v36-flip-inner">
-              <article class="v34-flip-face v34-flip-front v36-wave-card ${vis.metal}">
-                <span class="v36-glint v36-glint-tl" aria-hidden="true"></span>
-                <span class="v36-glint v36-glint-br" aria-hidden="true"></span>
-                <div class="v36-wave-header">
-                  <button type="button" class="v36-flip-btn" title="Girar 180°">⇄</button>
-                  <div class="v36-wave-title">${shortTitles[p.id] || esc(p.name)}</div>
-                  <div class="v36-wave-sub">${esc(p.badge || '')}</div>
-                  <div class="v36-wave-price-box">
-                    ${p.original_price_cents > p.price_cents ? `<div class="v36-wave-old">De ${fmtMoney(p.original_price_cents)}</div>` : `<div class="v36-wave-old">15 dias grátis completos</div>`}
-                    <div class="v36-wave-price">${isFree ? 'R$ 0' : fmtMoney(p.price_cents)}<span>/mês</span></div>
-                  </div>
-                </div>
-                <div class="v36-wave-body">
-                  <ul class="v36-wave-perks">
-                    ${topPerks.map((f) => `<li><span class="v36-dot"></span><span>${esc(f)}</span></li>`).join('')}
-                    ${extraCount > 0 ? `<li class="v36-more-link">+${extraCount} detalhes — clique p/ girar ⇄</li>` : ''}
-                  </ul>
-                  <div class="v36-cart-footer">
-                    <div class="v36-cart-line"></div>
-                    <a href="${targetHref}" ${isFree && isMobile ? 'target="_blank" rel="noopener"' : ''} class="${isFree ? 'v36-invite-btn' : 'v36-cart-circle'} v34-buy-btn" style="text-decoration:none;" title="Assinar ${esc(shortTitles[p.id] || p.name)}">${isFree ? 'Criar Conta Grátis' : cartSvg}</a>
-                  </div>
-                </div>
-              </article>
-              <article class="v34-flip-face v34-flip-back v36-wave-card ${vis.metal}">
-                <div class="v36-wave-back-head">
-                  <strong>${shortTitles[p.id] || esc(p.name)} — Detalhes</strong>
-                  <button type="button" class="v36-flip-btn" title="Voltar">✕</button>
-                </div>
-                <div class="v36-wave-body" style="padding-top:10px;">
-                  <ul class="v36-wave-perks">
-                    ${(p.features || []).map((f) => `<li><span class="v36-dot"></span><span>${esc(f)}</span></li>`).join('')}
-                  </ul>
-                  <div class="v36-cart-footer">
-                    <div class="v36-cart-line"></div>
-                    <a href="${targetHref}" ${isFree && isMobile ? 'target="_blank" rel="noopener"' : ''} class="${isFree ? 'v36-invite-btn' : 'v36-cart-circle'} v34-buy-btn" style="text-decoration:none;">${isFree ? 'Criar Conta Grátis' : cartSvg}</a>
-                  </div>
-                </div>
-              </article>
+          <div class="ub6-card ${vis.cls}" data-barber-flip="1" data-plan-id="${esc(p.id)}">
+            ${p.id === 'enterprise' ? `<div class="ub6-emerald-flames" aria-hidden="true"><span></span><span></span><span></span></div>` : ''}
+            ${vis.crown ? `<div class="ub6-crown-holder">${vis.crown}</div>` : ''}
+            <div class="ub6-inner ub5-front">
+              <button type="button" class="ub6-flip-corner" title="Ver detalhes">⇄</button>
+              <div class="ub6-brand-eyebrow">UltraBarber</div>
+              <div class="ub6-plan-title">${shortTitles[p.id] || esc(p.name)}</div>
+              <div class="ub6-price-area">
+                ${p.original_price_cents > p.price_cents ? `<div class="ub6-old-price">De ${fmtMoney(p.original_price_cents)}</div>` : `<div class="ub6-old-price">15 dias grátis</div>`}
+                <div class="ub6-price-gold">${isFree ? 'R$ 0' : fmtMoney(p.price_cents)}<span>${isFree ? '' : '/mês'}</span></div>
+              </div>
+              <div class="ub6-stat-pill">⚡ ${esc(p.badge || 'Acesso completo')}</div>
+              <div class="ub6-sep"></div>
+              <ul class="ub6-perks">
+                ${topPerks.map((f) => `<li><span class="ub6-gold-chk">✓</span><span>${esc(f)}</span></li>`).join('')}
+              </ul>
+              <div class="ub6-cta-wrap">
+                <a href="${targetHref}" ${isFree && isMobile ? 'target="_blank" rel="noopener"' : ''} class="ub6-pill-btn ${isFree ? 'ub6-btn-free' : 'ub6-btn-gold-outline'} v34-buy-btn" style="text-decoration:none;">${vis.cta}</a>
+              </div>
+            </div>
+            <div class="ub6-inner ub5-back">
+              <div class="ub6-back-top">
+                <span class="ub6-back-title">${shortTitles[p.id] || esc(p.name)} — Completo</span>
+                <button type="button" class="ub6-flip-corner" style="position:static;" title="Voltar">✕</button>
+              </div>
+              <div class="ub6-sep"></div>
+              <ul class="ub6-perks">
+                ${(p.features || []).map((f) => `<li><span class="ub6-gold-chk">✓</span><span>${esc(f)}</span></li>`).join('')}
+              </ul>
+              <div class="ub6-cta-wrap">
+                <a href="${targetHref}" ${isFree && isMobile ? 'target="_blank" rel="noopener"' : ''} class="ub6-pill-btn ${isFree ? 'ub6-btn-free' : 'ub6-btn-gold-outline'} v34-buy-btn" style="text-decoration:none;">${vis.cta}</a>
+              </div>
             </div>
           </div>`;
       }).join('');
       grid.querySelectorAll('[data-barber-flip]').forEach((card) => {
         card.addEventListener('click', (e) => {
           if (e.target.closest('.v34-buy-btn')) return;
-          card.classList.toggle('is-flipped');
+          card.classList.toggle('is-back');
         });
       });
     } catch {}

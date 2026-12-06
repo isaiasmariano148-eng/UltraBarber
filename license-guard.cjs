@@ -138,6 +138,7 @@ const PLANS_CATALOG = Object.freeze([
     monthly_cash_limit_cents: 700000,
     online_pix_enabled: true,
     online_card_gateway_enabled: false,
+    stripe_checkout_url: 'https://buy.stripe.com/cNibJ36Nt6Ox3dJ53V9ws09',
     badge: 'Básico Completo',
     features: [
       '1 barbearia · até 3 barbeiros · 1 sócio · 1 WhatsApp automático',
@@ -168,6 +169,7 @@ const PLANS_CATALOG = Object.freeze([
     monthly_cash_limit_cents: 999999999,
     online_pix_enabled: true,
     online_card_gateway_enabled: true,
+    stripe_checkout_url: 'https://buy.stripe.com/dRm6oJdbR7SB3dJ0NF9ws0a',
     badge: 'Mais escolhido',
     features: [
       'Até 2 barbearias (Sede + 1 Filial) · 3 barbeiros fixos por unidade',
@@ -198,6 +200,7 @@ const PLANS_CATALOG = Object.freeze([
     monthly_cash_limit_cents: 999999999,
     online_pix_enabled: true,
     online_card_gateway_enabled: true,
+    stripe_checkout_url: 'https://buy.stripe.com/bJeeVf9ZF5KtbKfcwn9ws0b',
     badge: 'Sede & Filiais',
     features: [
       'Até 4 barbearias · Gerente + 3 barbeiros fixos por unidade',

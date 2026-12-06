@@ -284,21 +284,32 @@
     const shopName = (meR.ok && meR.data.user && meR.data.user.shop_name) || 'UltraBarber';
     const shortTitles = { free: 'FREE', plus: 'PLUS', pro: 'PRO', master: 'MASTER', enterprise: 'ENTERPRISE' };
     const planNamesMap = { free: 'FREE', plus: 'PLUS', pro: 'PRO', master: 'MASTER', enterprise: 'ENTERPRISE' };
-    // Exact color identity requested: Free=Emerald, Plus=Silver, Pro=Bronze, Master=Gold, Enterprise=Black Edition
-    const tierVisual = {
-      free: { metal: 'metal-emerald', ribbon: '' },
-      plus: { metal: 'metal-silver', ribbon: '' },
-      pro: { metal: 'metal-bronze', ribbon: '★ MAIS ESCOLHIDO' },
-      master: { metal: 'metal-gold', ribbon: '👑 ALTA ESCALA' },
-      enterprise: { metal: 'metal-black', ribbon: '◆ BLACK EDITION' }
+    // v6.0 Exact Reference Luxury System (.ub6-*) — Double-Bevel Obsidian & Gold + 3D Crowns + Live Lightning/Flame FX + Mirrored Sheen + Exact Ref 2 Boosters
+    const lockSvg = `<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>`;
+    const crownGoldSvg = `<svg class="ub6-crown-svg" viewBox="0 0 64 46" fill="none" aria-hidden="true"><defs><linearGradient id="cg1" x1="0" y1="0" x2="64" y2="46" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#fff7cc"/><stop offset="35%" stop-color="#f5c84c"/><stop offset="72%" stop-color="#c68a1c"/><stop offset="100%" stop-color="#7c4d08"/></linearGradient><linearGradient id="cg1r" x1="32" y1="4" x2="62" y2="38" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#fde047"/><stop offset="100%" stop-color="#9a6410"/></linearGradient></defs><path d="M6 37L2 11L19 23L32 3L45 23L62 11L58 37H6Z" fill="url(#cg1)" stroke="#fef9c3" stroke-width="1.8" stroke-linejoin="round"/><path d="M32 3L45 23L62 11L58 37H32V3Z" fill="url(#cg1r)" opacity="0.55"/><rect x="7" y="38.5" width="50" height="5.5" rx="2.5" fill="url(#cg1)" stroke="#fef9c3" stroke-width="1.2"/></svg>`;
+    const crownGreenSvg = `<svg class="ub6-crown-svg" viewBox="0 0 64 46" fill="none" aria-hidden="true"><defs><linearGradient id="cg2" x1="0" y1="0" x2="64" y2="46" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#ecfccb"/><stop offset="40%" stop-color="#a3e635"/><stop offset="100%" stop-color="#15803d"/></linearGradient></defs><path d="M6 37L2 11L19 23L32 3L45 23L62 11L58 37H6Z" fill="url(#cg2)" stroke="#f7fee7" stroke-width="1.8" stroke-linejoin="round"/><rect x="7" y="38.5" width="50" height="5.5" rx="2.5" fill="url(#cg2)" stroke="#f7fee7" stroke-width="1.2"/></svg>`;
+    const packIcons = {
+      turbo_solo: `<svg viewBox="0 0 32 32" width="34" height="34" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="26" r="2.2" fill="currentColor" stroke="none"/><circle cx="22" cy="26" r="2.2" fill="currentColor" stroke="none"/><path d="M3 6h4l2.8 14a2 2 0 0 0 2 1.6h11.4a2 2 0 0 0 1.95-1.55L27 11H8.4"/><path d="M18.5 6.5l-4.2 6h3.8l-2.4 5.5" fill="currentColor" stroke="currentColor" stroke-width="1.6"/></svg>`,
+      impulso_loja_unica: `<svg viewBox="0 0 32 32" width="34" height="34" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="26" r="2.2" fill="currentColor" stroke="none"/><circle cx="22" cy="26" r="2.2" fill="currentColor" stroke="none"/><path d="M3 7h4l2.8 13.5a2 2 0 0 0 2 1.5h11.4a2 2 0 0 0 1.95-1.55L27 12H8.4"/><path d="M12 12V7h11v5M12 9.5h11" stroke-width="2.1"/></svg>`,
+      equipe_canal_pro: `<svg viewBox="0 0 32 32" width="34" height="34" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="26" r="2.2" fill="currentColor" stroke="none"/><circle cx="22" cy="26" r="2.2" fill="currentColor" stroke="none"/><path d="M3 7h4l2.8 13.5a2 2 0 0 0 2 1.5h11.4a2 2 0 0 0 1.95-1.55L27 12H8.4"/><circle cx="17.5" cy="7.5" r="2.2" fill="currentColor" stroke="none"/><circle cx="12.5" cy="9" r="1.6" fill="currentColor" stroke="none"/><circle cx="22.5" cy="9" r="1.6" fill="currentColor" stroke="none"/></svg>`,
+      filial_ponte: `<svg viewBox="0 0 32 32" width="34" height="34" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="26" r="2.1" fill="currentColor" stroke="none"/><circle cx="22" cy="26" r="2.1" fill="currentColor" stroke="none"/><path d="M4 19h24M7 19V9m18 10V9M7 10c4.5 5.5 13.5 5.5 18 0M12 19v-5.5M20 19v-5.5M16 19v-4.5M9 22h14"/></svg>`,
+      expansao_master: `<svg viewBox="0 0 32 32" width="34" height="34" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="26" r="2.2" fill="currentColor" stroke="none"/><circle cx="22" cy="26" r="2.2" fill="currentColor" stroke="none"/><path d="M3 7h4l2.8 13.5a2 2 0 0 0 2 1.5h11.4a2 2 0 0 0 1.95-1.55L27 12H9"/><path d="M12.5 16.5l4.5-4.5 3 2.5 5.5-6.5m0 0h-4.5m4.5 0v4.5" stroke-width="2.6"/></svg>`,
+      escala_rede: `<svg viewBox="0 0 32 32" width="34" height="34" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="26" r="2.2" fill="currentColor" stroke="none"/><circle cx="22" cy="26" r="2.2" fill="currentColor" stroke="none"/><path d="M3 7h4l2.8 13.5a2 2 0 0 0 2 1.5h11.4a2 2 0 0 0 1.95-1.55L27 12H8.4"/><circle cx="16" cy="7.5" r="2" fill="currentColor" stroke="none"/><circle cx="23" cy="6" r="2" fill="currentColor" stroke="none"/><circle cx="25.5" cy="11" r="1.6" fill="currentColor" stroke="none"/><path d="M16 7.5l7-1.5M23 6l2.5 5" stroke-width="1.6"/></svg>`
     };
-    const cartSvg = `<svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M7 18c-1.1 0-1.99.9-1.99 2S5.9 22 7 22s2-.9 2-2-.9-2-2-2zm10 0c-1.1 0-1.99.9-1.99 2s.89 2 1.99 2 2-.9 2-2-.9-2-2-2zM7.16 14.26l.03-.12.9-1.63h7.45c.75 0 1.41-.41 1.75-1.03l3.58-6.49A1 1 0 0 0 20 3.5H5.21l-.94-2H1v2h2l3.6 7.59-1.35 2.44C4.52 14.37 5.48 16 7 16h12v-2H7.42c-.14 0-.25-.11-.26-.24z"/></svg>`;
+
+    const tierVisual = {
+      free: { cls: 'ub6-tier-free', crown: '', fx: 'none', cta: 'Link de Convite' },
+      plus: { cls: 'ub6-tier-plus', crown: '', fx: 'none', cta: 'Assinar Plus' },
+      pro: { cls: 'ub6-tier-pro', crown: '', fx: 'none', cta: 'Assinar Pro' },
+      master: { cls: 'ub6-tier-master', crown: crownGoldSvg, fx: 'lightning', cta: 'Assinar Master' },
+      enterprise: { cls: 'ub6-tier-enterprise', crown: crownGreenSvg, fx: 'emerald-flame', cta: 'Assinar Enterprise' }
+    };
 
     host.innerHTML = `
       <div class="v34-plans-header v35-plans-topbar">
         <div class="v35-plans-head-left">
           <span class="v34-promo-pill v35-promo-shimmer">${esc(promoLabel)}</span>
-          <span class="muted" style="font-size:0.78rem;">Clique no cartão (ou em ⇄) para girar 180° • Clique no 🛒 para assinar</span>
+          <span class="muted" style="font-size:0.78rem;">Clique em qualquer cartão (ou em ⇄) para ver todos os detalhes</span>
         </div>
         <div class="v35-billing-switch" role="group" aria-label="Ciclo de cobrança">
           <button type="button" class="v35-bill-btn is-active" data-billing-mode="monthly">Mensal</button>
@@ -309,126 +320,126 @@
         </div>
       </div>
 
-      <div class="v36-plans-grid-fixed5">
+      <div class="ub6-plans-grid">
         ${plans.map((p) => {
-          const vis = tierVisual[p.id] || { metal: 'metal-silver', ribbon: '' };
+          const vis = tierVisual[p.id] || { cls: 'ub6-tier-plus', crown: '', fx: 'none', cta: 'Assinar' };
           const annualCents = p.price_cents > 0 ? Math.round(p.price_cents * 0.8) : 0;
           const topPerks = (p.features || []).slice(0, 3);
           const extraCount = Math.max(0, (p.features || []).length - 3);
           const isFree = p.id === 'free' || p.price_cents === 0;
           const isCurrent = (currentPlan === p.id) || (currentPlan === 'pro_master' && p.id === 'enterprise');
           return `
-          <div class="v34-flip-wrap v36-wave-wrap ${vis.metal} ${p.id === 'master' || p.id === 'pro' ? 'is-elevated' : ''}" data-flip-card="1" data-plan-id="${esc(p.id)}" data-monthly-cents="${p.price_cents}" data-annual-cents="${annualCents}" data-orig-cents="${p.original_price_cents || p.price_cents}">
-            ${vis.ribbon ? `<div class="v35-floating-ribbon ribbon-${esc(p.id)}">${vis.ribbon}</div>` : ''}
-            <div class="v34-flip-inner v36-flip-inner">
-              <!-- FRENTE: METALLIC WAVE HEADER + DARK GLOSS BODY + 3D CIRCULAR CART -->
-              <article class="v34-flip-face v34-flip-front v36-wave-card ${vis.metal}">
-                <span class="v36-glint v36-glint-tl" aria-hidden="true"></span>
-                <span class="v36-glint v36-glint-br" aria-hidden="true"></span>
-                <div class="v36-wave-header">
-                  <button type="button" class="v36-flip-btn" title="Girar 180°">⇄</button>
-                  <div class="v36-wave-title">${shortTitles[p.id] || esc(p.name)}</div>
-                  ${isCurrent ? '<div class="v36-current-pill">PLANO ATUAL</div>' : `<div class="v36-wave-sub">${esc(p.badge)}</div>`}
-                  <div class="v36-wave-price-box">
-                    ${p.original_price_cents > p.price_cents ? `<div class="v36-wave-old" data-price-old="1">De ${brl(p.original_price_cents)}</div>` : `<div class="v36-wave-old" data-price-old="1">${isFree ? '15 dias grátis completos' : ''}</div>`}
-                    <div class="v36-wave-price" data-price-main="1">${isFree ? 'R$ 0' : brl(p.price_cents)}<span>/mês</span></div>
-                  </div>
-                </div>
-                <div class="v36-wave-body">
-                  <ul class="v36-wave-perks">
-                    ${topPerks.map((f) => `<li><span class="v36-dot"></span><span>${esc(f)}</span></li>`).join('')}
-                    ${extraCount > 0 ? `<li class="v36-more-link">+${extraCount} detalhes — clique p/ girar ⇄</li>` : ''}
-                  </ul>
-                  <div class="v36-cart-footer">
-                    <div class="v36-cart-line"></div>
-                    ${isFree
-                      ? `<button type="button" class="v36-invite-btn v34-buy-btn" data-open-referral="1" title="Compartilhar link de convite e ganhar +15 dias grátis">🔗 Link de Convite</button>`
-                      : `<button type="button" class="v36-cart-circle v34-buy-btn" data-checkout-plan="${esc(p.id)}" data-checkout-name="${esc(shortTitles[p.id] || p.name)}" data-checkout-cents="${p.price_cents}" title="Adicionar Plano ${esc(shortTitles[p.id] || p.name)} ao carrinho">${cartSvg}</button>`}
-                  </div>
-                </div>
-              </article>
+          <div class="ub6-card ${vis.cls}" data-ub5-flip="1" data-ub6-fx="${vis.fx}" data-plan-id="${esc(p.id)}" data-monthly-cents="${p.price_cents}" data-annual-cents="${annualCents}" data-orig-cents="${p.original_price_cents || p.price_cents}">
+            ${vis.fx === 'lightning' ? `<canvas class="ub6-bolt-canvas" aria-hidden="true"></canvas>` : ''}
+            ${vis.fx === 'emerald-flame' ? `<div class="ub6-emerald-flames" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>` : ''}
+            ${vis.crown ? `<div class="ub6-crown-holder">${vis.crown}</div>` : ''}
 
-              <!-- VERSO (180° — DETALHES COMPLETOS) -->
-              <article class="v34-flip-face v34-flip-back v36-wave-card ${vis.metal}">
-                <div class="v36-wave-back-head">
-                  <strong>${shortTitles[p.id] || esc(p.name)} — Detalhes</strong>
-                  <button type="button" class="v36-flip-btn" title="Voltar">✕</button>
-                </div>
-                <div class="v36-wave-body" style="padding-top:10px;">
-                  <ul class="v36-wave-perks">
-                    ${(p.features || []).map((f) => `<li><span class="v36-dot"></span><span>${esc(f)}</span></li>`).join('')}
-                  </ul>
-                  ${p.referral_rule ? `<div class="v34-referral-note" style="margin-top:8px;">🎁 ${esc(p.referral_rule)}</div>` : ''}
-                  <div class="v36-cart-footer">
-                    <div class="v36-cart-line"></div>
-                    ${isFree
-                      ? `<button type="button" class="v36-invite-btn v34-buy-btn" data-open-referral="1">🔗 Link de Convite</button>`
-                      : `<button type="button" class="v36-cart-circle v34-buy-btn" data-checkout-plan="${esc(p.id)}" data-checkout-name="${esc(shortTitles[p.id] || p.name)}" data-checkout-cents="${p.price_cents}" title="Assinar Plano ${esc(shortTitles[p.id] || p.name)}">${cartSvg}</button>`}
-                  </div>
-                </div>
-              </article>
+            <!-- FRENTE (MODELO EXATO DA REF 1) -->
+            <div class="ub6-inner ub5-front">
+              <button type="button" class="ub6-flip-corner" title="Ver todos os detalhes">⇄</button>
+              <div class="ub6-brand-eyebrow">UltraBarber</div>
+              <div class="ub6-plan-title">${shortTitles[p.id] || esc(p.name)}</div>
+              <div class="ub6-price-area">
+                ${p.original_price_cents > p.price_cents ? `<div class="ub6-old-price" data-price-old="1">De ${brl(p.original_price_cents)}</div>` : `<div class="ub6-old-price" data-price-old="1">${isCurrent ? 'Plano Ativo' : ''}</div>`}
+                <div class="ub6-price-gold" data-price-main="1">${isFree ? 'R$ 0' : brl(p.price_cents)}<span>${isFree ? '' : '/mês'}</span></div>
+              </div>
+              <div class="ub6-stat-pill">⚡ ${esc(p.badge || (isFree ? '15 dias grátis' : 'Acesso completo'))}</div>
+              <div class="ub6-sep"></div>
+              <ul class="ub6-perks">
+                ${topPerks.map((f) => `<li><span class="ub6-gold-chk">✓</span><span>${esc(f)}</span></li>`).join('')}
+              </ul>
+              <div class="ub6-cta-wrap">
+                ${isFree
+                  ? `<button type="button" class="ub6-pill-btn ub6-btn-free v34-buy-btn" data-open-referral="1">🔗 Link de Convite</button>`
+                  : `<button type="button" class="ub6-pill-btn ub6-btn-gold-outline v34-buy-btn" data-checkout-plan="${esc(p.id)}" data-checkout-name="${esc(shortTitles[p.id] || p.name)}" data-checkout-cents="${p.price_cents}">${vis.cta}</button>`}
+              </div>
+            </div>
+
+            <!-- VERSO (DETALHES COMPLETOS) -->
+            <div class="ub6-inner ub5-back">
+              <div class="ub6-back-top">
+                <span class="ub6-back-title">${shortTitles[p.id] || esc(p.name)} — Completo</span>
+                <button type="button" class="ub6-flip-corner" style="position:static;" title="Voltar">✕</button>
+              </div>
+              <div class="ub6-sep"></div>
+              <ul class="ub6-perks">
+                ${(p.features || []).map((f) => `<li><span class="ub6-gold-chk">✓</span><span>${esc(f)}</span></li>`).join('')}
+              </ul>
+              ${p.referral_rule ? `<div class="ub5-ref-note" style="margin-top:8px;">🎁 ${esc(p.referral_rule)}</div>` : ''}
+              <div class="ub6-cta-wrap">
+                ${isFree
+                  ? `<button type="button" class="ub6-pill-btn ub6-btn-free v34-buy-btn" data-open-referral="1">🔗 Link de Convite</button>`
+                  : `<button type="button" class="ub6-pill-btn ub6-btn-gold-outline v34-buy-btn" data-checkout-plan="${esc(p.id)}" data-checkout-name="${esc(shortTitles[p.id] || p.name)}" data-checkout-cents="${p.price_cents}">${vis.cta}</button>`}
+              </div>
             </div>
           </div>`;
         }).join('')}
       </div>
 
-      <div class="v34-boosters-section v36-capsules-section">
-        <div class="v34-boosters-title-wrap" style="text-align:center;margin-bottom:16px;">
-          <div class="v34-boosters-gradient-title">TURBINE SEU PLANO — PACOTES ADICIONAIS</div>
-          <p class="muted" style="margin:3px 0 0;font-size:0.78rem;">Clique em qualquer cápsula para girar 180° e ver os detalhes • Clique no 🛒 para adicionar.</p>
+      <!-- 6 PACOTES ADICIONAIS — MODELO EXATO DA REF 2 (BORDA DUPLA METÁLICA + SQUIRCLE 3D + COROA NO EXPANSÃO MASTER) -->
+      <div class="ub6-packs-section">
+        <div class="ub6-packs-head">
+          <div class="ub6-packs-title">TURBINE SEU PLANO — PACOTES ADICIONAIS</div>
+          <p class="ub6-packs-sub">Pacotes extras liberados conforme o seu plano atual • Clique no cartão para ver detalhes completos.</p>
         </div>
-        <div class="v36-capsules-grid-3x2">
+        <div class="ub6-packs-grid">
           ${boosters.map((b) => {
-            const capMeta = ({
-              turbo_solo: { metal: 'metal-emerald', coin: 'FREE', short: 'SOLO' },
-              impulso_loja_unica: { metal: 'metal-silver', coin: 'PLUS', short: 'LOJA' },
-              equipe_canal_pro: { metal: 'metal-bronze', coin: 'PRO', short: 'EQUIPE' },
-              filial_ponte: { metal: 'metal-bronze', coin: 'PRO', short: 'FILIAL' },
-              expansao_master: { metal: 'metal-gold', coin: 'MASTER', short: 'EXPANSÃO' },
-              escala_rede: { metal: 'metal-black', coin: 'BLACK', short: 'REDE' }
-            })[b.id] || { metal: 'metal-silver', coin: 'PACK', short: 'TURBO' };
+            const pStyle = ({
+              turbo_solo: { cls: 'ub6-pk-teal', crown: false },
+              impulso_loja_unica: { cls: 'ub6-pk-blue', crown: false },
+              equipe_canal_pro: { cls: 'ub6-pk-gold', crown: false },
+              filial_ponte: { cls: 'ub6-pk-blue', crown: false },
+              expansao_master: { cls: 'ub6-pk-gold-hero', crown: true },
+              escala_rede: { cls: 'ub6-pk-violet', crown: false }
+            })[b.id] || { cls: 'ub6-pk-blue', crown: false };
             const normalizedCur = currentPlan === 'pro_master' ? 'enterprise' : currentPlan === 'empresas' ? 'enterprise' : currentPlan;
             const isLocked = normalizedCur !== b.target_plan && currentPlan !== 'pro_master';
+            const iconHtml = packIcons[b.id] || packIcons.turbo_solo;
             return `
-            <div class="v34-flip-wrap v36-capsule-wrap v38-bevel-pack-wrap ${capMeta.metal} ${isLocked ? 'is-pack-locked' : ''}" data-flip-card="1">
-              <div class="v34-flip-inner v36-flip-inner">
-                <!-- FRENTE: QUADRADO CHANFRADO COM CARRINHO MAIOR À ESQUERDA + SELO EXCLUSIVO FORTE -->
-                <article class="v34-flip-face v34-flip-front v36-capsule-card v38-bevel-pack ${capMeta.metal}">
-                  <button type="button" class="v38-big-cart-btn v34-buy-btn" data-checkout-booster="${esc(b.id)}" data-target-plan="${esc(b.target_plan)}" data-checkout-name="${esc(b.name)}" data-checkout-cents="${b.price_cents}" title="${isLocked ? `Bloqueado — exclusivo para quem possui o Plano ${capMeta.coin}` : `Adicionar ${esc(b.name)} ao carrinho`}">
-                    ${isLocked ? '<span style="font-size:1.15rem;">🔒</span>' : cartSvg}
+            <div class="ub6-pack ub62-pack ub63-pack ${pStyle.cls} ${isLocked ? 'is-locked' : ''}" data-ub5-flip="1" data-pack-fx="${esc(b.id)}">
+              <canvas class="ub63-pack-fx-canvas" aria-hidden="true"></canvas>
+              <span class="ub62-rim-light ub62-rim-top" aria-hidden="true"></span>
+              <span class="ub62-rim-light ub62-rim-bot" aria-hidden="true"></span>
+              ${pStyle.crown ? `<div class="ub6-pack-crown">${crownGoldSvg}</div>` : ''}
+              <!-- FRENTE -->
+              <div class="ub6-pack-inner ub5-front">
+                <div class="ub6-pack-eyebrow">★ ${esc(b.target_label)}</div>
+                <div class="ub6-pack-row">
+                  <button type="button" class="ub6-pack-icon-box v34-buy-btn" data-checkout-booster="${esc(b.id)}" data-target-plan="${esc(b.target_plan)}" data-checkout-name="${esc(b.name)}" data-checkout-cents="${b.price_cents}" title="${isLocked ? `Exclusivo para quem possui ${esc(b.target_label)}` : `Adicionar ${esc(b.name)}`}">
+                    ${iconHtml}
+                    ${isLocked ? `<span class="ub6-mini-lock" title="Requer ${esc(b.target_label)}">${lockSvg}</span>` : ''}
                   </button>
-                  <div class="v36-cap-mid">
-                    <div class="v38-pack-top-tags">
-                      <span class="v38-excl-badge">★ ${esc(b.target_label)}</span>
-                      <span class="v38-mini-tag">${capMeta.coin} · ${capMeta.short}</span>
-                    </div>
-                    <div class="v36-cap-name">${esc(b.name)}</div>
-                    <div class="v36-cap-price-row">
-                      ${b.original_price_cents > b.price_cents ? `<span class="v36-cap-old">De ${brl(b.original_price_cents)}</span>` : ''}
-                      <strong class="v36-cap-price">+ ${brl(b.price_cents)}<span>/mês</span></strong>
-                      <span class="v36-cap-stars" style="margin:0 0 0 6px;">★★★★★</span>
-                    </div>
+                  <div class="ub6-pack-text">
+                    <div class="ub6-pack-name">${esc(b.name)}</div>
+                    <div class="ub6-pack-price">+ ${brl(b.price_cents)}<span>/mês</span></div>
                   </div>
-                  <button type="button" class="v38-pack-flip-mini" title="Ver detalhes (girar 180°)">⇄</button>
-                </article>
-                <!-- VERSO (180° — EXPLICAÇÃO COMPLETA) -->
-                <article class="v34-flip-face v34-flip-back v36-capsule-card v38-bevel-pack v36-cap-back ${capMeta.metal}">
-                  <div class="v36-cap-back-body">
-                    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px;">
-                      <strong style="font-size:0.82rem;color:#f8fafc;">${esc(b.name)} <span class="v38-excl-badge" style="margin-left:4px;">★ ${esc(b.target_label)}</span></strong>
-                      <button type="button" class="v38-pack-flip-mini" title="Voltar">✕</button>
-                    </div>
-                    <div style="font-size:0.74rem;font-weight:700;color:#e2e8f0;line-height:1.3;margin-bottom:3px;">${esc(b.summary)}</div>
-                    <div style="font-size:0.69rem;color:#94a3b8;line-height:1.3;">${esc(b.details)}</div>
-                  </div>
-                  <button type="button" class="v38-big-cart-btn v34-buy-btn" style="width:46px;height:46px;" data-checkout-booster="${esc(b.id)}" data-target-plan="${esc(b.target_plan)}" data-checkout-name="${esc(b.name)}" data-checkout-cents="${b.price_cents}" title="Adicionar ${esc(b.name)}">${isLocked ? '🔒' : cartSvg}</button>
-                </article>
+                </div>
+              </div>
+              <!-- VERSO -->
+              <div class="ub6-pack-inner ub5-back ub6-pack-back">
+                <div class="ub6-pack-back-top">
+                  <strong>${esc(b.name)}</strong>
+                  <button type="button" class="ub6-flip-corner" style="position:static;" title="Voltar">✕</button>
+                </div>
+                <div class="ub6-pack-back-sum">${esc(b.summary)}</div>
+                <div class="ub6-pack-back-det">${esc(b.details)}</div>
               </div>
             </div>`;
           }).join('')}
         </div>
       </div>
     `;
+
+    // Start crisp perimeter golden lightning around Master card (matching Ref 1!)
+    startUb6MasterLightning(host);
+
+    // Clean zero-bug front/back toggle
+    host.querySelectorAll('[data-ub5-flip]').forEach((card) => {
+      card.addEventListener('click', (e) => {
+        if (e.target.closest('.v34-buy-btn')) return;
+        card.classList.toggle('is-back');
+      });
+    });
 
     // Interactive Mensal / Anual Toggle
     const billSwitch = host.querySelector('.v35-billing-switch');
@@ -505,6 +516,102 @@
         openPlanCheckoutModal({ itemType: 'booster', itemId: bid, itemName: `Pacote ${name}`, amountCents: cents });
       });
     });
+  }
+
+  // Crisp Golden Perimeter Lightning Bolts around Master Card (matching Ref 1 — gentle 12fps realistic crackle)
+  let _ub6BoltTimer = null;
+  function startUb6MasterLightning(host) {
+    if (_ub6BoltTimer) { clearInterval(_ub6BoltTimer); _ub6BoltTimer = null; }
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const card = host.querySelector('.ub6-card[data-ub6-fx="lightning"]');
+    const canvas = card?.querySelector('.ub6-bolt-canvas');
+    if (!card || !canvas) return;
+    const ctx = canvas.getContext('2d');
+
+    function drawBolt(x1, y1, x2, y2, segs, jitter) {
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      for (let i = 1; i < segs; i++) {
+        const t = i / segs;
+        const nx = x1 + (x2 - x1) * t + (Math.random() - 0.5) * jitter;
+        const ny = y1 + (y2 - y1) * t + (Math.random() - 0.5) * jitter;
+        ctx.lineTo(nx, ny);
+      }
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+    }
+
+    _ub6BoltTimer = setInterval(() => {
+      const rect = card.getBoundingClientRect();
+      if (rect.width < 20) return;
+      const pad = 16;
+      const w = Math.round(rect.width + pad * 2);
+      const h = Math.round(rect.height + pad * 2);
+      if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+      ctx.clearRect(0, 0, w, h);
+      ctx.save();
+      ctx.shadowColor = '#facc15';
+      ctx.shadowBlur = 12;
+      ctx.strokeStyle = 'rgba(254, 240, 138, 0.82)';
+      ctx.lineWidth = 1.6;
+      // Left & right subtle vertical arcs along the golden border
+      drawBolt(pad, pad + 35, pad, h - pad - 35, 9, 13);
+      drawBolt(w - pad, pad + 35, w - pad, h - pad - 35, 9, 13);
+      if (Math.random() > 0.35) {
+        ctx.lineWidth = 1.1;
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+        drawBolt(pad + 20, h - pad, w - pad - 20, h - pad, 7, 10);
+      }
+      ctx.restore();
+
+      // Animate distinct live FX on the 6 Booster Packs too!
+      host.querySelectorAll('.ub63-pack[data-pack-fx]').forEach((pk) => {
+        const pCanvas = pk.querySelector('.ub63-pack-fx-canvas');
+        if (!pCanvas) return;
+        const r = pk.getBoundingClientRect();
+        if (r.width < 20) return;
+        const pp = 12;
+        const pw = Math.round(r.width + pp * 2);
+        const ph = Math.round(r.height + pp * 2);
+        if (pCanvas.width !== pw || pCanvas.height !== ph) { pCanvas.width = pw; pCanvas.height = ph; }
+        const pCtx = pCanvas.getContext('2d');
+        pCtx.clearRect(0, 0, pw, ph);
+        const id = pk.dataset.packFx;
+        pCtx.save();
+        if (id === 'expansao_master' || id === 'escala_rede') {
+          const isGold = id === 'expansao_master';
+          pCtx.shadowColor = isGold ? '#facc15' : '#a855f7';
+          pCtx.shadowBlur = 10;
+          pCtx.strokeStyle = isGold ? 'rgba(254, 240, 138, 0.85)' : 'rgba(216, 180, 254, 0.82)';
+          pCtx.lineWidth = 1.4;
+          const drawP = (x1, y1, x2, y2) => {
+            pCtx.beginPath(); pCtx.moveTo(x1, y1);
+            for (let k = 1; k < 6; k++) {
+              const t = k / 6;
+              pCtx.lineTo(x1 + (x2 - x1) * t + (Math.random() - 0.5) * 9, y1 + (y2 - y1) * t + (Math.random() - 0.5) * 9);
+            }
+            pCtx.lineTo(x2, y2); pCtx.stroke();
+          };
+          drawP(pp + 16, pp, pw - pp - 16, pp);
+          if (Math.random() > 0.4) drawP(pp + 16, ph - pp, pw - pp - 16, ph - pp);
+        } else {
+          // Orbiting luminous energy sparks along the metallic border
+          const color = id === 'turbo_solo' ? '#5eead4' : id === 'equipe_canal_pro' ? '#fde047' : '#93c5fd';
+          pCtx.shadowColor = color;
+          pCtx.shadowBlur = 10;
+          pCtx.fillStyle = color;
+          for (let s = 0; s < 4; s++) {
+            const side = Math.floor(Math.random() * 4);
+            const sx = side === 0 || side === 2 ? pp + Math.random() * (pw - pp * 2) : (side === 1 ? pw - pp : pp);
+            const sy = side === 1 || side === 3 ? pp + Math.random() * (ph - pp * 2) : (side === 0 ? pp : ph - pp);
+            pCtx.beginPath();
+            pCtx.arc(sx, sy, 1.4 + Math.random() * 1.6, 0, Math.PI * 2);
+            pCtx.fill();
+          }
+        }
+        pCtx.restore();
+      });
+    }, 125);
   }
 
   // Dedicated Sleek Dark Luxury In-App Checkout Modal (Tracked Pix TXID + QR Code — ZERO ugly browser alerts!)

@@ -3197,11 +3197,57 @@ const server = http.createServer(async (req, res) => {
           : PLANS_CATALOG.find((p) => p.id === itemId);
         if (!found) return sendJson(res, 404, { error: 'Plano ou pacote não encontrado.' });
         const amountCents = found.price_cents || 0;
+        const currency = ['EUR', 'USD'].includes(String(body.currency || '').toUpperCase())
+          ? String(body.currency).toUpperCase()
+          : 'BRL';
         const txid = `UB${itemType === 'booster' ? 'B' : 'P'}${uid}${Date.now().toString(36).toUpperCase()}`.replace(/[^A-Z0-9]/g, '').slice(0, 25);
         const ts = nowIso();
         const info = db.prepare(
           `INSERT INTO plan_checkouts (uid, item_type, item_id, item_name, amount_cents, txid, status, created_at) VALUES (?, ?, ?, ?, ?, ?, 'aguardando_pix', ?)`
         ).run(uid, itemType, found.id, found.name, amountCents, txid, ts);
+        const intlRate = currency === 'EUR' ? 0.17 : (currency === 'USD' ? 0.19 : 1);
+        const intlAmount = Math.max(1, Number(((amountCents / 100) * intlRate).toFixed(2)));
+        const wiseUrl = 'https://wise.com/pay/me/isaiasm204';
+        const paypalUrl = `https://www.paypal.com/cgi-bin/webscr?cmd=_xclick&business=${encodeURIComponent('isaiasmariano_1@hotmail.com')}&item_name=${encodeURIComponent(`UltraBarber ${found.name} (${txid})`)}&amount=${intlAmount.toFixed(2)}&currency_code=${currency}&no_shipping=1`;
+        if (currency === 'EUR') {
+          const epcPayload = ['BCD', '002', '1', 'SCT', 'TRWIBEB1XXX', 'ISAIAS MARIANO', 'BE09905003176957', `EUR${intlAmount.toFixed(2)}`, '', '', `${txid} UltraBarber`].join('\n');
+          return sendJson(res, 201, {
+            ok: true,
+            checkout_id: Number(info.lastInsertRowid),
+            txid,
+            currency: 'EUR',
+            rail: 'sepa_epc_qr',
+            item_name: found.name,
+            amount_cents: Math.round(intlAmount * 100),
+            iban: 'BE09905003176957',
+            bic: 'TRWIBEB1XXX',
+            wise_url: wiseUrl,
+            paypal_url: paypalUrl,
+            br_code: epcPayload,
+            qr_svg: generateQrSvg(epcPayload, 210),
+            recipient: 'ISAIAS MARIANO'
+          });
+        }
+        if (currency === 'USD') {
+          return sendJson(res, 201, {
+            ok: true,
+            checkout_id: Number(info.lastInsertRowid),
+            txid,
+            currency: 'USD',
+            rail: 'wise_usd_ach',
+            item_name: found.name,
+            amount_cents: Math.round(intlAmount * 100),
+            wisetag: '@isaiasm204',
+            wise_url: wiseUrl,
+            routing_number: '084009519',
+            account_number: '818921675844572',
+            swift_bic: 'TRWIUS35XXX',
+            paypal_url: paypalUrl,
+            br_code: wiseUrl,
+            qr_svg: generateQrSvg(wiseUrl, 210),
+            recipient: 'ISAIAS MARIANO'
+          });
+        }
         const brCode = buildPixBrCode({
           key: OFFICIAL_NEXUS_PIX.key,
           merchantName: OFFICIAL_NEXUS_PIX.merchant_name,
@@ -3213,10 +3259,13 @@ const server = http.createServer(async (req, res) => {
           ok: true,
           checkout_id: Number(info.lastInsertRowid),
           txid,
+          currency: 'BRL',
+          rail: 'pix_emv',
           item_name: found.name,
           amount_cents: amountCents,
           br_code: brCode,
           qr_svg: generateQrSvg(brCode, 210),
+          paypal_url: paypalUrl,
           recipient: OFFICIAL_NEXUS_PIX.merchant_name
         });
       }

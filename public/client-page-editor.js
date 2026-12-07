@@ -121,7 +121,41 @@
     if ($('cpShowPrices')) $('cpShowPrices').checked = cpState.settings.client_show_prices !== 0;
     if ($('cpAllowPrepay')) $('cpAllowPrepay').checked = cpState.settings.client_prepay_enabled !== 0;
     if ($('cpPrepayRequired')) $('cpPrepayRequired').checked = cpState.settings.client_prepay_required === 1;
-    if ($('cpCancelNoticeHours')) $('cpCancelNoticeHours').value = String(cpState.settings.cancel_notice_hours || 5);
+    if ($('cpCancelNoticeHours')) $('cpCancelNoticeHours').value = String(cpState.settings.cancel_notice_hours || 2);
+    if ($('cpPrepayRuleMode')) {
+      const m = ['nenhum', 'todos', 'selecionados'].includes(cpState.settings.prepay_rule_mode)
+        ? cpState.settings.prepay_rule_mode
+        : (cpState.settings.client_prepay_required === 1 ? 'todos' : 'nenhum');
+      $('cpPrepayRuleMode').value = m;
+    }
+    const minAdv = Math.max(5, Number(cpState.settings.min_advance_min || 30));
+    if ($('cpMinAdvancePreset')) {
+      const presets = [5, 10, 20, 30, 40, 50, 60];
+      if (presets.includes(minAdv)) {
+        $('cpMinAdvancePreset').value = String(minAdv);
+        $('cpMinAdvanceCustomWrap')?.classList.add('hidden');
+      } else {
+        $('cpMinAdvancePreset').value = 'custom';
+        $('cpMinAdvanceCustomWrap')?.classList.remove('hidden');
+        if ($('cpMinAdvanceCustomHours')) $('cpMinAdvanceCustomHours').value = String(Math.floor(minAdv / 60));
+        if ($('cpMinAdvanceCustomMins')) $('cpMinAdvanceCustomMins').value = String(minAdv % 60);
+      }
+    }
+    if ($('cpClientCanCancel')) $('cpClientCanCancel').checked = cpState.settings.client_can_cancel !== 0;
+    const cUnit = ['minutes', 'hours', 'days'].includes(cpState.settings.cancel_deadline_unit) ? cpState.settings.cancel_deadline_unit : 'hours';
+    const cVal = Number(cpState.settings.cancel_deadline_value || 2);
+    if ($('cpCancelDeadlineUnit')) $('cpCancelDeadlineUnit').value = cUnit;
+    if ($('cpCancelHoursVal') && cUnit === 'hours') $('cpCancelHoursVal').value = String(Math.max(1, Math.min(10, cVal)));
+    if ($('cpCancelDaysVal') && cUnit === 'days') $('cpCancelDaysVal').value = String(Math.max(1, Math.min(3, cVal)));
+    if ($('cpCancelFeeEnabled')) $('cpCancelFeeEnabled').checked = cpState.settings.cancel_fee_enabled === 1;
+    const fType = cpState.settings.cancel_fee_type === 'percent' ? 'percent' : 'fixed';
+    if ($('cpCancelFeeType')) $('cpCancelFeeType').value = fType;
+    if ($('cpCancelFeeValue')) {
+      $('cpCancelFeeValue').value = fType === 'percent'
+        ? String(Number(cpState.settings.cancel_fee_pct || 0))
+        : formatCentsInput(cpState.settings.cancel_fee_cents || 0);
+    }
+    syncBookingPolicyUI();
     if ($('cpClientCanPickBarber')) $('cpClientCanPickBarber').checked = cpState.settings.client_can_pick_barber !== 0;
     if ($('cpCardProvider')) $('cpCardProvider').value = cpState.settings.card_gateway_provider || '';
     if ($('cpCardCheckoutUrl')) $('cpCardCheckoutUrl').value = cpState.settings.card_checkout_url || '';
@@ -154,10 +188,56 @@
     enhanceServicesListWithEditButtons();
   }
 
+  function syncBookingPolicyUI() {
+    const preset = $('cpMinAdvancePreset')?.value || '30';
+    $('cpMinAdvanceCustomWrap')?.classList.toggle('hidden', preset !== 'custom');
+
+    const canCancel = $('cpClientCanCancel')?.checked !== false;
+    $('cpCancelRulesBox')?.classList.toggle('hidden', !canCancel);
+
+    const unit = $('cpCancelDeadlineUnit')?.value || 'hours';
+    $('cpCancelHoursWrap')?.classList.toggle('hidden', unit !== 'hours');
+    $('cpCancelDaysWrap')?.classList.toggle('hidden', unit !== 'days');
+    if ($('cpCancelHoursVal')) $('cpCancelHoursVal').disabled = (unit !== 'hours');
+    if ($('cpCancelDaysVal')) $('cpCancelDaysVal').disabled = (unit !== 'days');
+
+    const feeOn = Boolean($('cpCancelFeeEnabled')?.checked);
+    $('cpCancelFeeBox')?.classList.toggle('hidden', !feeOn);
+    const fType = $('cpCancelFeeType')?.value || 'fixed';
+    if ($('cpCancelFeeValLabel')) $('cpCancelFeeValLabel').textContent = fType === 'percent' ? 'Porcentagem da Taxa (%)' : 'Valor da Taxa (R$)';
+    if ($('cpCancelFeeValue')) $('cpCancelFeeValue').placeholder = fType === 'percent' ? 'Ex: 20' : 'Ex: 15,00';
+  }
+
+  function computeMinAdvanceFromUI() {
+    const preset = $('cpMinAdvancePreset')?.value || '30';
+    if (preset !== 'custom') return Math.max(5, Number(preset) || 30);
+    const hrs = Math.max(0, Math.min(24, Number($('cpMinAdvanceCustomHours')?.value || 0)));
+    const mins = Math.max(0, Math.min(59, Number($('cpMinAdvanceCustomMins')?.value || 0)));
+    return Math.max(5, hrs * 60 + mins);
+  }
+
+  ['cpMinAdvancePreset', 'cpClientCanCancel', 'cpCancelDeadlineUnit', 'cpCancelFeeEnabled', 'cpCancelFeeType'].forEach((id) => {
+    document.addEventListener('change', (ev) => {
+      if (ev.target && ev.target.id === id) syncBookingPolicyUI();
+    });
+  });
+
   async function saveClientPageSettings() {
     if (!cpState.settings) return;
     const status = $('cpSaveStatus');
     if (status) status.textContent = 'Salvando...';
+    const minAdvMin = computeMinAdvanceFromUI();
+    const prepayRuleMode = $('cpPrepayRuleMode')?.value || 'nenhum';
+    const canCancel = $('cpClientCanCancel')?.checked !== false;
+    const cancelUnit = $('cpCancelDeadlineUnit')?.value || 'hours';
+    const cancelVal = cancelUnit === 'days'
+      ? Number($('cpCancelDaysVal')?.value || 1)
+      : (cancelUnit === 'minutes' ? 30 : Number($('cpCancelHoursVal')?.value || 2));
+    const feeOn = Boolean($('cpCancelFeeEnabled')?.checked);
+    const feeType = $('cpCancelFeeType')?.value === 'percent' ? 'percent' : 'fixed';
+    const rawFeeVal = $('cpCancelFeeValue')?.value || '0';
+    const feeCents = feeType === 'fixed' ? parseReaisToCents(rawFeeVal) : 0;
+    const feePct = feeType === 'percent' ? Math.max(0, Math.min(100, Math.round(Number(String(rawFeeVal).replace(',', '.')) || 0))) : 0;
     const r = await req('/api/settings', {
       method: 'PUT',
       body: JSON.stringify({
@@ -167,8 +247,17 @@
         show_unavailable_amenities: $('cpShowUnavailable')?.checked !== false,
         client_show_prices: $('cpShowPrices')?.checked !== false,
         client_prepay_enabled: $('cpAllowPrepay')?.checked !== false,
-        client_prepay_required: Boolean($('cpPrepayRequired')?.checked),
-        cancel_notice_hours: Number($('cpCancelNoticeHours')?.value) || 5,
+        client_prepay_required: prepayRuleMode !== 'nenhum',
+        prepay_rule_mode: prepayRuleMode,
+        min_advance_min: minAdvMin,
+        client_can_cancel: canCancel,
+        cancel_deadline_unit: cancelUnit,
+        cancel_deadline_value: cancelVal,
+        cancel_notice_hours: cancelUnit === 'days' ? cancelVal * 24 : (cancelUnit === 'minutes' ? 1 : cancelVal),
+        cancel_fee_enabled: feeOn,
+        cancel_fee_type: feeType,
+        cancel_fee_cents: feeCents,
+        cancel_fee_pct: feePct,
         client_can_pick_barber: $('cpClientCanPickBarber')?.checked !== false,
         card_gateway_provider: $('cpCardProvider')?.value || '',
         card_checkout_url: $('cpCardCheckoutUrl')?.value?.trim() || '',

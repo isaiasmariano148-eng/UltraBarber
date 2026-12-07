@@ -513,6 +513,35 @@ ensureColumn('shop_settings', 'cancel_notice_hours', 'INTEGER NOT NULL DEFAULT 5
 ensureColumn('users', 'deletion_scheduled_at', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('clients', 'client_code', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('clients', 'deleted_at', 'TEXT DEFAULT NULL');
+ensureColumn('appointments', 'is_exclusive', 'INTEGER NOT NULL DEFAULT 0');
+ensureColumn('shop_settings', 'min_advance_min', 'INTEGER NOT NULL DEFAULT 30');
+ensureColumn('shop_settings', 'max_advance_days', 'INTEGER NOT NULL DEFAULT 365');
+ensureColumn('shop_settings', 'prepay_rule_mode', "TEXT NOT NULL DEFAULT 'nenhum'");
+ensureColumn('shop_settings', 'client_can_cancel', 'INTEGER NOT NULL DEFAULT 1');
+ensureColumn('shop_settings', 'cancel_deadline_unit', "TEXT NOT NULL DEFAULT 'hours'");
+ensureColumn('shop_settings', 'cancel_deadline_value', 'INTEGER NOT NULL DEFAULT 2');
+ensureColumn('shop_settings', 'cancel_fee_enabled', 'INTEGER NOT NULL DEFAULT 0');
+ensureColumn('shop_settings', 'cancel_fee_type', "TEXT NOT NULL DEFAULT 'fixed'");
+ensureColumn('shop_settings', 'cancel_fee_cents', 'INTEGER NOT NULL DEFAULT 0');
+ensureColumn('shop_settings', 'cancel_fee_pct', 'INTEGER NOT NULL DEFAULT 0');
+ensureColumn('clients', 'allow_booking_without_prepay', 'INTEGER NOT NULL DEFAULT 0');
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS client_cancel_debts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  uid INTEGER NOT NULL,
+  client_id INTEGER,
+  appointment_id INTEGER,
+  client_name TEXT NOT NULL DEFAULT '',
+  client_phone TEXT NOT NULL DEFAULT '',
+  amount_cents INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'pendente',
+  reason TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  paid_at TEXT DEFAULT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_cancel_debts_uid ON client_cancel_debts(uid, status);
+`);
 db.exec(`
 CREATE TABLE IF NOT EXISTS client_change_requests (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -883,9 +912,97 @@ function parseIsoMs(iso) {
   return Number.isFinite(ms) ? ms : NaN;
 }
 
+function localDateStr(d = new Date()) {
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+function localDateTimeStr(d = new Date()) {
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${localDateStr(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function getBookingWindowConfig(uid) {
+  const cfg = db.prepare('SELECT min_advance_min, max_advance_days FROM shop_settings WHERE uid = ?').get(uid) || {};
+  const minAdvanceMin = Math.max(5, Math.min(1440, toInt(cfg.min_advance_min, 30)));
+  const maxAdvanceDays = Math.max(1, Math.min(365, toInt(cfg.max_advance_days, 365)));
+  const todayStr = localDateStr();
+  const maxD = new Date();
+  maxD.setDate(maxD.getDate() + maxAdvanceDays);
+  const maxDateStr = localDateStr(maxD);
+  return { minAdvanceMin, maxAdvanceDays, todayStr, maxDateStr };
+}
+
+function getPlanDailyBookingCap(plan) {
+  const p = String(plan || 'free').toLowerCase();
+  if (['master', 'pro_master', 'enterprise', 'empresas'].includes(p)) {
+    return { maxPerDay: 3, thirdRequiresPrepay: true };
+  }
+  if (['plus', 'pro'].includes(p)) {
+    return { maxPerDay: 2, thirdRequiresPrepay: false };
+  }
+  return { maxPerDay: 1, thirdRequiresPrepay: false };
+}
+
+function findClientPrepayExemption(uid, clientPhone, clientEmail) {
+  const digits = String(clientPhone || '').replace(/\D/g, '');
+  let cli = null;
+  if (digits.length >= 8) {
+    const allCli = db.prepare('SELECT * FROM clients WHERE uid = ?').all(uid);
+    cli = allCli.find((c) => String(c.phone || '').replace(/\D/g, '').endsWith(digits.slice(-8))) || null;
+  }
+  if (!cli && clientEmail) {
+    cli = db.prepare('SELECT * FROM clients WHERE uid = ? AND lower(email) = ?').get(uid, String(clientEmail).toLowerCase()) || null;
+  }
+  return { client: cli, exempt: Boolean(cli && cli.allow_booking_without_prepay === 1) };
+}
+
+function countClientActiveBookingsOnDate(uid, dateStr, clientPhone, clientEmail) {
+  const digits = String(clientPhone || '').replace(/\D/g, '');
+  const email = String(clientEmail || '').trim().toLowerCase();
+  const rows = db.prepare(
+    "SELECT id, client_phone, client_id FROM appointments WHERE uid = ? AND substr(scheduled_at, 1, 10) = ? AND status NOT IN ('cancelado')"
+  ).all(uid, dateStr);
+  let count = 0;
+  for (const r of rows) {
+    const rDigits = String(r.client_phone || '').replace(/\D/g, '');
+    if (digits.length >= 8 && rDigits.length >= 8 && rDigits.endsWith(digits.slice(-8))) {
+      count += 1;
+      continue;
+    }
+    if (email && r.client_id) {
+      const c = db.prepare('SELECT email FROM clients WHERE id = ?').get(r.client_id);
+      if (c && String(c.email || '').toLowerCase() === email) count += 1;
+    }
+  }
+  return count;
+}
+
+function getCancelPolicy(s) {
+  const canCancel = s.client_can_cancel !== 0;
+  const unit = ['minutes', 'hours', 'days'].includes(s.cancel_deadline_unit) ? s.cancel_deadline_unit : 'hours';
+  const rawVal = toInt(s.cancel_deadline_value, unit === 'days' ? 1 : (unit === 'minutes' ? 30 : Math.max(1, toInt(s.cancel_notice_hours, 2))));
+  const value = unit === 'days' ? Math.max(1, Math.min(3, rawVal)) : (unit === 'minutes' ? Math.max(30, Math.min(180, rawVal)) : Math.max(1, Math.min(10, rawVal)));
+  const deadlineMs = unit === 'days' ? value * 24 * 60 * 60000 : (unit === 'minutes' ? value * 60000 : value * 60 * 60000);
+  const feeEnabled = s.cancel_fee_enabled === 1;
+  const feeType = s.cancel_fee_type === 'percent' ? 'percent' : 'fixed';
+  const feeCents = Math.max(0, toInt(s.cancel_fee_cents, 0));
+  const feePct = Math.max(0, Math.min(100, toInt(s.cancel_fee_pct, 0)));
+  const deadlineLabel = unit === 'days' ? `${value} dia(s)` : (unit === 'minutes' ? `${value} minutos` : `${value} hora(s)`);
+  return { canCancel, unit, value, deadlineMs, deadlineLabel, feeEnabled, feeType, feeCents, feePct };
+}
+
+function computeCancelFeeCents(policy, priceCents) {
+  if (!policy.feeEnabled) return 0;
+  if (policy.feeType === 'percent') {
+    return Math.round((Math.max(0, Number(priceCents || 0)) * policy.feePct) / 100);
+  }
+  return policy.feeCents;
+}
+
 function hasBarberConflict(uid, barberId, startMs, endMs, excludeApptId = null) {
   const appts = db
-    .prepare("SELECT id, scheduled_at, duration_min FROM appointments WHERE uid = ? AND barber_id = ? AND status IN ('agendado', 'confirmado')")
+    .prepare("SELECT id, scheduled_at, duration_min FROM appointments WHERE uid = ? AND barber_id = ? AND status IN ('agendado', 'confirmado', 'em_execucao')")
     .all(uid, barberId);
   for (const a of appts) {
     if (excludeApptId && a.id === excludeApptId) continue;
@@ -1028,6 +1145,8 @@ function resolvePublicShop(parsedUrl) {
 }
 
 function computeAvailableSlots(uid, dateStr, barberId, durationMin) {
+  const { minAdvanceMin, todayStr, maxDateStr } = getBookingWindowConfig(uid);
+  if (!dateStr || dateStr < todayStr || dateStr > maxDateStr) return [];
   const settings = db.prepare('SELECT open_hour, close_hour FROM shop_settings WHERE uid = ?').get(uid) || {};
   const openParts = String(settings.open_hour || '09:00').split(':').map((x) => toInt(x, 0));
   const closeParts = String(settings.close_hour || '20:00').split(':').map((x) => toInt(x, 0));
@@ -1041,6 +1160,7 @@ function computeAvailableSlots(uid, dateStr, barberId, durationMin) {
 
   const slots = [];
   const nowMs = Date.now();
+  const minAllowedMs = nowMs + minAdvanceMin * 60000;
   for (let m = openMin; m + dur <= closeMin; m += 30) {
     const hh = String(Math.floor(m / 60)).padStart(2, '0');
     const mm = String(m % 60).padStart(2, '0');
@@ -1048,7 +1168,7 @@ function computeAvailableSlots(uid, dateStr, barberId, durationMin) {
     const isoLocal = `${dateStr}T${timeLabel}`;
     const startMs = parseIsoMs(isoLocal);
     if (!Number.isFinite(startMs)) continue;
-    if (startMs < nowMs - 5 * 60000) continue; // skip past slots today
+    if (startMs < minAllowedMs) continue; // block past slots and slots within minimum advance lead time
     const endMs = startMs + dur * 60000;
     const freeBarbers = [];
     for (const b of activeBarbers) {
@@ -1449,6 +1569,18 @@ const server = http.createServer(async (req, res) => {
           card_checkout_url: isProPlus ? safeCardUrl : '',
           client_can_pick_barber: s.client_can_pick_barber !== 0,
           show_unavailable_amenities: s.show_unavailable_amenities !== 0,
+          min_advance_min: Math.max(5, Math.min(1440, toInt(s.min_advance_min, 30))),
+          max_advance_days: Math.max(1, Math.min(365, toInt(s.max_advance_days, 365))),
+          prepay_rule_mode: ['nenhum', 'todos', 'selecionados'].includes(s.prepay_rule_mode) ? s.prepay_rule_mode : (s.client_prepay_required === 1 ? 'todos' : 'nenhum'),
+          client_can_cancel: s.client_can_cancel !== 0,
+          cancel_deadline_unit: ['minutes', 'hours', 'days'].includes(s.cancel_deadline_unit) ? s.cancel_deadline_unit : 'hours',
+          cancel_deadline_value: toInt(s.cancel_deadline_value, Math.max(1, toInt(s.cancel_notice_hours, 2))),
+          cancel_fee_enabled: s.cancel_fee_enabled === 1,
+          cancel_fee_type: s.cancel_fee_type === 'percent' ? 'percent' : 'fixed',
+          cancel_fee_cents: Math.max(0, toInt(s.cancel_fee_cents, 0)),
+          cancel_fee_pct: Math.max(0, Math.min(100, toInt(s.cancel_fee_pct, 0))),
+          daily_booking_limit: getPlanDailyBookingCap(ownerRow.plan).maxPerDay,
+          third_booking_requires_prepay: getPlanDailyBookingCap(ownerRow.plan).thirdRequiresPrepay,
           amenities
         },
         services,
@@ -1487,22 +1619,57 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/api/public/slots' && method === 'GET') {
       const s = resolvePublicShop(parsedUrl);
       if (!s) return sendJson(res, 404, { error: 'Barbearia não encontrada.' });
-      const dateStr = cleanStr(parsedUrl.searchParams.get('date') || new Date().toISOString().slice(0, 10), 10);
+      const win = getBookingWindowConfig(s.uid);
+      const dateStr = cleanStr(parsedUrl.searchParams.get('date') || win.todayStr, 10);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return sendJson(res, 400, { error: 'Data inválida.' });
       const barberId = toInt(parsedUrl.searchParams.get('barber_id'), 0);
       const durationMin = Math.max(10, Math.min(240, toInt(parsedUrl.searchParams.get('duration_min'), 30)));
       const slots = computeAvailableSlots(s.uid, dateStr, barberId, durationMin);
       const nextDays = [];
       if (!slots.some((sl) => sl.available)) {
-        const baseD = new Date(`${dateStr}T12:00:00`);
+        const startSearchDate = dateStr < win.todayStr ? win.todayStr : dateStr;
+        const baseD = new Date(`${startSearchDate}T12:00:00`);
         for (let i = 1; i <= 7; i++) {
           const d = new Date(baseD.getTime() + i * 86400000);
-          const ds = d.toISOString().slice(0, 10);
+          const ds = localDateStr(d);
           const sls = computeAvailableSlots(s.uid, ds, barberId, durationMin);
           if (sls.some((x) => x.available)) nextDays.push({ date: ds, free_count: sls.filter((x) => x.available).length });
         }
       }
-      return sendJson(res, 200, { ok: true, date: dateStr, slots, next_available_dates: nextDays });
+      return sendJson(res, 200, {
+        ok: true,
+        date: dateStr,
+        today: win.todayStr,
+        min_advance_min: win.minAdvanceMin,
+        max_advance_days: win.maxAdvanceDays,
+        slots,
+        next_available_dates: nextDays
+      });
+    }
+
+    if (pathname === '/api/public/client/prepay-status' && method === 'GET') {
+      const s = resolvePublicShop(parsedUrl);
+      if (!s) return sendJson(res, 404, { error: 'Barbearia não encontrada.' });
+      const phone = cleanStr(parsedUrl.searchParams.get('phone') || '', 30);
+      const email = cleanStr(parsedUrl.searchParams.get('email') || '', 120).toLowerCase();
+      const dateStr = cleanStr(parsedUrl.searchParams.get('date') || localDateStr(), 10);
+      const ownerRow = db.prepare('SELECT plan FROM users WHERE id = ?').get(s.uid) || { plan: 'free' };
+      const cap = getPlanDailyBookingCap(ownerRow.plan);
+      const { exempt, client } = findClientPrepayExemption(s.uid, phone, email);
+      const bookingsOnDate = countClientActiveBookingsOnDate(s.uid, dateStr, phone, email);
+      const mode = ['nenhum', 'todos', 'selecionados'].includes(s.prepay_rule_mode) ? s.prepay_rule_mode : (s.client_prepay_required === 1 ? 'todos' : 'nenhum');
+      const mustPrepayByRule = mode === 'todos' || (mode === 'selecionados' && !exempt);
+      const mustPrepayByThird = cap.thirdRequiresPrepay && bookingsOnDate >= 2;
+      return sendJson(res, 200, {
+        ok: true,
+        prepay_rule_mode: mode,
+        client_registered: Boolean(client),
+        prepay_exempt: exempt,
+        must_prepay: mustPrepayByRule || mustPrepayByThird,
+        must_prepay_reason: mustPrepayByThird ? 'third_slot_rule' : (mustPrepayByRule ? mode : 'none'),
+        bookings_on_date: bookingsOnDate,
+        daily_limit: cap.maxPerDay
+      });
     }
 
     if (pathname === '/api/public/book' && method === 'POST') {
@@ -1522,13 +1689,50 @@ const server = http.createServer(async (req, res) => {
       const clientEmail = cleanStr(body.client_email || (clientAcc && clientAcc.email), 120).toLowerCase();
       const clientBirthday = cleanStr(body.client_birthday || (clientAcc && clientAcc.birthday), 10);
       const scheduledAt = cleanStr(body.scheduled_at, 25);
-      const prepayMethod = body.prepay_method === 'pix' && s.pix_key ? 'pix' : 'na_barbearia';
+      const reqPayMethod = body.prepay_method === 'pix' ? 'pix' : (body.prepay_method === 'cartao' ? 'cartao' : 'na_barbearia');
+      const prepayMethod = reqPayMethod === 'pix' && s.pix_key ? 'pix' : (reqPayMethod === 'cartao' && s.card_checkout_url ? 'cartao' : 'na_barbearia');
 
       if (!clientName || clientPhone.replace(/\D/g, '').length < 8) {
         return sendJson(res, 400, { error: 'Informe seu nome e telefone/WhatsApp válidos para confirmar.' });
       }
       const startMs = parseIsoMs(scheduledAt);
       if (!Number.isFinite(startMs)) return sendJson(res, 400, { error: 'Data/horário inválido.' });
+      const win = getBookingWindowConfig(s.uid);
+      const schedDate = scheduledAt.slice(0, 10);
+      const nowMs = Date.now();
+      if (schedDate < win.todayStr || startMs < nowMs) {
+        return sendJson(res, 400, { error: 'Não é possível agendar em datas ou horários que já passaram.' });
+      }
+      if (schedDate > win.maxDateStr) {
+        return sendJson(res, 400, { error: `Agendamentos são permitidos com até ${win.maxAdvanceDays} dias de antecedência.` });
+      }
+      if (startMs < nowMs + win.minAdvanceMin * 60000) {
+        return sendJson(res, 400, { error: `Agendamentos online exigem pelo menos ${win.minAdvanceMin} minutos de antecedência para organização do barbeiro.` });
+      }
+
+      // Daily booking limit per plan + Prepayment rule enforcement
+      const ownerRow = db.prepare('SELECT plan FROM users WHERE id = ?').get(s.uid) || { plan: 'free' };
+      const cap = getPlanDailyBookingCap(ownerRow.plan);
+      const bookingsTodayCount = countClientActiveBookingsOnDate(s.uid, schedDate, clientPhone, clientEmail);
+      if (bookingsTodayCount >= cap.maxPerDay) {
+        return sendJson(res, 400, {
+          code: 'DAILY_LIMIT_REACHED',
+          error: `Limite de ${cap.maxPerDay} agendamento(s) por dia atingido para este telefone/conta.`
+        });
+      }
+      const { exempt } = findClientPrepayExemption(s.uid, clientPhone, clientEmail);
+      const prepayMode = ['nenhum', 'todos', 'selecionados'].includes(s.prepay_rule_mode) ? s.prepay_rule_mode : (s.client_prepay_required === 1 ? 'todos' : 'nenhum');
+      const mustPrepayByRule = prepayMode === 'todos' || (prepayMode === 'selecionados' && !exempt);
+      const mustPrepayByThird = cap.thirdRequiresPrepay && bookingsTodayCount >= 2;
+      const hasOnlinePayRail = Boolean((s.pix_key && s.pix_key.trim()) || (s.card_checkout_url && s.card_checkout_url.trim()));
+      if ((mustPrepayByRule || mustPrepayByThird) && prepayMethod === 'na_barbearia' && hasOnlinePayRail) {
+        const msg = mustPrepayByThird
+          ? 'Para o 3º agendamento no mesmo dia, o pagamento antecipado no ato da marcação é obrigatório.'
+          : (prepayMode === 'todos'
+            ? 'Esta barbearia exige pagamento antecipado no ato da marcação para todos os clientes.'
+            : 'Para concluir sua marcação, efetue o pagamento antecipado (apenas clientes autorizados pela barbearia podem pagar na hora).');
+        return sendJson(res, 400, { code: 'PREPAY_REQUIRED', error: msg });
+      }
 
       const svcs = serviceIds.map((id) => db.prepare('SELECT * FROM services WHERE id = ? AND uid = ? AND active = 1').get(id, s.uid)).filter(Boolean);
       if (!svcs.length) return sendJson(res, 404, { error: 'Serviço selecionado não encontrado.' });
@@ -1676,23 +1880,61 @@ const server = http.createServer(async (req, res) => {
       const body = await readJsonBody(req);
       const appt = db.prepare('SELECT * FROM appointments WHERE id = ?').get(aid);
       if (!appt) return sendJson(res, 404, { error: 'Agendamento não encontrado.' });
+      if (appt.status === 'concluido') return sendJson(res, 409, { error: 'Este atendimento já foi concluído.' });
+      if (appt.status === 'cancelado') return sendJson(res, 409, { error: 'Este agendamento já está cancelado.' });
+      const s = db.prepare('SELECT * FROM shop_settings WHERE uid = ?').get(appt.uid) || {};
+      const policy = getCancelPolicy(s);
+      if (!policy.canCancel) {
+        return sendJson(res, 403, { error: 'Cancelamentos online não estão habilitados por esta barbearia. Entre em contato diretamente com o estabelecimento.' });
+      }
       const clientAcc = getClientSessionAccount(req);
       const reqPhoneDigits = String(body.client_phone || (clientAcc && clientAcc.phone) || '').replace(/\D/g, '');
       const apptPhoneDigits = String(appt.client_phone || '').replace(/\D/g, '');
       if (reqPhoneDigits.length < 8 || !apptPhoneDigits.endsWith(reqPhoneDigits.slice(-8))) {
         return sendJson(res, 403, { error: 'Telefone não confere com o agendamento.' });
       }
-      db.prepare("UPDATE appointments SET status = 'cancelado', cancel_reason = 'Cancelado pelo cliente (web)', canceled_at = ? WHERE id = ? AND status != 'concluido'")
-        .run(nowIso(), aid);
+      const startMs = parseIsoMs(appt.scheduled_at);
+      const msUntilAppt = Number.isFinite(startMs) ? (startMs - Date.now()) : 0;
+      const withinFreeWindow = msUntilAppt >= policy.deadlineMs;
+      const feeCents = (!withinFreeWindow && policy.feeEnabled) ? computeCancelFeeCents(policy, appt.price_cents) : 0;
       const wasPaid = appt.prepay_status === 'pago_pix';
+      const ts = nowIso();
+      const cancelReason = feeCents > 0
+        ? `Cancelado pelo cliente fora do prazo (taxa R$ ${(feeCents / 100).toFixed(2).replace('.', ',')})`
+        : 'Cancelado pelo cliente (web)';
+      db.prepare("UPDATE appointments SET status = 'cancelado', cancel_reason = ?, canceled_at = ? WHERE id = ? AND status != 'concluido'")
+        .run(cancelReason, ts, aid);
+
+      let debtRecorded = false;
+      if (feeCents > 0 && !wasPaid) {
+        db.prepare(
+          `INSERT INTO client_cancel_debts (uid, client_id, appointment_id, client_name, client_phone, amount_cents, status, reason, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, 'pendente', ?, ?)`
+        ).run(appt.uid, appt.client_id || null, aid, appt.client_label || 'Cliente', appt.client_phone || '', feeCents, cancelReason, ts);
+        debtRecorded = true;
+        db.prepare(
+          `INSERT INTO owner_alerts (uid, kind, title, details, barber_id, read_flag, created_at) VALUES (?, 'cancel_debt', ?, ?, ?, 0, ?)`
+        ).run(appt.uid, `Taxa de cancelamento pendente: ${appt.client_label}`, `Cliente ${appt.client_label} (${appt.client_phone}) cancelou fora do prazo (${policy.deadlineLabel}). Débito vinculado: R$ ${(feeCents / 100).toFixed(2).replace('.', ',')}.`, appt.barber_id, ts);
+      }
+
+      const feeBrl = `R$ ${(feeCents / 100).toFixed(2).replace('.', ',')}`;
+      let msg = 'Agendamento cancelado gratuitamente com sucesso! O horário foi liberado.';
+      if (wasPaid && feeCents > 0) {
+        msg = `Agendamento cancelado fora do prazo (${policy.deadlineLabel}). Incide taxa de ${feeBrl}; compareça à barbearia com seu comprovante para conferência e reembolso do saldo restante.`;
+      } else if (wasPaid) {
+        msg = 'Agendamento cancelado dentro do prazo sem taxa. Por segurança, compareça à barbearia com seus dados e comprovante para conferência e reembolso direto com o responsável.';
+      } else if (debtRecorded) {
+        msg = `Agendamento cancelado fora do prazo (${policy.deadlineLabel}). Como não houve pagamento antecipado, a taxa de cancelamento de ${feeBrl} ficou vinculada ao seu cadastro (${appt.client_label} / ${appt.client_phone}) como débito pendente na barbearia.`;
+      }
       return sendJson(res, 200, {
         ok: true,
         id: aid,
         status: 'cancelado',
-        refund_notice: wasPaid,
-        message: wasPaid
-          ? 'Agendamento cancelado. Por segurança, agendamentos com pagamento antecipado não têm estorno automático online — compareça à barbearia com seus dados e comprovante para conferência e reembolso direto com o responsável.'
-          : 'Agendamento cancelado com sucesso.'
+        within_free_window: withinFreeWindow,
+        cancel_fee_cents: feeCents,
+        debt_recorded: debtRecorded,
+        refund_notice: wasPaid || debtRecorded,
+        message: msg
       });
     }
 
@@ -2106,30 +2348,19 @@ const server = http.createServer(async (req, res) => {
         .all(bs.uid, bs.barber_id, Date.now());
 
       // Read-Only Barber Schedule: ONLY this barber's appointments (NO fiado/debt info, NO edit capability)
+      const localToday = localDateStr();
       const barberApptsRaw = db
-        .prepare("SELECT a.id, a.client_label, COALESCE(s.name, 'Serviço') AS service_name, a.scheduled_at, a.duration_min, a.status FROM appointments a LEFT JOIN services s ON s.id = a.service_id WHERE a.uid = ? AND a.barber_id = ? AND substr(a.scheduled_at,1,10) >= ? AND a.status != 'cancelado' ORDER BY a.scheduled_at ASC LIMIT 80")
-        .all(bs.uid, bs.barber_id, today);
+        .prepare("SELECT a.id, a.client_label, COALESCE(s.name, 'Serviço') AS service_name, a.scheduled_at, a.duration_min, a.status, COALESCE(a.is_exclusive, 0) AS is_exclusive FROM appointments a LEFT JOIN services s ON s.id = a.service_id WHERE a.uid = ? AND a.barber_id = ? AND substr(a.scheduled_at,1,10) >= ? AND a.status != 'cancelado' ORDER BY a.scheduled_at ASC, a.id ASC LIMIT 80")
+        .all(bs.uid, bs.barber_id, localToday);
       const appointments_upcoming = barberApptsRaw.filter((a) => a.status !== 'concluido');
       const appointments_done = db
-        .prepare("SELECT a.id, a.client_label, COALESCE(s.name, 'Serviço') AS service_name, a.scheduled_at, a.duration_min, a.status FROM appointments a LEFT JOIN services s ON s.id = a.service_id WHERE a.uid = ? AND a.barber_id = ? AND a.status = 'concluido' ORDER BY a.scheduled_at DESC LIMIT 30")
+        .prepare("SELECT a.id, a.client_label, COALESCE(s.name, 'Serviço') AS service_name, a.scheduled_at, a.duration_min, a.status, COALESCE(a.is_exclusive, 0) AS is_exclusive FROM appointments a LEFT JOIN services s ON s.id = a.service_id WHERE a.uid = ? AND a.barber_id = ? AND a.status = 'concluido' ORDER BY a.scheduled_at DESC, a.id DESC LIMIT 30")
         .all(bs.uid, bs.barber_id);
 
-      // Read-Only Available Slots Today (based on shop open/close hours minus booked slots)
-      const sCfg = db.prepare('SELECT open_hour, close_hour FROM shop_settings WHERE uid = ?').get(bs.uid) || {};
-      const openH = Number(String(sCfg.open_hour || '09:00').split(':')[0]) || 9;
-      const closeH = Number(String(sCfg.close_hour || '20:00').split(':')[0]) || 20;
-      const bookedTodaySet = new Set(
-        appointments_upcoming
-          .filter((a) => String(a.scheduled_at || '').startsWith(today))
-          .map((a) => String(a.scheduled_at).slice(11, 16))
-      );
-      const available_slots_today = [];
-      for (let h = openH; h < closeH; h++) {
-        for (const m of [0, 30]) {
-          const slot = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
-          if (!bookedTodaySet.has(slot)) available_slots_today.push(slot);
-        }
-      }
+      // Read-Only Available Slots Today (strictly non-past & respecting minimum lead time)
+      const available_slots_today = computeAvailableSlots(bs.uid, localToday, bs.barber_id, 30)
+        .filter((sl) => sl.available)
+        .map((sl) => sl.time);
 
       return sendJson(res, 200, {
         ok: true,
@@ -2368,10 +2599,24 @@ const server = http.createServer(async (req, res) => {
         const cardUrl = rawCardUrl === '' || isSafePublicHttpsUrl(rawCardUrl) ? rawCardUrl : ((cur && cur.card_checkout_url) || '');
         const clientPrepayRequired = body.client_prepay_required !== undefined ? (body.client_prepay_required ? 1 : 0) : ((cur && cur.client_prepay_required) ? 1 : 0);
         const cancelNoticeHours = body.cancel_notice_hours !== undefined ? Math.max(1, Math.min(72, toInt(body.cancel_notice_hours, 5))) : ((cur && cur.cancel_notice_hours) || 5);
+        const minAdvanceMin = body.min_advance_min !== undefined ? Math.max(5, Math.min(1440, toInt(body.min_advance_min, 30))) : Math.max(5, toInt(cur && cur.min_advance_min, 30));
+        const prepayRuleMode = ['nenhum', 'todos', 'selecionados'].includes(body.prepay_rule_mode)
+          ? body.prepay_rule_mode
+          : (body.client_prepay_required !== undefined ? (clientPrepayRequired ? 'todos' : 'nenhum') : ((cur && cur.prepay_rule_mode) || (clientPrepayRequired ? 'todos' : 'nenhum')));
+        const clientCanCancel = body.client_can_cancel !== undefined ? (body.client_can_cancel ? 1 : 0) : ((cur && cur.client_can_cancel !== undefined) ? cur.client_can_cancel : 1);
+        const cancelDeadlineUnit = ['minutes', 'hours', 'days'].includes(body.cancel_deadline_unit) ? body.cancel_deadline_unit : ((cur && cur.cancel_deadline_unit) || 'hours');
+        const rawCancelVal = body.cancel_deadline_value !== undefined ? toInt(body.cancel_deadline_value, 2) : toInt(cur && cur.cancel_deadline_value, 2);
+        const cancelDeadlineValue = cancelDeadlineUnit === 'days'
+          ? Math.max(1, Math.min(3, rawCancelVal))
+          : (cancelDeadlineUnit === 'minutes' ? Math.max(30, Math.min(180, rawCancelVal)) : Math.max(1, Math.min(10, rawCancelVal)));
+        const cancelFeeEnabled = body.cancel_fee_enabled !== undefined ? (body.cancel_fee_enabled ? 1 : 0) : ((cur && cur.cancel_fee_enabled) ? 1 : 0);
+        const cancelFeeType = body.cancel_fee_type === 'percent' ? 'percent' : (body.cancel_fee_type === 'fixed' ? 'fixed' : ((cur && cur.cancel_fee_type) || 'fixed'));
+        const cancelFeeCents = body.cancel_fee_cents !== undefined ? Math.max(0, toInt(body.cancel_fee_cents, 0)) : Math.max(0, toInt(cur && cur.cancel_fee_cents, 0));
+        const cancelFeePct = body.cancel_fee_pct !== undefined ? Math.max(0, Math.min(100, toInt(body.cancel_fee_pct, 0))) : Math.max(0, Math.min(100, toInt(cur && cur.cancel_fee_pct, 0)));
         const ts = nowIso();
         db.prepare(
-          `UPDATE shop_settings SET shop_name=?, phone=?, address=?, pix_key=?, pix_merchant_name=?, pix_city=?, loyalty_target=?, theme=?, open_hour=?, close_hour=?, logo_data_url=?, brand_highlight_color=?, owner_whatsapp=?, whatsapp_webhook_url=?, public_slug=?, amenities_json=?, show_unavailable_amenities=?, client_show_prices=?, client_prepay_enabled=?, client_prepay_required=?, cancel_notice_hours=?, client_can_pick_barber=?, card_gateway_provider=?, card_checkout_url=?, owner_is_barber=?, whatsapp_greeting_msg=?, profit_calc_basis=?, profit_deduct_commissions=?, updated_at=? WHERE uid=?`
-        ).run(shopName, phone, address, pixKey, pixMerchant, pixCity, loyaltyTarget, theme, openHour, closeHour, logoData, brandColor, ownerWa, waWebhook, publicSlug, amenitiesJson, showUnavailAm, clientShowPrices, clientPrepay, clientPrepayRequired, cancelNoticeHours, clientCanPickBarber, cardProvider, cardUrl, ownerIsBarber, waGreeting, profitBasis, profitDeductComm, ts, uid);
+          `UPDATE shop_settings SET shop_name=?, phone=?, address=?, pix_key=?, pix_merchant_name=?, pix_city=?, loyalty_target=?, theme=?, open_hour=?, close_hour=?, logo_data_url=?, brand_highlight_color=?, owner_whatsapp=?, whatsapp_webhook_url=?, public_slug=?, amenities_json=?, show_unavailable_amenities=?, client_show_prices=?, client_prepay_enabled=?, client_prepay_required=?, cancel_notice_hours=?, min_advance_min=?, prepay_rule_mode=?, client_can_cancel=?, cancel_deadline_unit=?, cancel_deadline_value=?, cancel_fee_enabled=?, cancel_fee_type=?, cancel_fee_cents=?, cancel_fee_pct=?, client_can_pick_barber=?, card_gateway_provider=?, card_checkout_url=?, owner_is_barber=?, whatsapp_greeting_msg=?, profit_calc_basis=?, profit_deduct_commissions=?, updated_at=? WHERE uid=?`
+        ).run(shopName, phone, address, pixKey, pixMerchant, pixCity, loyaltyTarget, theme, openHour, closeHour, logoData, brandColor, ownerWa, waWebhook, publicSlug, amenitiesJson, showUnavailAm, clientShowPrices, clientPrepay, prepayRuleMode !== 'nenhum' ? 1 : 0, cancelNoticeHours, minAdvanceMin, prepayRuleMode, clientCanCancel, cancelDeadlineUnit, cancelDeadlineValue, cancelFeeEnabled, cancelFeeType, cancelFeeCents, cancelFeePct, clientCanPickBarber, cardProvider, cardUrl, ownerIsBarber, waGreeting, profitBasis, profitDeductComm, ts, uid);
         db.prepare('UPDATE users SET shop_name = ? WHERE id = ?').run(shopName, uid);
         if (ownerIsBarber) {
           const hasOwnerBarber = db.prepare('SELECT id FROM barbers WHERE uid = ? AND lower(name) = lower(?) AND active = 1').get(uid, user.name);
@@ -2813,14 +3058,23 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, { ok: true });
       }
 
-      // --- CLIENTS (with created_at, cut history, pending payments & Free limit) ---
+      // --- CLIENTS (with created_at, cut history, pending payments, cancel debts & prepay authorization) ---
       if (pathname === '/api/clients' && method === 'GET') {
         const q = cleanStr(parsedUrl.searchParams.get('q') || '', 80);
         const rows = q
           ? db.prepare('SELECT * FROM clients WHERE uid = ? AND (name LIKE ? OR phone LIKE ?) ORDER BY id DESC').all(uid, `%${q}%`, `%${q}%`)
           : db.prepare('SELECT * FROM clients WHERE uid = ? ORDER BY id DESC').all(uid);
         const pendStmt = db.prepare("SELECT COALESCE(SUM(total_cents), 0) AS c FROM sales WHERE uid = ? AND client_id = ? AND payment_status = 'pendente'");
-        return sendJson(res, 200, { ok: true, clients: rows.map((c) => ({ ...c, pending_cents: pendStmt.get(uid, c.id).c })) });
+        const debtStmt = db.prepare("SELECT COALESCE(SUM(amount_cents), 0) AS c FROM client_cancel_debts WHERE uid = ? AND status = 'pendente' AND (client_id = ? OR (? != '' AND replace(replace(replace(replace(client_phone, ' ', ''), '-', ''), '(', ''), ')', '') LIKE ?))");
+        return sendJson(res, 200, {
+          ok: true,
+          clients: rows.map((c) => {
+            const dig = String(c.phone || '').replace(/\D/g, '');
+            const cancelDebt = debtStmt.get(uid, c.id, dig, dig.length >= 8 ? `%${dig.slice(-8)}` : '__NONE__').c || 0;
+            return { ...c, pending_cents: pendStmt.get(uid, c.id).c, cancel_debt_cents: cancelDebt };
+          }),
+          cancel_debts: db.prepare("SELECT * FROM client_cancel_debts WHERE uid = ? AND status = 'pendente' ORDER BY id DESC LIMIT 50").all(uid)
+        });
       }
       if (pathname === '/api/clients' && method === 'POST') {
         const cliCount = db.prepare('SELECT COUNT(*) AS c FROM clients WHERE uid = ?').get(uid).c;
@@ -2830,9 +3084,26 @@ const server = http.createServer(async (req, res) => {
         const body = await readJsonBody(req);
         const name = cleanStr(body.name, 80);
         if (!name) return sendJson(res, 400, { error: 'Nome do cliente é obrigatório.' });
-        const info = db.prepare('INSERT INTO clients (uid, name, phone, notes, loyalty_points, total_visits, created_at) VALUES (?, ?, ?, ?, 0, 0, ?)')
-          .run(uid, name, cleanStr(body.phone, 30), cleanStr(body.notes, 240), nowIso());
+        const allowWithoutPrepay = body.allow_booking_without_prepay ? 1 : 0;
+        const info = db.prepare('INSERT INTO clients (uid, name, phone, notes, allow_booking_without_prepay, loyalty_points, total_visits, created_at) VALUES (?, ?, ?, ?, ?, 0, 0, ?)')
+          .run(uid, name, cleanStr(body.phone, 30), cleanStr(body.notes, 240), allowWithoutPrepay, nowIso());
         return sendJson(res, 201, { ok: true, client: db.prepare('SELECT * FROM clients WHERE id = ?').get(Number(info.lastInsertRowid)) });
+      }
+      const cliPrepayAuthMatch = pathname.match(/^\/api\/clients\/(\d+)\/prepay-auth$/);
+      if (cliPrepayAuthMatch && method === 'PUT') {
+        const cid = Number(cliPrepayAuthMatch[1]);
+        const body = await readJsonBody(req);
+        const allow = body.allow_booking_without_prepay ? 1 : 0;
+        const r = db.prepare('UPDATE clients SET allow_booking_without_prepay = ? WHERE id = ? AND uid = ?').run(allow, cid, uid);
+        if (!r.changes) return sendJson(res, 404, { error: 'Cliente não encontrado.' });
+        return sendJson(res, 200, { ok: true, id: cid, allow_booking_without_prepay: allow });
+      }
+      const debtPayMatch = pathname.match(/^\/api\/clients\/cancel-debts\/(\d+)\/pay$/);
+      if (debtPayMatch && method === 'POST') {
+        const did = Number(debtPayMatch[1]);
+        const r = db.prepare("UPDATE client_cancel_debts SET status = 'pago', paid_at = ? WHERE id = ? AND uid = ? AND status = 'pendente'").run(nowIso(), did, uid);
+        if (!r.changes) return sendJson(res, 404, { error: 'Débito de cancelamento não encontrado ou já quitado.' });
+        return sendJson(res, 200, { ok: true, id: did, status: 'pago' });
       }
       const cliHistMatch = pathname.match(/^\/api\/clients\/(\d+)\/history$/);
       if (cliHistMatch && method === 'GET') {
@@ -2873,7 +3144,7 @@ const server = http.createServer(async (req, res) => {
         const params = [uid];
         if (dateFilter) { sql += ' AND substr(a.scheduled_at, 1, 10) = ?'; params.push(dateFilter); }
         if (barberFilter > 0) { sql += ' AND a.barber_id = ?'; params.push(barberFilter); }
-        sql += ' ORDER BY a.scheduled_at ASC';
+        sql += ' ORDER BY a.scheduled_at ASC, a.id ASC';
         const rows = db.prepare(sql).all(...params);
         const settings = db.prepare('SELECT shop_name, owner_whatsapp FROM shop_settings WHERE uid = ?').get(uid);
         const shopLabel = (settings && settings.shop_name) || user.shop_name;
@@ -2896,7 +3167,9 @@ const server = http.createServer(async (req, res) => {
         const body = await readJsonBody(req);
         const barberId = toInt(body.barber_id, 0);
         const serviceId = toInt(body.service_id, 0);
-        const scheduledAt = cleanStr(body.scheduled_at, 25);
+        const isExclusive = Boolean(body.is_exclusive);
+        const isImmediate = Boolean(body.immediate) || (isExclusive && !cleanStr(body.scheduled_at, 25));
+        const scheduledAt = isImmediate ? localDateTimeStr() : cleanStr(body.scheduled_at, 25);
         const barber = db.prepare('SELECT * FROM barbers WHERE id = ? AND uid = ? AND active = 1').get(barberId, uid);
         const service = db.prepare('SELECT * FROM services WHERE id = ? AND uid = ?').get(serviceId, uid);
         if (!barber || !service) return sendJson(res, 404, { error: 'Barbeiro ativo ou serviço não encontrado.' });
@@ -2910,22 +3183,61 @@ const server = http.createServer(async (req, res) => {
         }
         const startMs = parseIsoMs(scheduledAt);
         if (!Number.isFinite(startMs)) return sendJson(res, 400, { error: 'Data/hora inválida.' });
+
+        const win = getBookingWindowConfig(uid);
+        const schedDate = scheduledAt.slice(0, 10);
+        const nowMs = Date.now();
+        if (schedDate < win.todayStr) {
+          return sendJson(res, 400, { error: 'Não é possível registrar agendamentos em datas retroativas.' });
+        }
+        if (schedDate > win.maxDateStr) {
+          return sendJson(res, 400, { error: `Agendamentos são permitidos com até ${win.maxAdvanceDays} dias de antecedência.` });
+        }
+        if (!isExclusive) {
+          if (startMs < nowMs) {
+            return sendJson(res, 400, { error: 'Não é possível agendar em um horário que já passou.' });
+          }
+          if (startMs < nowMs + win.minAdvanceMin * 60000) {
+            return sendJson(res, 400, {
+              error: `Agendamentos normais exigem pelo menos ${win.minAdvanceMin} min de antecedência. Para atender agora, use "Atendimento Exclusivo (Agora)".`
+            });
+          }
+        } else {
+          // Strict 1-at-a-time exclusive rule
+          const activeExclusive = db
+            .prepare("SELECT id, client_label FROM appointments WHERE uid = ? AND is_exclusive = 1 AND status = 'em_execucao' LIMIT 1")
+            .get(uid);
+          if (activeExclusive) {
+            return sendJson(res, 409, {
+              code: 'EXCLUSIVE_IN_PROGRESS',
+              error: `Já existe um atendimento exclusivo em execução (${activeExclusive.client_label}). Finalize ou cancele o atual antes de iniciar outro.`
+            });
+          }
+          if (!isImmediate && startMs < nowMs - 60000) {
+            return sendJson(res, 400, { error: 'Horário retroativo não permitido mesmo em atendimento exclusivo.' });
+          }
+        }
+
         const durationMin = Math.max(5, toInt(body.duration_min, service.duration_min));
         const priceCents = body.price_cents !== undefined ? Math.max(0, toInt(body.price_cents, service.price_cents)) : service.price_cents;
-        const conflict = hasBarberConflict(uid, barberId, startMs, startMs + durationMin * 60000);
-        if (conflict.conflict) {
-          return sendJson(res, 409, {
-            error: conflict.type === 'block' ? `Horário bloqueado para ${barber.name}: ${conflict.reason}.` : `Conflito de horário: ${barber.name} já tem atendimento nesse intervalo.`,
-            conflict
-          });
+        if (!isExclusive) {
+          const conflict = hasBarberConflict(uid, barberId, startMs, startMs + durationMin * 60000);
+          if (conflict.conflict) {
+            return sendJson(res, 409, {
+              error: conflict.type === 'block' ? `Horário bloqueado para ${barber.name}: ${conflict.reason}.` : `Conflito de horário: ${barber.name} já tem atendimento nesse intervalo.`,
+              conflict
+            });
+          }
         }
+        const initialStatus = isExclusive ? 'em_execucao' : 'agendado';
+        const bookedVia = isExclusive ? 'exclusivo_gerente' : 'painel';
         const info = db
           .prepare(
-            `INSERT INTO appointments (uid, barber_id, client_id, client_label, client_phone, service_id, scheduled_at, duration_min, price_cents, commission_pct, status, notes, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'agendado', ?, ?)`
+            `INSERT INTO appointments (uid, barber_id, client_id, client_label, client_phone, service_id, scheduled_at, duration_min, price_cents, commission_pct, status, is_exclusive, booked_via, notes, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
           )
-          .run(uid, barberId, clientId, clientLabel, clientPhone, serviceId, scheduledAt, durationMin, priceCents, barber.commission_pct, cleanStr(body.notes, 200), nowIso());
-        dispatchOptionalWhatsappWebhook(uid, 'appointment_created', { barber: barber.name, client: clientLabel, service: service.name, scheduled_at: scheduledAt });
+          .run(uid, barberId, clientId, clientLabel, clientPhone, serviceId, scheduledAt, durationMin, priceCents, barber.commission_pct, initialStatus, isExclusive ? 1 : 0, bookedVia, cleanStr(body.notes, 200), nowIso());
+        dispatchOptionalWhatsappWebhook(uid, 'appointment_created', { barber: barber.name, client: clientLabel, service: service.name, scheduled_at: scheduledAt, is_exclusive: isExclusive });
         return sendJson(res, 201, { ok: true, appointment: db.prepare('SELECT * FROM appointments WHERE id = ?').get(Number(info.lastInsertRowid)) });
       }
 
@@ -2949,9 +3261,14 @@ const server = http.createServer(async (req, res) => {
           const clientName = cli ? cli.name : appt.client_label || 'Cliente Avulso';
           const commissionCents = Math.round((appt.price_cents * appt.commission_pct) / 100);
           const ts = nowIso();
+          const startMs = parseIsoMs(appt.scheduled_at);
+          const advancedEarly = Number.isFinite(startMs) && Date.now() < startMs;
+          const updatedNotes = advancedEarly && !String(appt.notes || '').includes('[Adiantado]')
+            ? `${appt.notes ? appt.notes + ' · ' : ''}[Adiantado — horário liberado]`
+            : (appt.notes || '');
 
-          db.prepare("UPDATE appointments SET status = 'concluido', commission_cents = ?, completed_at = ? WHERE id = ? AND uid = ?")
-            .run(commissionCents, ts, apptId, uid);
+          db.prepare("UPDATE appointments SET status = 'concluido', commission_cents = ?, notes = ?, completed_at = ? WHERE id = ? AND uid = ?")
+            .run(commissionCents, updatedNotes, ts, apptId, uid);
 
           // Mirror into sales so Barber Portal & Commission Balances stay 100% unified!
           const saleInfo = db
@@ -2995,9 +3312,16 @@ const server = http.createServer(async (req, res) => {
       const markDoneMatch = pathname.match(/^\/api\/appointments\/(\d+)\/mark-done$/);
       if (markDoneMatch && method === 'POST') {
         const aid = Number(markDoneMatch[1]);
-        const r = db.prepare("UPDATE appointments SET status = 'concluido' WHERE id = ? AND uid = ?").run(aid, uid);
-        if (!r.changes) return sendJson(res, 404, { error: 'Agendamento não encontrado.' });
-        return sendJson(res, 200, { ok: true, id: aid, status: 'concluido' });
+        const appt = db.prepare('SELECT * FROM appointments WHERE id = ? AND uid = ?').get(aid, uid);
+        if (!appt) return sendJson(res, 404, { error: 'Agendamento não encontrado.' });
+        const startMs = parseIsoMs(appt.scheduled_at);
+        const advancedEarly = Number.isFinite(startMs) && Date.now() < startMs;
+        const newNotes = advancedEarly && !String(appt.notes || '').includes('[Adiantado]')
+          ? `${appt.notes ? appt.notes + ' · ' : ''}[Adiantado — horário liberado]`
+          : (appt.notes || '');
+        db.prepare("UPDATE appointments SET status = 'concluido', notes = ?, completed_at = ? WHERE id = ? AND uid = ?")
+          .run(newNotes, nowIso(), aid, uid);
+        return sendJson(res, 200, { ok: true, id: aid, status: 'concluido', advanced_early: advancedEarly, slot_released: advancedEarly });
       }
 
       const cancelMatch = pathname.match(/^\/api\/appointments\/(\d+)\/cancel$/);

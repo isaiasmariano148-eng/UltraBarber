@@ -1,6 +1,13 @@
 (function () {
   'use strict';
 
+  function todayLocalStr(offsetDays = 0) {
+    const d = new Date();
+    if (offsetDays) d.setDate(d.getDate() + offsetDays);
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  }
+
   const state = {
     shop: null,
     services: [],
@@ -11,15 +18,18 @@
     booking: {
       serviceIds: [],
       barberId: 0,
-      date: new Date().toISOString().slice(0, 10),
+      date: todayLocalStr(),
       scheduledAt: '',
       slots: [],
       nextDates: [],
       prepayMethod: 'na_barbearia',
       clientName: '',
       clientPhone: '',
-      conflictMsg: ''
+      conflictMsg: '',
+      prepayStatus: null
     },
+    alarmEnabled: localStorage.getItem('ub_cli_alarm_enabled') !== '0',
+    alarmTimer: null,
     marqueePaused: false,
     marqueeRaf: null
   };
@@ -322,7 +332,7 @@
   async function openBookingFlow(serviceIds, preferredBarberId = 0) {
     state.booking.serviceIds = [...serviceIds];
     state.booking.barberId = preferredBarberId || 0;
-    state.booking.date = new Date().toISOString().slice(0, 10);
+    state.booking.date = todayLocalStr();
     state.booking.scheduledAt = '';
     state.booking.conflictMsg = '';
     state.booking.prepayMethod = state.shop?.client_prepay_required ? 'pix' : 'na_barbearia';
@@ -346,6 +356,43 @@
       .filter(Boolean);
   }
 
+  function buildCancelPolicyText() {
+    const s = state.shop || {};
+    if (s.client_can_cancel === false) {
+      return 'Cancelamentos online não estão habilitados por esta barbearia. Em caso de imprevisto, entre em contato diretamente pelo WhatsApp.';
+    }
+    const unit = s.cancel_deadline_unit || 'hours';
+    const val = Number(s.cancel_deadline_value || s.cancel_notice_hours || 2);
+    const deadlineTxt = unit === 'days' ? `${val} dia(s)` : (unit === 'minutes' ? `${val} minutos` : `${val} hora(s)`);
+    if (!s.cancel_fee_enabled) {
+      return `Você pode cancelar em até ${deadlineTxt} antes do horário de forma totalmente gratuita, sem pagar nenhuma taxa.`;
+    }
+    const feeTxt = s.cancel_fee_type === 'percent'
+      ? `${Number(s.cancel_fee_pct || 0)}% do valor do serviço`
+      : brl(s.cancel_fee_cents || 0);
+    return `Cancelamento gratuito até ${deadlineTxt} antes do horário. Após esse prazo, incide taxa de ${feeTxt} (se não houver pagamento antecipado, a taxa fica vinculada ao seu nome e celular como débito na barbearia).`;
+  }
+
+  async function refreshPrepayStatusForBooking() {
+    if (!state.shop || isPreview) return;
+    const phone = state.booking.clientPhone || (state.client && state.client.phone) || '';
+    const email = (state.client && state.client.email) || '';
+    const qp = new URLSearchParams({
+      uid: String(state.shop.uid),
+      phone,
+      email,
+      date: state.booking.date
+    });
+    const r = await api(`/api/public/client/prepay-status?${qp.toString()}`);
+    if (r.ok) {
+      state.booking.prepayStatus = r.data;
+      if (r.data.must_prepay && state.booking.prepayMethod === 'na_barbearia') {
+        if (state.shop.client_prepay_enabled) state.booking.prepayMethod = 'pix';
+        else if (state.shop.client_card_enabled) state.booking.prepayMethod = 'cartao';
+      }
+    }
+  }
+
   async function loadSlotsAndRenderBooking() {
     const svcs = getSelectedServices();
     const totalDur = svcs.reduce((acc, s) => acc + s.duration_min, 0) || 30;
@@ -355,7 +402,10 @@
       barber_id: String(state.booking.barberId || 0),
       duration_min: String(totalDur)
     });
-    const r = await api(`/api/public/slots?${qp.toString()}`);
+    const [r] = await Promise.all([
+      api(`/api/public/slots?${qp.toString()}`),
+      refreshPrepayStatusForBooking()
+    ]);
     if (r.ok) {
       state.booking.slots = r.data.slots || [];
       state.booking.nextDates = r.data.next_available_dates || [];
@@ -382,6 +432,10 @@
 
     const availSlots = state.booking.slots || [];
     const hasAnyFree = availSlots.some((sl) => sl.available);
+    const minAdvMin = Number(state.shop?.min_advance_min ?? 30);
+    const maxAdvDays = Number(state.shop?.max_advance_days ?? 365);
+    const minDateStr = todayLocalStr(0);
+    const maxDateStr = todayLocalStr(maxAdvDays);
 
     const body = $('bookingModalBody');
     body.innerHTML = `
@@ -422,11 +476,11 @@
       <div class="field-group">
         <label class="field-label">Dia do atendimento</label>
         <div class="chips-row" style="margin-bottom:8px;">${dayPills.join('')}</div>
-        <input type="date" id="bookingDateInput" class="field-input" value="${esc(state.booking.date)}" min="${new Date().toISOString().slice(0, 10)}" />
+        <input type="date" id="bookingDateInput" class="field-input" value="${esc(state.booking.date)}" min="${minDateStr}" max="${maxDateStr}" />
       </div>
 
       <div class="field-group">
-        <label class="field-label">Horários disponíveis em tempo real</label>
+        <label class="field-label">Horários disponíveis em tempo real <small style="color:#93a1b8;font-weight:500;">(antecedência mín. ${minAdvMin} min)</small></label>
         ${hasAnyFree ? `
           <div class="slots-grid">
             ${availSlots.map((sl) => `
@@ -455,19 +509,32 @@
         <input type="tel" inputmode="numeric" id="bkClientPhone" class="field-input" placeholder="(32) 99999-9999" maxlength="15" value="${esc(formatBrPhone(state.booking.clientPhone))}" />
       </div>
 
-      ${state.shop.client_prepay_enabled || state.shop.client_card_enabled ? `
+      ${(() => {
+        const ps = state.booking.prepayStatus;
+        const mustPrepay = Boolean(ps ? ps.must_prepay : state.shop.client_prepay_required);
+        const hasOnline = Boolean(state.shop.client_prepay_enabled || state.shop.client_card_enabled);
+        const reasonTxt = ps && ps.must_prepay_reason === 'third_slot_rule'
+          ? '3ª marcação no mesmo dia: pagamento antecipado obrigatório.'
+          : (ps && ps.prepay_exempt
+            ? '✓ Você está autorizado pela barbearia a agendar sem pagamento antecipado.'
+            : (mustPrepay ? 'Pagamento antecipado obrigatório no ato da marcação.' : ''));
+        return `
         <div class="field-group">
-          <label class="field-label">Como prefere pagar?${state.shop.client_prepay_required ? ' <span style="color:#fde68a;">(Pagamento prévio obrigatório)</span>' : ''}</label>
-          <div class="chips-row">
-            ${!state.shop.client_prepay_required ? `<button type="button" class="chip ${state.booking.prepayMethod === 'na_barbearia' ? 'active' : ''}" data-pick-pay="na_barbearia">Pagar na barbearia</button>` : ''}
-            ${state.shop.client_prepay_enabled ? `<button type="button" class="chip ${state.booking.prepayMethod === 'pix' ? 'active' : ''}" data-pick-pay="pix">⚡ Pagar agora (Pix)</button>` : ''}
-            ${state.shop.client_card_enabled ? `<button type="button" class="chip ${state.booking.prepayMethod === 'cartao' ? 'active' : ''}" data-pick-pay="cartao">💳 Pagar agora (Cartão)</button>` : ''}
-          </div>
+          ${hasOnline ? `
+            <label class="field-label">Como prefere pagar?${mustPrepay ? ' <span style="color:#fde68a;">(Pagamento antecipado obrigatório)</span>' : ''}</label>
+            <div class="chips-row">
+              ${!mustPrepay ? `<button type="button" class="chip ${state.booking.prepayMethod === 'na_barbearia' ? 'active' : ''}" data-pick-pay="na_barbearia">Pagar na barbearia</button>` : ''}
+              ${state.shop.client_prepay_enabled ? `<button type="button" class="chip ${state.booking.prepayMethod === 'pix' ? 'active' : ''}" data-pick-pay="pix">⚡ Pagar agora (Pix)</button>` : ''}
+              ${state.shop.client_card_enabled ? `<button type="button" class="chip ${state.booking.prepayMethod === 'cartao' ? 'active' : ''}" data-pick-pay="cartao">💳 Pagar agora (Cartão)</button>` : ''}
+            </div>
+          ` : ''}
+          ${reasonTxt ? `<div style="font-size:11.5px;color:${ps && ps.prepay_exempt ? '#6ee7b7' : '#fde68a'};margin-top:6px;">${esc(reasonTxt)}</div>` : ''}
           <div style="font-size:11px;color:#93a1b8;margin-top:6px;">
-            * Política de cancelamento: para cancelamentos com devolução, avise com pelo menos <strong>${state.shop.cancel_notice_hours || 5} horas</strong> de antecedência.
+            * Política de cancelamento: ${esc(buildCancelPolicyText())}
           </div>
-        </div>
-      ` : ''}
+          ${state.shop.daily_booking_limit ? `<div style="font-size:11px;color:#93a1b8;margin-top:3px;">* Limite por dia: até ${state.shop.daily_booking_limit} agendamento(s) por cliente.${ps ? ` (${ps.bookings_on_date}/${ps.daily_limit} usado(s) nesta data)` : ''}</div>` : ''}
+        </div>`;
+      })()}
 
       <button type="button" class="btn-primary-full" id="btnConfirmBooking" ${!state.booking.scheduledAt ? 'disabled' : ''}>
         Confirmar Agendamento${state.booking.scheduledAt ? ` • ${state.booking.scheduledAt.slice(11, 16)}` : ''}
@@ -489,6 +556,14 @@
         phoneInp.value = formatted;
         state.booking.clientPhone = formatted;
         localStorage.setItem('ub_cli_phone', formatted);
+        const dig = formatted.replace(/\D/g, '');
+        if (dig.length >= 10) {
+          clearTimeout(phoneInp._psT);
+          phoneInp._psT = setTimeout(async () => {
+            await refreshPrepayStatusForBooking();
+            renderBookingModal();
+          }, 350);
+        }
       });
     }
 
@@ -517,7 +592,25 @@
     });
     const dateInp = $('bookingDateInput');
     if (dateInp) {
-      dateInp.onchange = () => { if (dateInp.value) { state.booking.date = dateInp.value; state.booking.scheduledAt = ''; state.booking.conflictMsg = ''; loadSlotsAndRenderBooking(); } };
+      dateInp.onchange = () => {
+        if (!dateInp.value) return;
+        const todayS = todayLocalStr(0);
+        const maxS = todayLocalStr(Number(state.shop?.max_advance_days ?? 365));
+        if (dateInp.value < todayS) {
+          dateInp.value = todayS;
+          state.booking.date = todayS;
+          toast('Datas que já passaram não estão disponíveis para agendamento.');
+        } else if (dateInp.value > maxS) {
+          dateInp.value = maxS;
+          state.booking.date = maxS;
+          toast('Data ajustada para o limite máximo de antecedência.');
+        } else {
+          state.booking.date = dateInp.value;
+        }
+        state.booking.scheduledAt = '';
+        state.booking.conflictMsg = '';
+        loadSlotsAndRenderBooking();
+      };
     }
     body.querySelectorAll('[data-pick-slot]').forEach((b) => {
       b.onclick = () => {
@@ -585,6 +678,8 @@
   function renderBookingSuccess(res) {
     const a = res.appointment;
     const pix = res.pix;
+    saveLocalClientBooking(a);
+    renderMyUpcomingBookings();
     $('bookingModalTitle').textContent = 'Agendamento Confirmado!';
     $('bookingModalBody').innerHTML = `
       <div class="alert-box alert-ok">
@@ -595,6 +690,9 @@
 
       ${pix ? `
         <div style="text-align:center;margin-bottom:14px;">
+          <div id="pixVerifyBadge" class="alert-box alert-warn" style="margin-bottom:8px;font-size:12px;">
+            ⏳ <strong>Verificação de Pagamento Pendente:</strong> realize o Pix abaixo e clique em <em>"Enviar Comprovante / Já paguei o Pix"</em> para confirmar o recebimento junto à barbearia.
+          </div>
           <div style="font-size:13px;font-weight:700;margin-bottom:4px;">Pagamento via Pix (${brl(pix.amount_cents)})</div>
           <div style="font-size:11.5px;color:#fde68a;margin-bottom:4px;">⏱ Efetue o pagamento em até <strong>15 minutos</strong> para garantir sua vaga.</div>
           <div style="font-size:11.5px;color:#93a1b8;margin-bottom:8px;">Direto para a conta de ${esc(pix.recipient)}</div>
@@ -664,7 +762,12 @@
         const cr = await api(`/api/public/book/${a.id}/confirm-pix`, { method: 'POST', body: JSON.stringify({ receipt_img: receiptImgData }) });
         if (cr.ok) {
           toast(cr.data.has_receipt_img ? 'Comprovante anexado e enviado à barbearia!' : 'Pagamento Pix registrado!');
-          $('btnMarkPixPaid').textContent = 'Pago via Pix • Comprovante Enviado ✓';
+          const vb = $('pixVerifyBadge');
+          if (vb) {
+            vb.className = 'alert-box alert-ok';
+            vb.innerHTML = '✅ <strong>Pagamento Confirmado e Recebido pela Barbearia!</strong> Sua vaga está 100% garantida.';
+          }
+          $('btnMarkPixPaid').textContent = 'Pago via Pix • Confirmado ✓';
           $('btnMarkPixPaid').disabled = true;
         }
       };
@@ -835,7 +938,7 @@
           </div>
           <div style="display:flex;gap:8px;margin-top:8px;">
             <button type="button" class="icon-action-btn" data-repeat-hist="${h.service_id}" data-repeat-barber="${h.barber_id}">Repetir (${brl(h.current_price_cents)})</button>
-            ${h.status === 'agendado' ? `<button type="button" class="icon-action-btn" style="border-color:rgba(239,68,68,0.4);color:#fca5a5;background:rgba(239,68,68,0.1);" data-cancel-hist="${h.id}">Cancelar</button>` : ''}
+            ${h.status === 'agendado' && state.shop?.client_can_cancel !== false ? `<button type="button" class="icon-action-btn" style="border-color:rgba(239,68,68,0.4);color:#fca5a5;background:rgba(239,68,68,0.1);" data-cancel-hist="${h.id}">Cancelar</button>` : ''}
           </div>
         </div>
       `).join('');
@@ -872,6 +975,172 @@
       state.history = [];
     }
     renderClientAccess();
+    renderMyUpcomingBookings();
+  }
+
+  // --- Client-Only Upcoming Bookings + Sound Alarm (60min & 30min before appointment) ---
+  function getLocalBookingsKey() {
+    return `ub_my_bookings_${state.shop?.uid || 0}`;
+  }
+
+  function loadLocalClientBookings() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(getLocalBookingsKey()) || '[]');
+      return Array.isArray(raw) ? raw : [];
+    } catch { return []; }
+  }
+
+  function saveLocalClientBooking(appt) {
+    if (!appt || !appt.id || !appt.scheduled_at) return;
+    const list = loadLocalClientBookings().filter((x) => x.id !== appt.id);
+    list.push({
+      id: appt.id,
+      scheduled_at: appt.scheduled_at,
+      status: appt.status || 'agendado',
+      service_name: Array.isArray(appt.services) ? appt.services.map((s) => s.name).join(' + ') : (appt.service_name || 'Atendimento'),
+      barber_name: appt.barber_name || 'Barbeiro',
+      client_name: appt.client_name || ''
+    });
+    localStorage.setItem(getLocalBookingsKey(), JSON.stringify(list.slice(-15)));
+  }
+
+  function getMergedUpcomingClientBookings() {
+    const byId = new Map();
+    const nowMs = Date.now();
+    const add = (item) => {
+      if (!item || !item.scheduled_at) return;
+      const st = String(item.status || 'agendado').toLowerCase();
+      if (st === 'cancelado' || st === 'concluido') return;
+      const ms = Date.parse(item.scheduled_at);
+      if (!Number.isFinite(ms) || ms < nowMs - 30 * 60000) return;
+      byId.set(Number(item.id), {
+        id: Number(item.id),
+        scheduled_at: item.scheduled_at,
+        status: st,
+        service_name: item.service_name || 'Atendimento',
+        barber_name: item.barber_name || 'Barbeiro'
+      });
+    };
+    loadLocalClientBookings().forEach(add);
+    (state.history || []).forEach(add);
+    return Array.from(byId.values()).sort((a, b) => String(a.scheduled_at).localeCompare(String(b.scheduled_at)));
+  }
+
+  let _audioCtx = null;
+  function playReminderBeep(urgent = false) {
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      if (!_audioCtx) _audioCtx = new Ctx();
+      if (_audioCtx.state === 'suspended') _audioCtx.resume().catch(() => {});
+      const notes = urgent ? [880, 1046, 880, 1174] : [660, 880];
+      notes.forEach((freq, idx) => {
+        const osc = _audioCtx.createOscillator();
+        const gain = _audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = freq;
+        const start = _audioCtx.currentTime + idx * 0.22;
+        gain.gain.setValueAtTime(0.001, start);
+        gain.gain.exponentialRampToValueAtTime(0.18, start + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.19);
+        osc.connect(gain);
+        gain.connect(_audioCtx.destination);
+        osc.start(start);
+        osc.stop(start + 0.2);
+      });
+    } catch {}
+  }
+
+  function updateAlarmBtnUI() {
+    const btn = $('btnEnableAlarm');
+    if (!btn) return;
+    btn.textContent = state.alarmEnabled ? '🔔 Alarme Ativo (Testar)' : '🔕 Ativar Alarme';
+  }
+
+  function renderMyUpcomingBookings() {
+    const sec = $('myUpcomingSection');
+    const list = $('myUpcomingList');
+    if (!sec || !list || isPreview) return;
+    const upcoming = getMergedUpcomingClientBookings();
+    if (!upcoming.length) {
+      sec.style.display = 'none';
+      return;
+    }
+    sec.style.display = 'block';
+    updateAlarmBtnUI();
+    list.innerHTML = upcoming.map((u) => {
+      const dt = u.scheduled_at.slice(0, 10).split('-').reverse().join('/');
+      const hm = u.scheduled_at.slice(11, 16);
+      const minsLeft = Math.round((Date.parse(u.scheduled_at) - Date.now()) / 60000);
+      let badgeTxt = `${dt} às ${hm}`;
+      if (minsLeft > 0 && minsLeft <= 60) badgeTxt = `Em ${minsLeft} min (${hm})`;
+      else if (minsLeft <= 0) badgeTxt = `Agora (${hm})`;
+      return `
+        <article class="service-card" style="padding:10px 12px;">
+          <div class="service-info">
+            <div class="service-name">${esc(u.service_name)}</div>
+            <div class="service-duration">📅 ${esc(dt)} às <strong>${esc(hm)}</strong> · ${esc(u.barber_name)}</div>
+          </div>
+          <span class="no-app-pill" style="font-size:11px;white-space:nowrap;">${esc(badgeTxt)}</span>
+        </article>
+      `;
+    }).join('');
+    checkClientAppointmentAlarms();
+  }
+
+  function checkClientAppointmentAlarms() {
+    const banner = $('clientAlarmBanner');
+    const upcoming = getMergedUpcomingClientBookings();
+    if (!upcoming.length) {
+      if (banner) banner.style.display = 'none';
+      return;
+    }
+    const shopName = state.shop?.shop_name || 'a barbearia';
+    let activeBannerMsg = '';
+    const alertedMap = (() => {
+      try { return JSON.parse(localStorage.getItem('ub_cli_alarm_fired') || '{}'); } catch { return {}; }
+    })();
+    let dirty = false;
+
+    for (const u of upcoming) {
+      const minsLeft = Math.round((Date.parse(u.scheduled_at) - Date.now()) / 60000);
+      const hm = u.scheduled_at.slice(11, 16);
+      if (minsLeft > 0 && minsLeft <= 30) {
+        activeBannerMsg = `⏰ Está chegando a sua vez! Você tem cerca de ${minsLeft} minuto(s) para chegar à ${shopName} (${u.service_name} às ${hm}).`;
+        const key30 = `${u.id}_30`;
+        if (state.alarmEnabled && !alertedMap[key30]) {
+          alertedMap[key30] = Date.now();
+          dirty = true;
+          playReminderBeep(true);
+          if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+            try { new Notification(`⏰ Está chegando a sua vez — ${shopName}`, { body: `Faltam ${minsLeft} min para ${u.service_name} às ${hm}.` }); } catch {}
+          }
+        }
+        break;
+      } else if (minsLeft > 30 && minsLeft <= 60) {
+        activeBannerMsg = `🔔 Lembrete: falta cerca de ${minsLeft} min para o seu atendimento de ${u.service_name} às ${hm} na ${shopName}.`;
+        const key60 = `${u.id}_60`;
+        if (state.alarmEnabled && !alertedMap[key60]) {
+          alertedMap[key60] = Date.now();
+          dirty = true;
+          playReminderBeep(false);
+          if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+            try { new Notification(`🔔 Lembrete — ${shopName}`, { body: `Faltam ${minsLeft} min para ${u.service_name} às ${hm}.` }); } catch {}
+          }
+        }
+        break;
+      }
+    }
+
+    if (dirty) localStorage.setItem('ub_cli_alarm_fired', JSON.stringify(alertedMap));
+    if (banner) {
+      if (activeBannerMsg) {
+        banner.textContent = activeBannerMsg;
+        banner.style.display = 'block';
+      } else {
+        banner.style.display = 'none';
+      }
+    }
   }
 
   async function init() {
@@ -895,6 +1164,26 @@
     renderReviewsTicker();
     bindAmenitiesInteraction();
     await loadClientSession();
+
+    const alarmBtn = $('btnEnableAlarm');
+    if (alarmBtn) {
+      updateAlarmBtnUI();
+      alarmBtn.addEventListener('click', async () => {
+        state.alarmEnabled = true;
+        localStorage.setItem('ub_cli_alarm_enabled', '1');
+        updateAlarmBtnUI();
+        playReminderBeep(false);
+        if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
+          try { await Notification.requestPermission(); } catch {}
+        }
+        toast('🔔 Alarme ativado! Avisaremos com som 1 hora e 30 minutos antes do seu horário.');
+      });
+    }
+    if (!state.alarmTimer && !isPreview) {
+      state.alarmTimer = setInterval(() => {
+        renderMyUpcomingBookings();
+      }, 20000);
+    }
 
     // Search input live filter
     $('serviceSearchInput').addEventListener('input', (e) => {

@@ -490,6 +490,7 @@
             <p class="muted" style="font-size:0.8rem;margin:2px 0 0;">Fila ordenada por horário. Clique no cliente para confirmar serviços extras, finalizar pagamento ou registrar cancelamento com motivo.</p>
           </div>
           <div class="day-svc-tabs">
+            <button id="btnOpenExclusiveService" type="button" class="btn btn-sm" style="background:linear-gradient(135deg,#b45309,#f59e0b);color:#111;font-weight:800;border-color:#fbbf24;">⚡ Atendimento Exclusivo</button>
             <button type="button" class="btn btn-sm btn-primary" data-day-tab="active">⚡ Em Execução</button>
             <button type="button" class="btn btn-sm" data-day-tab="done">✅ Finalizados</button>
             <button type="button" class="btn btn-sm" data-day-tab="canceled">❌ Cancelados</button>
@@ -638,11 +639,12 @@
           <h2 style="margin:0;">Agenda de Atendimentos</h2>
           <div style="display:flex;flex-wrap:wrap;gap:7px;align-items:center;">
             <select id="agendaShopFilter" class="hidden" style="width:auto;"></select>
-            <input id="filterDate" type="date" min="2020-01-01" max="2099-12-31" style="width:auto;">
+            <input id="filterDate" type="date" min="2020-01-01" max="2099-12-31" style="width:auto;" title="Agenda exibe apenas hoje e datas futuras. Datas passadas ficam no Relatório de Atendimentos.">
             <select id="filterBarber" style="width:auto;"><option value="">Todos barbeiros</option></select>
             <button id="btnClearFilter" class="btn btn-sm" type="button">Todos</button>
           </div>
         </div>
+        <div class="muted" style="font-size:0.75rem;margin-bottom:8px;">ℹ️ A agenda exibe apenas hoje e datas futuras. Para conferir datas passadas, acesse <strong>Serviços &amp; Atendimentos → Finalizados</strong> ou o relatório de vendas.</div>
         <div id="appointmentsList" class="list"></div>
       </div>
     </section>
@@ -694,8 +696,19 @@
               </label>
             </div>
           </div>
+          <div style="margin:6px 0 10px;">
+            <label class="split-check-label" style="display:inline-flex;align-items:center;gap:8px;font-size:0.84rem;cursor:pointer;">
+              <input id="clientAllowNoPrepay" type="checkbox">
+              <span class="split-dot"></span>
+              <span>Autorizar este cliente a <strong>agendar sem pagamento antecipado</strong> (quando a barbearia exigir pré-pagamento)</span>
+            </label>
+          </div>
           <button class="btn btn-primary" type="submit">Salvar Cliente</button>
         </form>
+      </div>
+      <div id="cancelDebtsCard" class="card hidden" style="margin-bottom:14px;border-color:rgba(248,113,113,0.45);">
+        <h2 style="margin:0 0 8px;color:#fca5a5;">⚠ Taxas de Cancelamento Pendentes (Débitos Vinculados)</h2>
+        <div id="cancelDebtsList" class="list"></div>
       </div>
       <!-- NOVA SEÇÃO: BUSCAR CLIENTES & FICHA COMPLETA -->
       <div class="card" style="margin-bottom:14px;">
@@ -1174,13 +1187,105 @@
               <label class="cp-toggle-row"><input id="cpShowUnavailable" type="checkbox" checked> <span>Exibir comodidades indisponíveis (riscadas) para o cliente</span></label>
               <label class="cp-toggle-row"><input id="cpShowPrices" type="checkbox" checked> <span>Exibir preços dos serviços na página do cliente</span></label>
               <label class="cp-toggle-row"><input id="cpAllowPrepay" type="checkbox" checked> <span>Permitir pagamento antecipado (Pix direto para sua chave — Planos Plus+)</span></label>
-              <label class="cp-toggle-row"><input id="cpPrepayRequired" type="checkbox"> <span><strong>Exigir pagamento prévio no ato da marcação?</strong> (só confirma vaga após pagamento)</span></label>
-              <div style="display:flex;align-items:center;gap:8px;font-size:0.82rem;padding:2px 0;">
-                <span>Prazo p/ cancelamento com devolução:</span>
-                <input id="cpCancelNoticeHours" type="number" min="1" max="72" value="5" style="width:62px;padding:4px 6px;text-align:center;">
-                <span class="muted">horas de antecedência (senão vira saldo devedor opcional)</span>
+              <label class="cp-toggle-row hidden"><input id="cpPrepayRequired" type="checkbox"> <span>Legacy prepay</span></label>
+
+              <div style="margin-top:8px;padding:10px;border-radius:10px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.09);">
+                <div style="font-size:0.82rem;font-weight:700;margin-bottom:6px;">⏱ Tempo Mínimo de Antecedência para Agendar (mín. 5 min)</div>
+                <div class="form-row" style="margin-bottom:4px;">
+                  <label class="field">Antecedência Mínima
+                    <select id="cpMinAdvancePreset">
+                      <option value="5">5 minutos (mínimo)</option>
+                      <option value="10">10 minutos</option>
+                      <option value="20">20 minutos</option>
+                      <option value="30" selected>30 minutos (recomendado)</option>
+                      <option value="40">40 minutos</option>
+                      <option value="50">50 minutos</option>
+                      <option value="60">1 hora (60 min)</option>
+                      <option value="custom">Outros (escolher horas e minutos)</option>
+                    </select>
+                  </label>
+                  <div id="cpMinAdvanceCustomWrap" class="hidden" style="display:flex;gap:6px;align-items:flex-end;">
+                    <label class="field" style="flex:1;">Horas
+                      <input id="cpMinAdvanceCustomHours" type="number" min="0" max="24" value="1">
+                    </label>
+                    <label class="field" style="flex:1;">Minutos
+                      <input id="cpMinAdvanceCustomMins" type="number" min="0" max="59" value="30">
+                    </label>
+                  </div>
+                </div>
+                <div class="muted" style="font-size:0.73rem;">Limite de marcações/dia por cliente: Free (1/dia) · Plus/Pro (2/dia) · Master/Enterprise (até 3/dia, 3ª exige pré-pagamento).</div>
               </div>
-              <label class="cp-toggle-row"><input id="cpClientCanPickBarber" type="checkbox" checked> <span><strong>O cliente pode escolher o barbeiro?</strong> (Sim = exibe foto dos barbeiros na finalização)</span></label>
+
+              <div style="margin-top:8px;padding:10px;border-radius:10px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.09);">
+                <div style="font-size:0.82rem;font-weight:700;margin-bottom:6px;">💳 Regra de Pagamento Antecipado no Ato da Marcação</div>
+                <select id="cpPrepayRuleMode" style="width:100%;margin-bottom:4px;">
+                  <option value="nenhum">Opcional — Clientes podem escolher pagar na barbearia</option>
+                  <option value="todos">Todos — TODOS os clientes precisam pagar no ato da marcação</option>
+                  <option value="selecionados">Escolher clientes — Exige pré-pagamento de todos, EXCETO clientes autorizados no cadastro</option>
+                </select>
+                <div class="muted" style="font-size:0.73rem;">No modo "Escolher clientes", marque a opção de autorização individual na aba <strong>Clientes</strong>.</div>
+              </div>
+
+              <div style="margin-top:8px;padding:10px;border-radius:10px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.09);">
+                <div style="font-size:0.82rem;font-weight:700;margin-bottom:6px;">❌ Política de Cancelamento pelo Cliente</div>
+                <label class="split-check-label" style="display:inline-flex;align-items:center;gap:8px;font-size:0.82rem;cursor:pointer;margin-bottom:8px;">
+                  <input id="cpClientCanCancel" type="checkbox" checked>
+                  <span class="split-dot"></span>
+                  <span><strong>Permitir que o cliente cancele</strong> pela página de agendamento</span>
+                </label>
+                <div id="cpCancelRulesBox">
+                  <div class="form-row" style="margin-bottom:6px;">
+                    <label class="field">Prazo para cancelamento gratuito (escolha unidade exclusiva)
+                      <select id="cpCancelDeadlineUnit">
+                        <option value="minutes">Em minutos (30 min)</option>
+                        <option value="hours" selected>Em horas (1h a 10h — bloqueia dias)</option>
+                        <option value="days">Em dias (1 a 3 dias — bloqueia horas)</option>
+                      </select>
+                    </label>
+                    <label id="cpCancelHoursWrap" class="field">Horas de antecedência
+                      <select id="cpCancelHoursVal">
+                        <option value="1">1 hora</option>
+                        <option value="2" selected>2 horas</option>
+                        <option value="3">3 horas</option>
+                        <option value="4">4 horas</option>
+                        <option value="5">5 horas</option>
+                        <option value="6">6 horas</option>
+                        <option value="7">7 horas</option>
+                        <option value="8">8 horas</option>
+                        <option value="9">9 horas</option>
+                        <option value="10">10 horas</option>
+                      </select>
+                    </label>
+                    <label id="cpCancelDaysWrap" class="field hidden">Dias de antecedência
+                      <select id="cpCancelDaysVal">
+                        <option value="1">1 dia</option>
+                        <option value="2">2 dias</option>
+                        <option value="3">3 dias</option>
+                      </select>
+                    </label>
+                    <input id="cpCancelNoticeHours" type="hidden" value="2">
+                  </div>
+                  <label class="split-check-label" style="display:inline-flex;align-items:center;gap:8px;font-size:0.82rem;cursor:pointer;margin:4px 0 6px;">
+                    <input id="cpCancelFeeEnabled" type="checkbox">
+                    <span class="split-dot"></span>
+                    <span><strong>Cobrar taxa de cancelamento</strong> se cancelar fora do prazo? (desmarcado = gratuito)</span>
+                  </label>
+                  <div id="cpCancelFeeBox" class="form-row hidden" style="margin-bottom:4px;">
+                    <label class="field">Tipo da Taxa
+                      <select id="cpCancelFeeType">
+                        <option value="fixed">Valor fixo (R$)</option>
+                        <option value="percent">Porcentagem (%) sobre o serviço</option>
+                      </select>
+                    </label>
+                    <label class="field"><span id="cpCancelFeeValLabel">Valor da Taxa (R$)</span>
+                      <input id="cpCancelFeeValue" type="text" inputmode="decimal" placeholder="Ex: 15,00" value="0,00">
+                    </label>
+                  </div>
+                  <div class="muted" style="font-size:0.72rem;">* Se o cliente não pagou antecipado e incidir taxa, o valor fica vinculado automaticamente ao nome e telefone dele como débito de cancelamento.</div>
+                </div>
+              </div>
+
+              <label class="cp-toggle-row" style="margin-top:8px;"><input id="cpClientCanPickBarber" type="checkbox" checked> <span><strong>O cliente pode escolher o barbeiro?</strong> (Sim = exibe foto dos barbeiros na finalização)</span></label>
             </div>
 
             <div style="margin-top:10px;padding:10px 12px;border-radius:12px;background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.28);">

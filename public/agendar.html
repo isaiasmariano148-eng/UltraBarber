@@ -64,6 +64,18 @@
       <button type="button" class="btn-repeat" id="btnRepeatLast" style="display:none;"></button>
     </section>
 
+    <!-- Minhas Marcações & Alarme de Lembrete (apenas do próprio cliente) -->
+    <section class="section-block" id="myUpcomingSection" style="display:none;">
+      <div class="section-head">
+        <h2 class="section-title">⏰ Meus Próximos Horários</h2>
+        <div style="display:flex;gap:6px;align-items:center;">
+          <button type="button" class="icon-action-btn" id="btnEnableAlarm" title="Ativar alarme sonoro de lembrete">🔔 Ativar Alarme</button>
+        </div>
+      </div>
+      <div id="clientAlarmBanner" class="alert-box alert-ok" style="display:none;margin-bottom:8px;"></div>
+      <div id="myUpcomingList" class="services-list"></div>
+    </section>
+
     <!-- Comodidades (Compact Infinite Carousel + Arrows + Touch Drag) -->
     <section class="section-block" id="amenitiesSection">
       <div class="section-head">

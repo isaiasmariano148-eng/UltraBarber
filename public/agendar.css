@@ -640,11 +640,12 @@ body {
   .quick-card { padding: 10px; margin-bottom: 12px; }
   .btn-google { padding: 8px 10px; font-size: 12px; }
   .services-search-wrap { max-width: 135px; }
-  .service-card { gap: 8px; padding: 8px; }
+  .service-card { gap: 8px; padding: 8px; flex-wrap: wrap; }
   .service-photo { width: 52px; height: 52px; border-radius: 10px; }
   .service-name { font-size: 12.5px; }
   .service-price { font-size: 13px; }
   .btn-agendar { padding: 6px 10px; font-size: 11px; }
+  .section-head { flex-wrap: wrap; gap: 6px; }
 }
 
 /* Client Reviews Auto-Scrolling Ticker */

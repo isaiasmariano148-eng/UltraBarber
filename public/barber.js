@@ -425,16 +425,25 @@
       // Render Read-Only Live Barber Agenda (Upcoming, Available Slots Today & Done — ZERO debt/fiado info, ZERO edit controls)
       const upEl = $('bUpcomingAppts');
       if (upEl) {
-        const up = data.appointments_upcoming || [];
+        const up = [...(data.appointments_upcoming || [])].sort(
+          (a, b) => String(a.scheduled_at || '').localeCompare(String(b.scheduled_at || '')) || (Number(a.id) - Number(b.id))
+        );
         upEl.innerHTML = up.length
-          ? up.map((a) => `
+          ? up.map((a) => {
+              const isExec = String(a.status || '').toLowerCase() === 'em_execucao';
+              const isExcl = Number(a.is_exclusive) === 1;
+              const badgeHtml = isExec
+                ? `<span class="badge" style="background:rgba(245,158,11,0.22);color:#fde68a;border:1px solid rgba(251,191,36,0.5);">${isExcl ? '★ Exclusivo · Em Execução' : '⚡ Em Execução'}</span>`
+                : '<span class="badge" style="background:rgba(56,189,248,0.16);color:#7dd3fc;">Agendado</span>';
+              return `
               <div class="list-item">
                 <div class="item-main">
                   <div class="item-title">⏰ ${esc(String(a.scheduled_at || '').replace('T', ' às ').slice(0, 19))} · ${esc(a.client_label)}</div>
                   <div class="item-meta">${esc(a.service_name || 'Serviço agendado')} · ${a.duration_min || 30} min</div>
                 </div>
-                <span class="badge" style="background:rgba(56,189,248,0.16);color:#7dd3fc;">Agendado</span>
-              </div>`).join('')
+                ${badgeHtml}
+              </div>`;
+            }).join('')
           : '<div class="muted" style="font-size:0.8rem;">Nenhum cliente agendado nos próximos horários.</div>';
       }
       const slEl = $('bAvailableSlots');

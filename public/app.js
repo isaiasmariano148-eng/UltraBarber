@@ -424,9 +424,15 @@
   }
 
   function renderAppointments() {
-    $('appointmentsList').innerHTML = state.appointments.length
-      ? state.appointments.map((a) => {
-          const actions = (a.status === 'agendado' || a.status === 'confirmado')
+    const sorted = [...(state.appointments || [])].sort(
+      (a, b) => String(a.scheduled_at || '').localeCompare(String(b.scheduled_at || '')) || (Number(a.id) - Number(b.id))
+    );
+    $('appointmentsList').innerHTML = sorted.length
+      ? sorted.map((a) => {
+          const isOpen = (a.status === 'agendado' || a.status === 'confirmado' || a.status === 'em_execucao');
+          const exBadge = a.is_exclusive ? '<span class="badge badge-gold" style="margin-right:6px;">★ EXCLUSIVO</span>' : '';
+          const statusTag = a.status === 'em_execucao' ? '<span class="badge badge-ok" style="margin-right:6px;">⚡ EM EXECUÇÃO</span>' : '';
+          const actions = isOpen
             ? `<button class="btn btn-sm btn-ok" data-complete="${a.id}" type="button">✓ Concluir</button>
                ${a.whatsapp_url ? `<a class="btn btn-sm" href="${esc(a.whatsapp_url)}" target="_blank" rel="noopener">WhatsApp Cliente</a>` : ''}
                ${a.owner_alert_url ? `<a class="btn btn-sm" href="${esc(a.owner_alert_url)}" target="_blank" rel="noopener">Alertar Dono</a>` : ''}
@@ -435,7 +441,7 @@
           return `
             <div class="list-item">
               <div class="item-main">
-                <div class="item-title">${esc(a.scheduled_at.replace('T', ' '))} · ${esc(a.client_name)} — ${esc(a.service_name)}</div>
+                <div class="item-title">${exBadge}${statusTag}${esc(a.scheduled_at.replace('T', ' '))} · ${esc(a.client_name)} — ${esc(a.service_name)}</div>
                 <div class="item-meta">Barbeiro [${esc(a.barber_code)}] ${esc(a.barber_name)} · ${fmtMoney(a.price_cents)} ${a.notes ? '· ' + esc(a.notes) : ''}</div>
               </div>
               <div class="item-actions">${actions}</div>
@@ -679,12 +685,13 @@
     const barberParam = $('filterBarber').value ? `barber_id=${encodeURIComponent($('filterBarber').value)}` : '';
     const qAppt = [dateParam, barberParam].filter(Boolean).join('&');
 
-    const [dash, barbers, services, clients, appts, blocks, sales, cash, payouts, stock, plansRes] = await Promise.all([
+    const [dash, barbers, services, clients, appts, allApptsRes, blocks, sales, cash, payouts, stock, plansRes] = await Promise.all([
       api('/api/dashboard'),
       api('/api/barbers'),
       api('/api/services'),
       api(`/api/clients${$('clientSearch').value ? '?q=' + encodeURIComponent($('clientSearch').value) : ''}`),
       api(`/api/appointments${qAppt ? '?' + qAppt : ''}`),
+      qAppt ? api('/api/appointments') : Promise.resolve(null),
       api('/api/blocks'),
       api('/api/sales'),
       api('/api/cash'),
@@ -697,7 +704,9 @@
     state.barbers = barbers.barbers;
     state.services = services.services;
     state.clients = clients.clients;
+    state.cancelDebts = clients.cancel_debts || [];
     state.appointments = appts.appointments;
+    state.allAppointments = allApptsRes ? allApptsRes.appointments : appts.appointments;
     state.blocks = blocks.blocks;
     state.sales = sales.sales;
     state.cash = cash.entries;
@@ -724,6 +733,8 @@
     renderTeamAndServices();
     renderStock();
     renderPlans();
+    if (typeof renderDayServicesV32 === 'function') renderDayServicesV32();
+    if (typeof renderMonthlyCalendar === 'function') renderMonthlyCalendar();
   }
 
   // --- Form Submissions ---
@@ -768,8 +779,17 @@
   $('clientForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     try {
-      await api('/api/clients', { method: 'POST', body: JSON.stringify({ name: $('clientName').value, phone: $('clientPhone').value, notes: $('clientNotes').value }) });
+      await api('/api/clients', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: $('clientName').value,
+          phone: $('clientPhone').value,
+          notes: $('clientNotes').value,
+          allow_booking_without_prepay: Boolean($('clientAllowNoPrepay')?.checked)
+        })
+      });
       $('clientName').value = ''; $('clientPhone').value = ''; $('clientNotes').value = '';
+      if ($('clientAllowNoPrepay')) $('clientAllowNoPrepay').checked = false;
       await refreshAll();
       showToast('Cliente cadastrado!');
     } catch (err) { showToast(err.message); }
@@ -2612,33 +2632,69 @@
   const closedDays = new Set(JSON.parse(localStorage.getItem('ub_closed_days') || '[]'));
   const workSlots = ['09:00', '09:30', '10:00', '10:30', '11:00', '11:30', '13:30', '14:00', '14:30', '15:00', '15:30', '16:00', '16:30', '17:00', '17:30', '18:00', '18:30', '19:00'];
 
+  function getDynamicWorkSlots() {
+    const openStr = (state.settings && state.settings.open_hour) || '09:00';
+    const closeStr = (state.settings && state.settings.close_hour) || '20:00';
+    const [oh, om] = openStr.split(':').map((x) => parseInt(x, 10) || 0);
+    const [ch, cm] = closeStr.split(':').map((x) => parseInt(x, 10) || 0);
+    const startM = oh * 60 + om;
+    const endM = Math.max(startM + 60, ch * 60 + cm);
+    const pad = (n) => String(n).padStart(2, '0');
+    const out = [];
+    for (let m = startM; m + 30 <= endM; m += 30) {
+      out.push(`${pad(Math.floor(m / 60))}:${pad(m % 60)}`);
+    }
+    return out.length ? out : workSlots;
+  }
+
   function renderMonthlyCalendar() {
     const grid = $('calGrid');
     const title = $('calMonthTitle');
     if (!grid || !title) return;
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    const todayIso = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    const curYear = now.getFullYear();
+    const curMonth = now.getMonth();
+    if (calYear < curYear || (calYear === curYear && calMonth < curMonth)) {
+      calYear = curYear;
+      calMonth = curMonth;
+    }
+    if ($('btnCalPrev')) {
+      $('btnCalPrev').disabled = (calYear === curYear && calMonth === curMonth);
+    }
     const monthsPt = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
     title.textContent = `${monthsPt[calMonth]} ${calYear}`;
     const firstDow = new Date(calYear, calMonth, 1).getDay();
     const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
-    const pad = (n) => String(n).padStart(2, '0');
+    const slotsForDay = getDynamicWorkSlots();
+    const allAppts = state.allAppointments || state.appointments || [];
     let html = ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'].map((d) => `<div class="cal-dow">${d}</div>`).join('');
     for (let e = 0; e < firstDow; e++) html += '<div></div>';
     for (let day = 1; day <= daysInMonth; day++) {
       const iso = `${calYear}-${pad(calMonth + 1)}-${pad(day)}`;
+      const isPast = iso < todayIso;
       const dow = new Date(calYear, calMonth, day).getDay();
-      const dayAppts = (state.appointments || []).filter((a) => String(a.scheduled_at || '').startsWith(iso) && a.status !== 'cancelado' && a.status !== 'concluido');
+      const dayAppts = allAppts.filter((a) => String(a.scheduled_at || '').startsWith(iso) && a.status !== 'cancelado' && a.status !== 'concluido');
       const isClosed = closedDays.has(iso);
       const isOff = dow === 0 && !dayAppts.length && !isClosed;
-      const isFull = isClosed || dayAppts.length >= workSlots.length;
-      const cls = isOff ? 'is-off' : (isFull ? 'is-full' : 'is-free');
-      const sel = iso === calSelectedISO ? ' is-selected' : '';
-      const sub = isClosed ? 'Fechado' : (isOff ? 'Folga' : `${dayAppts.length}/${workSlots.length}`);
-      html += `<button type="button" class="cal-day ${cls}${sel}" data-cal-day="${iso}"><span>${day}</span><small>${sub}</small></button>`;
+      const isFull = isClosed || dayAppts.length >= slotsForDay.length;
+      const cls = isPast ? 'is-past' : (isOff ? 'is-off' : (isFull ? 'is-full' : 'is-free'));
+      const sel = (!isPast && iso === calSelectedISO) ? ' is-selected' : '';
+      const sub = isPast ? 'Passado' : (isClosed ? 'Fechado' : (isOff ? 'Folga' : `${dayAppts.length}/${slotsForDay.length}`));
+      html += `<button type="button" class="cal-day ${cls}${sel}" ${isPast ? 'disabled aria-disabled="true"' : `data-cal-day="${iso}"`}><span>${day}</span><small>${sub}</small></button>`;
     }
     grid.innerHTML = html;
   }
 
   function openCalendarDay(iso) {
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    const todayIso = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    if (!iso || iso < todayIso) {
+      showToast('Datas retroativas não estão disponíveis para agendamento.');
+      return;
+    }
     calSelectedISO = iso;
     renderMonthlyCalendar();
     const panel = $('calDayPanel');
@@ -2647,21 +2703,40 @@
     panel.classList.remove('hidden');
     const [y, m, d] = iso.split('-');
     const isClosed = closedDays.has(iso);
-    $('calSelectedDayTitle').textContent = `Horários em ${d}/${m}/${y} ${isClosed ? '(Agenda Fechada)' : '(Clique num horário livre para agendar)'}`;
+    const minAdvMin = Number((state.settings && state.settings.min_advance_min) ?? 30);
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+    const isToday = iso === todayIso;
+    const slotsForDay = getDynamicWorkSlots();
+    const allAppts = state.allAppointments || state.appointments || [];
+    $('calSelectedDayTitle').textContent = `Horários em ${d}/${m}/${y} ${isClosed ? '(Agenda Fechada)' : `(Antecedência mín. ${minAdvMin} min — clique num horário livre)`}`;
     const busySet = new Set(
-      (state.appointments || [])
+      allAppts
         .filter((a) => String(a.scheduled_at || '').startsWith(iso) && a.status !== 'cancelado' && a.status !== 'concluido')
         .map((a) => String(a.scheduled_at).slice(11, 16))
     );
-    slotsEl.innerHTML = isClosed
-      ? '<span class="muted">Agenda fechada manualmente para este dia. Clique em "Fechar / Liberar Agenda do Dia" para reabrir.</span>'
-      : workSlots.map((hm) => {
-          const busy = busySet.has(hm);
-          return `<button type="button" class="slot-chip ${busy ? 'is-busy' : ''}" ${busy ? 'disabled' : `data-pick-slot="${iso}T${hm}"`}>${hm}</button>`;
-        }).join('');
+    if (isClosed) {
+      slotsEl.innerHTML = '<span class="muted">Agenda fechada manualmente para este dia. Clique em "Fechar / Liberar Agenda do Dia" para reabrir.</span>';
+      return;
+    }
+    const renderedSlots = slotsForDay.map((hm) => {
+      const [hh, mm] = hm.split(':').map((x) => parseInt(x, 10) || 0);
+      const slotMin = hh * 60 + mm;
+      const isTooSoonOrPast = isToday && slotMin < (nowMin + minAdvMin);
+      const busy = busySet.has(hm);
+      const disabled = busy || isTooSoonOrPast;
+      const titleAttr = isTooSoonOrPast ? 'title="Horário já passou ou está abaixo da antecedência mínima"' : (busy ? 'title="Horário já ocupado"' : '');
+      return `<button type="button" class="slot-chip ${disabled ? 'is-busy' : ''}" ${titleAttr} ${disabled ? 'disabled' : `data-pick-slot="${iso}T${hm}"`}>${hm}</button>`;
+    }).join('');
+    slotsEl.innerHTML = renderedSlots;
   }
 
-  $('btnCalPrev')?.addEventListener('click', () => { calMonth -= 1; if (calMonth < 0) { calMonth = 11; calYear -= 1; } renderMonthlyCalendar(); });
+  $('btnCalPrev')?.addEventListener('click', () => {
+    const now = new Date();
+    if (calYear === now.getFullYear() && calMonth === now.getMonth()) return;
+    calMonth -= 1;
+    if (calMonth < 0) { calMonth = 11; calYear -= 1; }
+    renderMonthlyCalendar();
+  });
   $('btnCalNext')?.addEventListener('click', () => { calMonth += 1; if (calMonth > 11) { calMonth = 0; calYear += 1; } renderMonthlyCalendar(); });
   $('calGrid')?.addEventListener('click', (e) => {
     const b = e.target.closest('[data-cal-day]');
@@ -2792,23 +2867,28 @@
     const minDate = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
     const maxD = new Date(now.getFullYear() + 1, now.getMonth(), now.getDate(), 23, 59);
     const maxDate = `${maxD.getFullYear()}-${pad(maxD.getMonth() + 1)}-${pad(maxD.getDate())}`;
-    const minDT = `${minDate}T00:00`;
+    const minAdvMin = Number((state.settings && state.settings.min_advance_min) ?? 30);
+    const minFuture = new Date(now.getTime() + minAdvMin * 60000);
+    const minDT = `${minFuture.getFullYear()}-${pad(minFuture.getMonth() + 1)}-${pad(minFuture.getDate())}T${pad(minFuture.getHours())}:${pad(minFuture.getMinutes())}`;
     const maxDT = `${maxDate}T23:59`;
     ['apptDateTime', 'blockStart', 'blockEnd', 'fiadoRemindAt'].forEach((id) => {
       const el = $(id);
       if (!el) return;
-      el.min = minDT;
+      el.min = id === 'apptDateTime' ? minDT : `${minDate}T00:00`;
       el.max = maxDT;
       el.addEventListener('change', () => {
         if (!el.value) return;
         const yr = Number(el.value.slice(0, 4));
-        if (yr < now.getFullYear() || yr > maxD.getFullYear() || el.value < minDT || el.value > maxDT) {
-          el.value = `${minDate}T${pad(Math.min(20, now.getHours() + 1))}:00`;
-          showToast(`Data ajustada: permitido apenas entre hoje (${minDate}) e até 1 ano à frente (${maxDate}).`);
+        const activeMin = id === 'apptDateTime' ? minDT : `${minDate}T00:00`;
+        if (yr < now.getFullYear() || yr > maxD.getFullYear() || el.value < activeMin || el.value > maxDT) {
+          el.value = minDT;
+          showToast(id === 'apptDateTime'
+            ? `Data/hora ajustada: agendamentos normais exigem ${minAdvMin} min de antecedência (use Atendimento Exclusivo para iniciar agora).`
+            : `Data ajustada: permitido apenas entre hoje (${minDate}) e até 1 ano à frente (${maxDate}).`);
         }
       });
     });
-    if ($('filterDate')) { $('filterDate').min = '2020-01-01'; $('filterDate').max = maxDate; }
+    if ($('filterDate')) { $('filterDate').min = minDate; $('filterDate').max = maxDate; }
   }
 
   // 2. Strict Brazilian Phone / WhatsApp Mask (max 11 digits: (DD) 9XXXX-XXXX)
@@ -2919,19 +2999,62 @@
       const av = (localAvatars[c.id] || c.avatar_data_url) ? `<img src="${localAvatars[c.id] || c.avatar_data_url}" class="client-avatar-mini" alt="">` : '';
       const bd = localBdays[c.id] || c.birthday || '';
       const num = String(c._seq).padStart(2, '0');
+      const allowNoPrepay = Number(c.allow_booking_without_prepay) === 1;
+      const cancelDebtHtml = Number(c.cancel_debt_cents || 0) > 0
+        ? ` · <strong style="color:#f87171;">Taxa cancelamento: ${fmtMoney(c.cancel_debt_cents)}</strong>`
+        : '';
       return `<div class="list-item">
         <div class="item-main" style="display:flex;align-items:center;">
           ${av}
           <div>
             <div class="item-title">${num} — ${esc(c.name)} <span class="client-insignia ${ins.cls}">${ins.label}</span></div>
-            <div class="item-meta">${c.phone ? esc(formatBrPhone(c.phone)) : 'Sem WhatsApp'}${bd ? ` · Aniversário: ${esc(bd)}` : ''} · ${visitsCount} cortes${c.pending_cents > 0 ? ` · Fiado: ${fmtMoney(c.pending_cents)}` : ''}</div>
+            <div class="item-meta">${c.phone ? esc(formatBrPhone(c.phone)) : 'Sem WhatsApp'}${bd ? ` · Aniversário: ${esc(bd)}` : ''} · ${visitsCount} cortes${c.pending_cents > 0 ? ` · Fiado: ${fmtMoney(c.pending_cents)}` : ''}${cancelDebtHtml}</div>
           </div>
         </div>
         <div class="item-actions">
+          <button class="btn btn-sm ${allowNoPrepay ? 'btn-ok' : ''}" data-toggle-prepay-auth="${c.id}" data-cur-allow="${allowNoPrepay ? '1' : '0'}" type="button" title="Autorizar agendar sem pagar antecipado">${allowNoPrepay ? '✓ Sem pré-pago' : 'Exige pré-pago'}</button>
           <button class="btn btn-sm" data-cli-history="${c.id}" type="button">Histórico</button>
         </div>
       </div>`;
     }).join('') : '<div class="muted">Nenhum cliente encontrado.</div>';
+
+    box.querySelectorAll('[data-toggle-prepay-auth]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const cid = Number(btn.dataset.togglePrepayAuth);
+        const nextAllow = btn.dataset.curAllow !== '1';
+        try {
+          await api(`/api/clients/${cid}/prepay-auth`, { method: 'PUT', body: JSON.stringify({ allow_booking_without_prepay: nextAllow }) });
+          await refreshAll();
+          showToast(nextAllow ? 'Cliente autorizado a agendar sem pagamento antecipado!' : 'Autorização removida — cliente seguirá regra de pré-pagamento.');
+        } catch (err) { showToast(err.message || 'Erro ao atualizar autorização.', true); }
+      });
+    });
+
+    const debtsCard = $('cancelDebtsCard');
+    const debtsList = $('cancelDebtsList');
+    const debts = state.cancelDebts || [];
+    if (debtsCard && debtsList) {
+      debtsCard.classList.toggle('hidden', !debts.length);
+      debtsList.innerHTML = debts.map((d) => `
+        <div class="list-item">
+          <div class="item-main">
+            <div class="item-title">${esc(d.client_name)} · ${esc(formatBrPhone(d.client_phone || ''))} — <strong style="color:#fca5a5;">${fmtMoney(d.amount_cents)}</strong></div>
+            <div class="item-meta">${esc(d.reason || 'Taxa de cancelamento')} · ${esc(String(d.created_at || '').slice(0, 16).replace('T', ' '))}</div>
+          </div>
+          <div class="item-actions">
+            <button type="button" class="btn btn-sm btn-ok" data-pay-cancel-debt="${d.id}">✓ Quitar Taxa</button>
+          </div>
+        </div>`).join('');
+      debtsList.querySelectorAll('[data-pay-cancel-debt]').forEach((b) => {
+        b.addEventListener('click', async () => {
+          try {
+            await api(`/api/clients/cancel-debts/${Number(b.dataset.payCancelDebt)}/pay`, { method: 'POST', body: '{}' });
+            await refreshAll();
+            showToast('Taxa de cancelamento quitada!');
+          } catch (err) { showToast(err.message || 'Erro ao quitar taxa.', true); }
+        });
+      });
+    }
 
     if (pager) {
       pager.innerHTML = `<span>Exibindo ${slice.length} de ${arr.length} cliente(s) · Página ${clientsPage}/${totalPages}</span>
@@ -4391,8 +4514,14 @@
                 items
               })
             });
-            await api(`/api/appointments/${ap.id}/mark-done`, { method: 'POST', body: '{}' });
+            const doneRes = await api(`/api/appointments/${ap.id}/mark-done`, { method: 'POST', body: '{}' });
             await refreshAll();
+            closeModal('modalDetail');
+            showToast(doneRes?.advanced_early
+              ? `✅ Atendimento de ${ap.client_name} adiantado e concluído! O horário original (${String(ap.scheduled_at || '').slice(11, 16)}) foi liberado imediatamente.`
+              : `✅ Serviço de ${ap.client_name} concluído e registrado!`);
+            renderDayServicesV32();
+            return;
           } else {
             ap.status = 'concluido';
           }
@@ -4453,22 +4582,133 @@
     if (window.innerWidth <= 980) return 2;
     return 3;
   }
+  function openExclusiveServiceModal() {
+    if (!$('detailModalTitle') || !$('detailModalBody')) return;
+    const allAppts = state.allAppointments || state.appointments || [];
+    const activeExclusive = allAppts.find((a) => Number(a.is_exclusive) === 1 && String(a.status || '').toLowerCase() === 'em_execucao');
+    if (activeExclusive) {
+      showToast(`Já existe um atendimento exclusivo em execução (${activeExclusive.client_name || activeExclusive.client_label}). Finalize-o antes de iniciar outro.`, true);
+      return;
+    }
+    const barberOpts = (state.barbers || []).filter((b) => b.active !== 0).map((b) => `<option value="${b.id}">[${esc(b.barber_code)}] ${esc(b.name)}</option>`).join('');
+    const svcOpts = (state.services || []).filter((s) => s.active !== 0).map((s) => `<option value="${s.id}">#${s.code_num} ${esc(s.name)} — ${fmtMoney(s.price_cents)} (${s.duration_min}m)</option>`).join('');
+    const cliOpts = '<option value="">— Cliente Avulso (na hora) —</option>' +
+      (state.clients || []).map((c) => `<option value="${c.id}">${esc(c.name)}${c.phone ? ` (${esc(c.phone)})` : ''}</option>`).join('');
+
+    $('detailModalTitle').textContent = '⚡ Atendimento Exclusivo (Imediato)';
+    $('detailModalBody').innerHTML = `
+      <p class="muted" style="margin-top:0;font-size:0.82rem;">
+        Abre um atendimento <strong>direto em execução agora</strong>, sem exigir tempo mínimo de antecedência.
+        <br><strong>Regra de exclusividade:</strong> apenas <strong>1 atendimento exclusivo</strong> pode estar em execução por vez.
+      </p>
+      <div class="form-row">
+        <label class="field">Barbeiro *
+          <select id="exBarber" required>${barberOpts}</select>
+        </label>
+        <label class="field">Serviço *
+          <select id="exService" required>${svcOpts}</select>
+        </label>
+      </div>
+      <div class="form-row">
+        <label class="field">Cliente Cadastrado (opcional)
+          <select id="exClient">${cliOpts}</select>
+        </label>
+        <label class="field">Ou Nome do Cliente Avulso *
+          <input id="exClientLabel" type="text" placeholder="Ex: Cliente Balcão / João">
+        </label>
+      </div>
+      <div class="form-row">
+        <label class="field">WhatsApp (opcional)
+          <input id="exClientPhone" type="tel" placeholder="(00) 90000-0000" maxlength="15">
+        </label>
+        <label class="field">Observação (opcional)
+          <input id="exNotes" type="text" placeholder="Ex: Corte imediato / encaixe exclusivo">
+        </label>
+      </div>
+      <div style="display:flex;gap:8px;margin-top:10px;">
+        <button id="btnStartExclusiveNow" type="button" class="btn btn-primary" style="flex:1;">⚡ Iniciar em Execução Agora</button>
+        <button type="button" class="btn" data-close="modalDetail">Cancelar</button>
+      </div>`;
+
+    $('exClient')?.addEventListener('change', () => {
+      const selId = $('exClient').value;
+      const lbl = $('exClientLabel');
+      const ph = $('exClientPhone');
+      if (selId) {
+        const c = (state.clients || []).find((x) => String(x.id) === String(selId));
+        if (lbl) { lbl.value = c ? c.name : ''; lbl.disabled = true; }
+        if (ph) { ph.value = c ? formatBrPhone(c.phone || '') : ''; ph.disabled = true; }
+      } else {
+        if (lbl) { lbl.value = ''; lbl.disabled = false; }
+        if (ph) { ph.value = ''; ph.disabled = false; }
+      }
+    });
+    $('exClientPhone')?.addEventListener('input', (ev) => { ev.target.value = formatBrPhone(ev.target.value); });
+
+    $('btnStartExclusiveNow')?.addEventListener('click', async () => {
+      const barberId = Number($('exBarber')?.value || 0);
+      const serviceId = Number($('exService')?.value || 0);
+      const clientId = Number($('exClient')?.value || 0) || undefined;
+      const clientLabel = ($('exClientLabel')?.value || '').trim() || 'Cliente Exclusivo';
+      const clientPhone = ($('exClientPhone')?.value || '').trim();
+      const notes = ($('exNotes')?.value || '').trim();
+      if (!barberId || !serviceId) return showToast('Selecione o barbeiro e o serviço.', true);
+      try {
+        await api('/api/appointments', {
+          method: 'POST',
+          body: JSON.stringify({
+            barber_id: barberId,
+            service_id: serviceId,
+            client_id: clientId,
+            client_label: clientLabel,
+            client_phone: clientPhone,
+            notes: notes ? `[Exclusivo] ${notes}` : 'Atendimento Exclusivo Imediato',
+            is_exclusive: true,
+            immediate: true
+          })
+        });
+        closeModal('modalDetail');
+        const nowD = new Date(); const pad2 = (n) => String(n).padStart(2, '0');
+        _daySvcDateStr = `${nowD.getFullYear()}-${pad2(nowD.getMonth() + 1)}-${pad2(nowD.getDate())}`;
+        _daySvcTab = 'active';
+        if ($('daySvcDate')) $('daySvcDate').value = _daySvcDateStr;
+        document.querySelectorAll('[data-day-tab]').forEach((x) => x.classList.toggle('btn-primary', x.dataset.dayTab === 'active'));
+        await refreshAll();
+        showToast('⚡ Atendimento exclusivo iniciado em execução!');
+      } catch (err) {
+        showToast(err.message || 'Erro ao abrir atendimento exclusivo.', true);
+      }
+    });
+    openModal('modalDetail');
+  }
+
   function renderDayServicesV32() {
     const grid = $('dayServicesGrid');
     if (!grid) return;
     if ($('daySvcDate') && !$('daySvcDate').value) $('daySvcDate').value = _daySvcDateStr;
     const q = ($('daySvcSearch')?.value || '').trim().toLowerCase();
-    const realOpenAll = (state.appointments || []).filter((a) => {
+    const allAppts = state.allAppointments || state.appointments || [];
+    const realOpenAll = allAppts.filter((a) => {
       const st = String(a.status || 'agendado').toLowerCase();
       return st !== 'concluido' && st !== 'cancelado';
     });
-    const realDay = (state.appointments || []).filter((a) => String(a.scheduled_at || '').startsWith(_daySvcDateStr));
+    const realDay = allAppts.filter((a) => String(a.scheduled_at || '').startsWith(_daySvcDateStr));
     const realDayActive = realDay.filter((a) => { const st = String(a.status || 'agendado').toLowerCase(); return st !== 'concluido' && st !== 'cancelado'; });
     if (v21OwnerDesktopBypass && !realOpenAll.length && !_demoQueueCache) _demoQueueCache = getDemoDayQueueV32();
     const demoDay = (_demoQueueCache || []).filter((a) => String(a.scheduled_at || '').startsWith(_daySvcDateStr));
     const source = (_daySvcTab === 'active' && !realDayActive.length && v21OwnerDesktopBypass && !realOpenAll.length)
       ? demoDay
       : (realDay.length ? realDay : (v21OwnerDesktopBypass && !realOpenAll.length ? demoDay : []));
+
+    // Update Exclusive button state (1 active exclusive at a time)
+    const activeExcl = allAppts.find((a) => Number(a.is_exclusive) === 1 && String(a.status || '').toLowerCase() === 'em_execucao');
+    const btnExcl = $('btnOpenExclusiveService');
+    if (btnExcl) {
+      btnExcl.textContent = activeExcl ? '⚡ Exclusivo Ativo (1/1)' : '⚡ Atendimento Exclusivo';
+      btnExcl.title = activeExcl
+        ? `Atendimento exclusivo em andamento (${activeExcl.client_name || activeExcl.client_label}). Finalize para abrir outro.`
+        : 'Iniciar um atendimento exclusivo imediato em execução (1 por vez)';
+    }
 
     let filtered = source.filter((a) => {
       const st = String(a.status || 'agendado').toLowerCase();
@@ -4477,7 +4717,7 @@
       return st === 'cancelado';
     });
     if (q) filtered = filtered.filter((a) => `${a.client_name} ${a.barber_name} ${a.service_name} ${a.cancel_reason || ''}`.toLowerCase().includes(q));
-    filtered.sort((a, b) => String(a.scheduled_at || '').localeCompare(String(b.scheduled_at || '')));
+    filtered.sort((a, b) => String(a.scheduled_at || '').localeCompare(String(b.scheduled_at || '')) || (Number(a.id) - Number(b.id)));
 
     const now = new Date();
     const pad2 = (n) => String(n).padStart(2, '0');
@@ -4493,6 +4733,7 @@
       const dur = Number(a.duration_min || 40);
       const endMin = startMin + dur;
       const endHm = `${pad2(Math.floor(endMin / 60) % 24)}:${pad2(endMin % 60)}`;
+      if (String(a.status || '').toLowerCase() === 'em_execucao') return { phase: 'live', dateBr, hm, endHm, startMin, endMin };
       if (dt < todayStr) return { phase: 'overdue', dateBr, hm, endHm, startMin, endMin };
       if (dt > todayStr) return { phase: 'future', dateBr, hm, endHm, startMin, endMin };
       if (nowMin > endMin) return { phase: 'overdue', dateBr, hm, endHm, startMin, endMin };
@@ -4518,7 +4759,9 @@
         pill = idx === 0 && listPrefix === 'over' ? '<span class="nx-status-pill overdue">⚡ Finalizar 1º</span>' : '<span class="nx-status-pill overdue">⏰ Encerrar</span>';
       } else if (slot.phase === 'live') {
         cardCls = 'is-live';
-        pill = '<span class="nx-status-pill live">● Em Atendimento</span>';
+        pill = Number(a.is_exclusive) === 1
+          ? '<span class="nx-status-pill exclusive">★ Exclusivo · Em Execução</span>'
+          : '<span class="nx-status-pill live">● Em Atendimento</span>';
       } else if (!nextFutureMarked) {
         nextFutureMarked = true;
         pill = '<span class="nx-status-pill next">● Próximo</span>';
@@ -4599,8 +4842,9 @@
           const idx = Number(rawIdx);
           const item = which === 'over' ? effectiveOverdue[idx] : mainList[idx];
           if (!item) return;
-          // Strict queue rule: if ANY overdue exists, ONLY the 1st (oldest) overdue can be finalized!
-          if (effectiveOverdue.length > 0 && !(which === 'over' && idx === 0)) {
+          // Strict queue rule: if ANY overdue exists, ONLY the 1st (oldest) overdue (or an active exclusive service) can be finalized!
+          const isExclusiveActive = Number(item.a?.is_exclusive) === 1 && String(item.a?.status || '').toLowerCase() === 'em_execucao';
+          if (effectiveOverdue.length > 0 && !isExclusiveActive && !(which === 'over' && idx === 0)) {
             await showUbMiniDialog({
               title: 'Ordem Correta da Fila',
               message: 'Finalize ou cancele os serviços anteriores já concluídos na ordem correta (do mais antigo para o mais recente).',
@@ -4677,6 +4921,7 @@
     });
     $('daySvcDate')?.addEventListener('change', (e) => { if (e.target.value) { _daySvcDateStr = e.target.value; scheduleAutoReturnTodayV3214(); renderDayServicesV32(); } });
     $('daySvcSearch')?.addEventListener('input', renderDayServicesV32);
+    $('btnOpenExclusiveService')?.addEventListener('click', openExclusiveServiceModal);
     applyBlockDateBoundsV32();
     renderDayServicesV32();
   }

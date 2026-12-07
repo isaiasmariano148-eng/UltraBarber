@@ -1000,6 +1000,7 @@ body.is-auth-screen .topbar-bg-photo { opacity: 0.08; }
 .cal-day.is-free { border-color: rgba(52, 211, 153, 0.55); background: rgba(16, 185, 129, 0.14); color: #a7f3d0; }
 .cal-day.is-full { border-color: rgba(248, 113, 113, 0.65); background: rgba(239, 68, 68, 0.18); color: #fecaca; }
 .cal-day.is-off { border-color: rgba(148, 163, 184, 0.35); background: rgba(248, 250, 252, 0.08); color: #e2e8f0; }
+.cal-day.is-past { border-color: rgba(100, 116, 139, 0.25); background: rgba(15, 23, 42, 0.35); color: #64748b; opacity: 0.45; cursor: not-allowed; pointer-events: none; }
 .cal-day.is-selected { outline: 2px solid var(--gold); }
 .cal-day small { font-size: 0.65rem; font-weight: 600; opacity: 0.85; }
 .cal-day-panel { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }
@@ -2194,6 +2195,25 @@ body.is-twa-mode [data-open-support-only] {
   background: rgba(250, 204, 21, 0.2);
   color: #fde047;
   border: 1px solid rgba(250, 204, 21, 0.55);
+}
+.nx-status-pill.exclusive {
+  background: rgba(245, 158, 11, 0.28);
+  color: #fef08a;
+  border: 1px solid #fbbf24;
+}
+@media (max-width: 600px) {
+  .day-svc-head { flex-direction: column; align-items: stretch; }
+  .day-svc-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; width: 100%; }
+  .day-svc-tabs .btn { width: 100%; min-height: 36px; justify-content: center; text-align: center; }
+  .day-svc-toolbar { flex-direction: column; align-items: stretch; }
+  .day-svc-toolbar input[type="search"], .day-svc-toolbar input[type="date"] { max-width: 100% !important; width: 100%; }
+  .cp-toggles-box .form-row { grid-template-columns: 1fr !important; flex-direction: column; }
+  .cal-grid { gap: 3px; }
+  .cal-day { padding: 5px 2px; font-size: 0.74rem; }
+  .cal-day small { font-size: 0.56rem; }
+  .list-item { flex-direction: column; align-items: stretch; gap: 8px; }
+  .list-item .item-actions { width: 100%; justify-content: flex-start; }
+  .list-item .item-actions .btn { min-height: 34px; }
 }
 /* === UltraBarber v3.2.14: Setas circulares elegantes + Botão Hoje verdinho === */
 .nx-carousel-wrap {

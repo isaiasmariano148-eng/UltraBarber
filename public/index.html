@@ -341,6 +341,36 @@
           </div>
           <div id="quickServicesChips" class="hidden"></div>
           <div id="quickProductsChips" class="hidden"></div>
+
+          <!-- 4. Modo de Execução: Atendimento Exclusivo (Agora) ou Marcar Horário -->
+          <div style="margin-top:12px;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.1);">
+            <label class="field" style="margin-bottom:8px;">Tipo de Atendimento
+              <select id="comandaModeSelect">
+                <option value="exclusivo">⚡ Atendimento Exclusivo (Agora — Em Execução)</option>
+                <option value="agendar">📅 Marcar Horário (Calendário e Horários Disponíveis)</option>
+              </select>
+            </label>
+
+            <div id="comandaExclusiveBox">
+              <div class="muted" style="font-size:0.74rem;margin-bottom:8px;">Inicia o atendimento imediatamente em execução usando o barbeiro, cliente e serviço selecionados acima (1 exclusivo ativo por vez, sem tempo mínimo de antecedência).</div>
+              <button id="btnComandaStartExclusive" type="button" class="btn btn-primary" style="width:100%;">⚡ Iniciar Atendimento Exclusivo Agora</button>
+            </div>
+
+            <div id="comandaScheduleBox" class="hidden">
+              <div class="muted" style="font-size:0.74rem;margin-bottom:6px;">Escolha o dia e o horário livre (datas e horários passados bloqueados, respeitando a antecedência mínima):</div>
+              <div id="comandaDayPills" style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:8px;"></div>
+              <div class="form-row" style="margin-bottom:8px;">
+                <label class="field">Data
+                  <input id="comandaSchedDate" type="date">
+                </label>
+                <label class="field">Horário Selecionado
+                  <input id="comandaSchedTimeDisplay" type="text" readonly placeholder="Clique em um horário abaixo">
+                </label>
+              </div>
+              <div id="comandaSlotsGrid" class="cal-slots-grid" style="margin-bottom:8px;"></div>
+              <button id="btnComandaConfirmSchedule" type="button" class="btn btn-primary" style="width:100%;" disabled>📅 Confirmar Marcação no Horário</button>
+            </div>
+          </div>
         </div>
 
         <div class="card">
@@ -482,18 +512,12 @@
         </div>
       </div>
 
-      <!-- SERVIÇOS DO DIA (Estilo Cards Nexus Agentes & Skills — Em Execução / Finalizados / Cancelados) -->
+      <!-- SERVIÇOS DO DIA (Fila ativa: Em Execução / Próximo / Em Espera) -->
       <div class="card" id="dayServicesCard">
         <div class="day-svc-head">
           <div>
             <h2 style="margin:0;">📋 Serviços &amp; Atendimentos</h2>
-            <p class="muted" style="font-size:0.8rem;margin:2px 0 0;">Fila ordenada por horário. Clique no cliente para confirmar serviços extras, finalizar pagamento ou registrar cancelamento com motivo.</p>
-          </div>
-          <div class="day-svc-tabs">
-            <button id="btnOpenExclusiveService" type="button" class="btn btn-sm" style="background:linear-gradient(135deg,#b45309,#f59e0b);color:#111;font-weight:800;border-color:#fbbf24;">⚡ Atendimento Exclusivo</button>
-            <button type="button" class="btn btn-sm btn-primary" data-day-tab="active">⚡ Em Execução</button>
-            <button type="button" class="btn btn-sm" data-day-tab="done">✅ Finalizados</button>
-            <button type="button" class="btn btn-sm" data-day-tab="canceled">❌ Cancelados</button>
+            <p class="muted" style="font-size:0.8rem;margin:2px 0 0;">Fila do dia em ordem cronológica: em execução atual, próximo e aguardando.</p>
           </div>
         </div>
         <div class="day-svc-toolbar">
@@ -528,7 +552,15 @@
       </div>
 
       <div class="card">
-        <h2 style="margin-bottom:8px;">Últimos Serviços <small class="muted" style="font-weight:400;font-size:0.75rem;">(role para ver até 10)</small></h2>
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+          <h2 style="margin:0;">Últimos Serviços <small class="muted" style="font-weight:400;font-size:0.75rem;">(finalizados, pendentes e cancelados)</small></h2>
+          <select id="lastServicesFilter" style="width:auto;min-width:170px;font-size:0.82rem;">
+            <option value="todos">Todos (Geral)</option>
+            <option value="finalizados">✅ Finalizados (Pagos)</option>
+            <option value="pendentes">⏳ Pendentes (Fiado)</option>
+            <option value="cancelados">❌ Cancelados</option>
+          </select>
+        </div>
         <div id="salesList" class="list"></div>
       </div>
 

@@ -404,14 +404,56 @@
   }
 
   function renderSales() {
-    $('salesList').innerHTML = state.sales.length
-      ? state.sales.map((s) => {
+    const filterVal = $('lastServicesFilter')?.value || 'todos';
+    const allSales = state.sales || [];
+    const canceledAppts = (state.allAppointments || state.appointments || [])
+      .filter((a) => String(a.status || '').toLowerCase() === 'cancelado')
+      .map((a) => ({
+        _kind: 'canceled',
+        id: a.id,
+        sortAt: a.canceled_at || a.scheduled_at || a.created_at || '',
+        client_label: a.client_name || a.client_label || 'Cliente',
+        barber_code: a.barber_code || '',
+        barber_name: a.barber_name || 'Barbeiro',
+        service_name: a.service_name || 'Serviço',
+        total_cents: a.price_cents || 0,
+        cancel_reason: a.cancel_reason || 'Cancelado',
+        scheduled_at: a.scheduled_at || ''
+      }));
+
+    const saleRows = allSales
+      .filter((s) => {
+        if (filterVal === 'finalizados') return s.payment_status === 'pago';
+        if (filterVal === 'pendentes') return s.payment_status === 'pendente';
+        if (filterVal === 'cancelados') return false;
+        return true;
+      })
+      .map((s) => ({ _kind: 'sale', sortAt: s.created_at || '', s }));
+
+    const merged = (filterVal === 'cancelados')
+      ? canceledAppts
+      : (filterVal === 'todos' ? [...saleRows, ...canceledAppts] : saleRows);
+
+    merged.sort((a, b) => String(b.sortAt || '').localeCompare(String(a.sortAt || '')));
+
+    $('salesList').innerHTML = merged.length
+      ? merged.map((row) => {
+          if (row._kind === 'canceled') {
+            return `
+              <div class="list-item" style="border-left:3px solid rgba(248,113,113,0.65);">
+                <div class="item-main">
+                  <div class="item-title">${esc(row.client_label)} · ${esc(row.service_name)} · ${fmtMoney(row.total_cents)} <span class="badge badge-danger">CANCELADO</span></div>
+                  <div class="item-meta">Barbeiro [${esc(row.barber_code)}] ${esc(row.barber_name)} · Agendado: ${esc(String(row.scheduled_at).replace('T', ' às '))} · Motivo: <strong>${esc(row.cancel_reason)}</strong></div>
+                </div>
+              </div>`;
+          }
+          const s = row.s;
           const itemsTxt = (s.items || []).map((i) => `${i.qty}x ${i.name}`).join(', ');
           const isPend = s.payment_status === 'pendente';
           return `
             <div class="list-item">
               <div class="item-main">
-                <div class="item-title">#${s.id} · ${esc(s.client_label)} · ${fmtMoney(s.total_cents)} ${isPend ? '<span class="badge badge-warn">PENDENTE</span>' : '<span class="badge badge-ok">PAGO</span>'}</div>
+                <div class="item-title">#${s.id} · ${esc(s.client_label)} · ${fmtMoney(s.total_cents)} ${isPend ? '<span class="badge badge-warn">PENDENTE (FIADO)</span>' : '<span class="badge badge-ok">FINALIZADO (PAGO)</span>'}</div>
                 <div class="item-meta">Barbeiro [${esc(s.barber_code)}] ${esc(s.barber_name)} (Comissão ${fmtMoney(s.commission_cents)}) · ${esc(s.payment_method.toUpperCase())} · ${esc(itemsTxt)}</div>
               </div>
               <div class="item-actions">
@@ -420,8 +462,9 @@
               </div>
             </div>`;
         }).join('')
-      : '<div class="muted">Nenhuma venda registrada ainda.</div>';
+      : `<div class="muted">Nenhum registro encontrado em "${esc(filterVal)}".</div>`;
   }
+  $('lastServicesFilter')?.addEventListener('change', renderSales);
 
   function renderAppointments() {
     const sorted = [...(state.appointments || [])].sort(
@@ -735,6 +778,7 @@
     renderPlans();
     if (typeof renderDayServicesV32 === 'function') renderDayServicesV32();
     if (typeof renderMonthlyCalendar === 'function') renderMonthlyCalendar();
+    if (typeof renderComandaScheduleSlots === 'function') renderComandaScheduleSlots();
   }
 
   // --- Form Submissions ---
@@ -4700,21 +4744,20 @@
       ? demoDay
       : (realDay.length ? realDay : (v21OwnerDesktopBypass && !realOpenAll.length ? demoDay : []));
 
-    // Update Exclusive button state (1 active exclusive at a time)
+    // Update Exclusive button state inside Novo Serviço / Atendimento (1 active exclusive at a time)
     const activeExcl = allAppts.find((a) => Number(a.is_exclusive) === 1 && String(a.status || '').toLowerCase() === 'em_execucao');
-    const btnExcl = $('btnOpenExclusiveService');
-    if (btnExcl) {
-      btnExcl.textContent = activeExcl ? '⚡ Exclusivo Ativo (1/1)' : '⚡ Atendimento Exclusivo';
-      btnExcl.title = activeExcl
-        ? `Atendimento exclusivo em andamento (${activeExcl.client_name || activeExcl.client_label}). Finalize para abrir outro.`
-        : 'Iniciar um atendimento exclusivo imediato em execução (1 por vez)';
+    const btnComExcl = $('btnComandaStartExclusive');
+    if (btnComExcl) {
+      btnComExcl.textContent = activeExcl
+        ? `⚡ Exclusivo em Execução (${activeExcl.client_name || activeExcl.client_label}) — Finalize para abrir outro`
+        : '⚡ Iniciar Atendimento Exclusivo Agora';
+      btnComExcl.disabled = Boolean(activeExcl);
     }
 
+    _daySvcTab = 'active';
     let filtered = source.filter((a) => {
       const st = String(a.status || 'agendado').toLowerCase();
-      if (_daySvcTab === 'active') return st !== 'concluido' && st !== 'cancelado';
-      if (_daySvcTab === 'done') return st === 'concluido';
-      return st === 'cancelado';
+      return st !== 'concluido' && st !== 'cancelado';
     });
     if (q) filtered = filtered.filter((a) => `${a.client_name} ${a.barber_name} ${a.service_name} ${a.cancel_reason || ''}`.toLowerCase().includes(q));
     filtered.sort((a, b) => String(a.scheduled_at || '').localeCompare(String(b.scheduled_at || '')) || (Number(a.id) - Number(b.id)));
@@ -4760,8 +4803,8 @@
       } else if (slot.phase === 'live') {
         cardCls = 'is-live';
         pill = Number(a.is_exclusive) === 1
-          ? '<span class="nx-status-pill exclusive">★ Exclusivo · Em Execução</span>'
-          : '<span class="nx-status-pill live">● Em Atendimento</span>';
+          ? '<span class="nx-status-pill exclusive">⚡ Em Execução (Exclusivo)</span>'
+          : '<span class="nx-status-pill live">⚡ Em Execução</span>';
       } else if (!nextFutureMarked) {
         nextFutureMarked = true;
         pill = '<span class="nx-status-pill next">● Próximo</span>';
@@ -4921,9 +4964,188 @@
     });
     $('daySvcDate')?.addEventListener('change', (e) => { if (e.target.value) { _daySvcDateStr = e.target.value; scheduleAutoReturnTodayV3214(); renderDayServicesV32(); } });
     $('daySvcSearch')?.addEventListener('input', renderDayServicesV32);
-    $('btnOpenExclusiveService')?.addEventListener('click', openExclusiveServiceModal);
+    initComandaModeControls();
     applyBlockDateBoundsV32();
     renderDayServicesV32();
+  }
+
+  let _comandaSelectedSlot = '';
+  function getTodayLocalIso() {
+    const d = new Date();
+    const p = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  }
+
+  function renderComandaScheduleSlots() {
+    const dateInp = $('comandaSchedDate');
+    const pillsEl = $('comandaDayPills');
+    const slotsEl = $('comandaSlotsGrid');
+    if (!dateInp || !slotsEl) return;
+    const todayIso = getTodayLocalIso();
+    const maxD = new Date();
+    maxD.setFullYear(maxD.getFullYear() + 1);
+    const p = (n) => String(n).padStart(2, '0');
+    const maxIso = `${maxD.getFullYear()}-${p(maxD.getMonth() + 1)}-${p(maxD.getDate())}`;
+    dateInp.min = todayIso;
+    dateInp.max = maxIso;
+    if (!dateInp.value || dateInp.value < todayIso) dateInp.value = todayIso;
+    const selDate = dateInp.value;
+
+    if (pillsEl) {
+      const weekNames = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+      const pills = [];
+      const base = new Date();
+      for (let i = 0; i < 6; i++) {
+        const d = new Date(base.getFullYear(), base.getMonth(), base.getDate() + i);
+        const iso = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+        const lbl = i === 0 ? 'Hoje' : (i === 1 ? 'Amanhã' : `${weekNames[d.getDay()]} ${p(d.getDate())}/${p(d.getMonth() + 1)}`);
+        pills.push(`<button type="button" class="btn btn-sm ${selDate === iso ? 'btn-primary' : ''}" data-comanda-day="${iso}">${lbl}</button>`);
+      }
+      pillsEl.innerHTML = pills.join('');
+      pillsEl.querySelectorAll('[data-comanda-day]').forEach((b) => {
+        b.addEventListener('click', () => {
+          dateInp.value = b.dataset.comandaDay;
+          _comandaSelectedSlot = '';
+          if ($('comandaSchedTimeDisplay')) $('comandaSchedTimeDisplay').value = '';
+          if ($('btnComandaConfirmSchedule')) $('btnComandaConfirmSchedule').disabled = true;
+          renderComandaScheduleSlots();
+        });
+      });
+    }
+
+    const isClosed = closedDays.has(selDate);
+    if (isClosed) {
+      slotsEl.innerHTML = '<span class="muted">Agenda fechada manualmente para esta data.</span>';
+      return;
+    }
+    const now = new Date();
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+    const minAdvMin = Math.max(5, Number((state.settings && state.settings.min_advance_min) ?? 30));
+    const isToday = selDate === todayIso;
+    const chosenBarberId = Number($('saleBarberSelect')?.value || 0);
+    const allAppts = state.allAppointments || state.appointments || [];
+    const busySet = new Set(
+      allAppts
+        .filter((a) => String(a.scheduled_at || '').startsWith(selDate) && a.status !== 'cancelado' && a.status !== 'concluido' && (!chosenBarberId || Number(a.barber_id) === chosenBarberId))
+        .map((a) => String(a.scheduled_at).slice(11, 16))
+    );
+    const slotsForDay = getDynamicWorkSlots();
+    slotsEl.innerHTML = slotsForDay.map((hm) => {
+      const [hh, mm] = hm.split(':').map((x) => parseInt(x, 10) || 0);
+      const slotMin = hh * 60 + mm;
+      const tooSoonOrPast = isToday && slotMin < (nowMin + minAdvMin);
+      const busy = busySet.has(hm);
+      const disabled = busy || tooSoonOrPast;
+      const fullIso = `${selDate}T${hm}`;
+      const isSelected = _comandaSelectedSlot === fullIso && !disabled;
+      return `<button type="button" class="slot-chip ${disabled ? 'is-busy' : ''} ${isSelected ? 'btn-primary' : ''}" ${disabled ? 'disabled' : `data-comanda-slot="${fullIso}"`}>${hm}</button>`;
+    }).join('');
+    slotsEl.querySelectorAll('[data-comanda-slot]').forEach((b) => {
+      b.addEventListener('click', () => {
+        _comandaSelectedSlot = b.dataset.comandaSlot;
+        if ($('comandaSchedTimeDisplay')) $('comandaSchedTimeDisplay').value = _comandaSelectedSlot.replace('T', ' às ');
+        if ($('btnComandaConfirmSchedule')) $('btnComandaConfirmSchedule').disabled = false;
+        renderComandaScheduleSlots();
+      });
+    });
+  }
+
+  function resolveComandaSelection() {
+    const barberId = Number($('saleBarberSelect')?.value || (state.barbers?.[0]?.id || 0));
+    const clientId = Number($('saleClientSelect')?.value || 0) || undefined;
+    const cliObj = clientId ? (state.clients || []).find((c) => Number(c.id) === clientId) : null;
+    const clientLabel = cliObj ? cliObj.name : (($('saleClientLabel')?.value || '').trim() || 'Cliente Balcão');
+    const clientPhone = cliObj ? (cliObj.phone || '') : '';
+    const firstSvcInCart = (state.cart || []).find((it) => it.item_type === 'service' && it.ref_id > 0);
+    const serviceId = firstSvcInCart ? Number(firstSvcInCart.ref_id) : Number(state.services?.[0]?.id || 0);
+    const notes = ($('saleNotes')?.value || '').trim();
+    return { barberId, clientId, clientLabel, clientPhone, serviceId, notes };
+  }
+
+  function initComandaModeControls() {
+    const sel = $('comandaModeSelect');
+    const exBox = $('comandaExclusiveBox');
+    const scBox = $('comandaScheduleBox');
+    if (!sel) return;
+    const syncMode = () => {
+      const isAg = sel.value === 'agendar';
+      exBox?.classList.toggle('hidden', isAg);
+      scBox?.classList.toggle('hidden', !isAg);
+      if (isAg) renderComandaScheduleSlots();
+    };
+    sel.addEventListener('change', syncMode);
+    $('comandaSchedDate')?.addEventListener('change', () => {
+      const todayIso = getTodayLocalIso();
+      if ($('comandaSchedDate').value < todayIso) {
+        $('comandaSchedDate').value = todayIso;
+        showToast('Datas retroativas não estão disponíveis para marcação.');
+      }
+      _comandaSelectedSlot = '';
+      if ($('comandaSchedTimeDisplay')) $('comandaSchedTimeDisplay').value = '';
+      if ($('btnComandaConfirmSchedule')) $('btnComandaConfirmSchedule').disabled = true;
+      renderComandaScheduleSlots();
+    });
+    $('saleBarberSelect')?.addEventListener('change', () => {
+      if (sel.value === 'agendar') renderComandaScheduleSlots();
+    });
+
+    $('btnComandaStartExclusive')?.addEventListener('click', async () => {
+      const info = resolveComandaSelection();
+      if (!info.barberId || !info.serviceId) return showToast('Selecione um barbeiro e pelo menos um serviço primeiro.', true);
+      try {
+        await api('/api/appointments', {
+          method: 'POST',
+          body: JSON.stringify({
+            barber_id: info.barberId,
+            service_id: info.serviceId,
+            client_id: info.clientId,
+            client_label: info.clientLabel,
+            client_phone: info.clientPhone,
+            notes: info.notes ? `[Exclusivo] ${info.notes}` : 'Atendimento Exclusivo Imediato',
+            is_exclusive: true,
+            immediate: true
+          })
+        });
+        _daySvcDateStr = getTodayLocalIso();
+        if ($('daySvcDate')) $('daySvcDate').value = _daySvcDateStr;
+        await refreshAll();
+        showToast(`⚡ Atendimento exclusivo de ${info.clientLabel} iniciado em execução!`);
+      } catch (err) {
+        showToast(err.message || 'Erro ao iniciar atendimento exclusivo.', true);
+      }
+    });
+
+    $('btnComandaConfirmSchedule')?.addEventListener('click', async () => {
+      if (!_comandaSelectedSlot) return showToast('Escolha um horário disponível primeiro.', true);
+      const info = resolveComandaSelection();
+      if (!info.barberId || !info.serviceId) return showToast('Selecione um barbeiro e pelo menos um serviço primeiro.', true);
+      try {
+        await api('/api/appointments', {
+          method: 'POST',
+          body: JSON.stringify({
+            barber_id: info.barberId,
+            service_id: info.serviceId,
+            client_id: info.clientId,
+            client_label: info.clientLabel,
+            client_phone: info.clientPhone,
+            scheduled_at: _comandaSelectedSlot,
+            notes: info.notes
+          })
+        });
+        const bookedDate = _comandaSelectedSlot.slice(0, 10);
+        const bookedHm = _comandaSelectedSlot.slice(11, 16);
+        _comandaSelectedSlot = '';
+        if ($('comandaSchedTimeDisplay')) $('comandaSchedTimeDisplay').value = '';
+        if ($('btnComandaConfirmSchedule')) $('btnComandaConfirmSchedule').disabled = true;
+        _daySvcDateStr = bookedDate;
+        if ($('daySvcDate')) $('daySvcDate').value = bookedDate;
+        await refreshAll();
+        showToast(`📅 Horário marcado para ${info.clientLabel} em ${bookedDate.split('-').reverse().join('/')} às ${bookedHm}!`);
+      } catch (err) {
+        showToast(err.message || 'Erro ao confirmar marcação.', true);
+      }
+    });
+    syncMode();
   }
 
   // V3.2.1: Sync Owner Security Alerts (e.g. Barber password changes via email recovery) into Topbar Notifications!

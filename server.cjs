@@ -1137,6 +1137,19 @@ function getClientSessionAccount(req) {
   return row || null;
 }
 
+function ensureDemoPublicShopIfEmpty() {
+  const anyShop = db.prepare('SELECT uid FROM shop_settings LIMIT 1').get();
+  if (anyShop) return;
+  const ts = nowIso();
+  const uInfo = db.prepare(
+    `INSERT INTO users (email, name, shop_name, password_hash, plan, created_at)
+     VALUES ('demo@ultrabarber.app', 'Barbeiro Master', 'UltraBarber Studio', ?, 'pro', ?)`
+  ).run(hashSecret(crypto.randomBytes(16).toString('hex')), ts);
+  const uid = Number(uInfo.lastInsertRowid);
+  ensureLicenseRow(uid, 'pro');
+  seedStarterData(uid, 'Barbeiro Master', 'UltraBarber Studio', true);
+}
+
 function resolvePublicShop(parsedUrl) {
   const slug = cleanStr(parsedUrl.searchParams.get('slug') || parsedUrl.searchParams.get('s') || '', 80).toLowerCase();
   const uidParam = toInt(parsedUrl.searchParams.get('uid') || parsedUrl.searchParams.get('u'), 0);
@@ -1150,6 +1163,7 @@ function resolvePublicShop(parsedUrl) {
       if (m) settings = db.prepare('SELECT * FROM shop_settings WHERE uid = ?').get(Number(m[1]));
     }
   } else {
+    ensureDemoPublicShopIfEmpty();
     settings = db.prepare('SELECT * FROM shop_settings ORDER BY uid ASC LIMIT 1').get();
   }
   if (!settings) return null;

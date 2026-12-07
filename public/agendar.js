@@ -96,7 +96,7 @@
     if (s.logo_data_url) {
       logoWrap.innerHTML = `<img src="${esc(s.logo_data_url)}" alt="Logo" style="width:100%;height:100%;object-fit:cover;border-radius:9px;" />`;
     } else {
-      logoWrap.textContent = (s.shop_name || 'U').slice(0, 2).toUpperCase();
+      logoWrap.innerHTML = `<img src="/icon-192.png" alt="UltraBarber" style="width:100%;height:100%;object-fit:cover;border-radius:9px;" />`;
     }
 
     // Footer details
@@ -1149,7 +1149,11 @@
     if (shopSlug) qp.set('slug', shopSlug);
     const r = await api(`/api/public/shop?${qp.toString()}`);
     if (!r.ok) {
-      $('shopName').textContent = 'BARBEARIA NÃO ENCONTRADA';
+      $('shopName').textContent = 'UltraBarber — Link não encontrado';
+      if ($('amenitiesSection')) $('amenitiesSection').style.display = 'none';
+      if ($('servicesList')) $('servicesList').innerHTML = '<div style="text-align:center;color:#93a1b8;padding:18px 10px;font-size:13px;">Peça à barbearia o link atualizado de agendamento ou acesse a página principal do UltraBarber.</div>';
+      if ($('quickAccessCard')) $('quickAccessCard').style.display = 'none';
+      if ($('shopFooterCard')) $('shopFooterCard').style.display = 'none';
       return;
     }
     state.shop = r.data.shop;

@@ -810,6 +810,18 @@ function getSessionUser(req) {
   return { id: row.id, email: displayEmail, name: displayName, shop_name: row.shop_name, plan: row.plan, password_hash: row.password_hash, role, permissions, unit_id: unitId, partner_id: row.partner_id || null, token };
 }
 
+const BARBER_ARCHIVE_TTL_MS = 365 * 24 * 60 * 60 * 1000; // 1 year read-only archive after revocation
+
+function evaluateBarberRevocation(barberRow) {
+  const isRevoked = !barberRow.active || Boolean(barberRow.deleted_at);
+  if (!isRevoked) return { revoked: false, expired: false, revokedAt: null, archiveExpiresAt: null };
+  const revokedAt = barberRow.deleted_at || nowIso();
+  const revMs = Date.parse(revokedAt);
+  const expMs = Number.isFinite(revMs) ? (revMs + BARBER_ARCHIVE_TTL_MS) : (Date.now() + BARBER_ARCHIVE_TTL_MS);
+  const expired = Date.now() > expMs;
+  return { revoked: true, expired, revokedAt, archiveExpiresAt: new Date(expMs).toISOString() };
+}
+
 function getBarberSession(req) {
   const token = parseCookies(req).ub_barber_session;
   if (!token || token.length < 20) return null;
@@ -822,11 +834,16 @@ function getBarberSession(req) {
        WHERE bs.token = ?`
     )
     .get(token);
-  if (!row || row.expires_at < Date.now() || !row.active || row.deleted_at) {
+  if (!row || row.expires_at < Date.now()) {
     if (row) db.prepare('DELETE FROM barber_sessions WHERE token = ?').run(token);
     return null;
   }
-  return row;
+  const rev = evaluateBarberRevocation(row);
+  if (rev.expired) {
+    db.prepare('DELETE FROM barber_sessions WHERE token = ?').run(token);
+    return null;
+  }
+  return { ...row, _rev: rev };
 }
 
 function createOwnerSession(uid, req, partnerId = null) {
@@ -2100,7 +2117,11 @@ const server = http.createServer(async (req, res) => {
       if (!shopCode || !email || !rawPwd) return sendJson(res, 400, { error: 'Informe o Código Único da Barbearia, seu e-mail e sua senha de sócio.' });
       const shop = db.prepare('SELECT * FROM shop_settings WHERE upper(shop_access_code) = ?').get(shopCode);
       if (!shop) return sendJson(res, 404, { error: 'Código da barbearia não encontrado. Peça o código atualizado ao dono principal.' });
-      const partner = db.prepare('SELECT * FROM partners WHERE uid = ? AND lower(email) = ? AND active = 1').get(shop.uid, email);
+      const partnerAny = db.prepare('SELECT * FROM partners WHERE uid = ? AND lower(email) = ?').get(shop.uid, email);
+      if (partnerAny && !partnerAny.active) {
+        return sendJson(res, 403, { error: 'Acesso negado: seu código de acesso foi revogado/bloqueado pelo gerente principal.' });
+      }
+      const partner = partnerAny && partnerAny.active ? partnerAny : null;
       if (!partner || !verifySecret(rawPwd, partner.password_hash)) {
         return sendJson(res, 401, { error: 'E-mail ou senha de sócio incorretos para esta barbearia.' });
       }
@@ -2238,31 +2259,33 @@ const server = http.createServer(async (req, res) => {
         const low = identifier.toLowerCase();
         const digits = identifier.replace(/\D/g, '');
         if (low.includes('@')) {
-          barber = db.prepare('SELECT * FROM barbers WHERE LOWER(email) = ? AND active = 1').get(low);
+          barber = db.prepare('SELECT * FROM barbers WHERE LOWER(email) = ? ORDER BY active DESC, id DESC LIMIT 1').get(low);
         } else if (digits.length === 11 || digits.length === 10) {
           barber = db.prepare(`
             SELECT * FROM barbers
-            WHERE active = 1 AND (
+            WHERE (
               replace(replace(replace(cpf, '.', ''), '-', ''), ' ', '') = ?
               OR replace(replace(replace(replace(phone, '(', ''), ')', ''), '-', ''), ' ', '') = ?
             )
+            ORDER BY active DESC, id DESC LIMIT 1
           `).get(digits, digits);
         }
         if (!barber && shopEmail) {
           const owner = db.prepare('SELECT id FROM users WHERE lower(email) = ?').get(shopEmail);
-          if (owner) barber = db.prepare('SELECT * FROM barbers WHERE uid = ? AND LOWER(barber_code) = LOWER(?) AND active = 1').get(owner.id, identifier);
+          if (owner) barber = db.prepare('SELECT * FROM barbers WHERE uid = ? AND LOWER(barber_code) = LOWER(?) ORDER BY active DESC, id DESC LIMIT 1').get(owner.id, identifier);
         } else if (!barber) {
-          const tenantCount = db.prepare('SELECT COUNT(DISTINCT uid) AS c FROM barbers WHERE active = 1').get().c;
+          const tenantCount = db.prepare('SELECT COUNT(DISTINCT uid) AS c FROM barbers').get().c;
           if (tenantCount === 1) {
-            barber = db.prepare('SELECT * FROM barbers WHERE LOWER(barber_code) = LOWER(?) AND active = 1').get(identifier);
+            barber = db.prepare('SELECT * FROM barbers WHERE LOWER(barber_code) = LOWER(?) ORDER BY active DESC, id DESC LIMIT 1').get(identifier);
           } else {
             return sendJson(res, 400, { error: 'Informe seu E-mail, CPF ou Telefone cadastrado (ou escaneie o QR Code da barbearia).' });
           }
         }
       }
       if (!barber) return sendJson(res, 404, { error: 'Barbeiro não encontrado.' });
-      if (!barber.active || barber.deleted_at) {
-        return sendJson(res, 403, { error: 'Acesso desativado pela barbearia. Seu histórico de comissões permanece salvo e disponível para impressão.' });
+      const rev = evaluateBarberRevocation(barber);
+      if (rev.expired) {
+        return sendJson(res, 403, { error: 'Acesso encerrado definitivamente: o prazo de 1 ano para consulta após a revogação expirou.' });
       }
       if (!barber.pin_hash || !verifySecret(pin, barber.pin_hash)) {
         return sendJson(res, 401, { error: 'Senha do barbeiro incorreta.' });
@@ -2270,7 +2293,13 @@ const server = http.createServer(async (req, res) => {
       return sendJson(
         res,
         200,
-        { ok: true, barber: { id: barber.id, name: barber.name, barber_code: barber.barber_code, commission_pct: barber.commission_pct } },
+        {
+          ok: true,
+          revoked_readonly: rev.revoked,
+          revoked_at: rev.revokedAt,
+          archive_expires_at: rev.archiveExpiresAt,
+          barber: { id: barber.id, name: barber.name, barber_code: barber.barber_code, commission_pct: barber.commission_pct }
+        },
         { 'Set-Cookie': createBarberSession(barber.uid, barber.id, req) }
       );
     }
@@ -2332,39 +2361,113 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/api/barber/me' && method === 'GET') {
       const bs = getBarberSession(req);
       if (!bs) return sendJson(res, 200, { ok: true, authenticated: false });
-      const today = nowIso().slice(0, 10);
-      const balances = getBarberBalances(bs.uid, bs.barber_id);
-      const salesToday = db
-        .prepare("SELECT * FROM sales WHERE uid = ? AND barber_id = ? AND substr(created_at,1,10) = ? ORDER BY id DESC")
-        .all(bs.uid, bs.barber_id, today);
-      const allSales = db
-        .prepare('SELECT * FROM sales WHERE uid = ? AND barber_id = ? ORDER BY id DESC LIMIT 100')
-        .all(bs.uid, bs.barber_id);
-      const payouts = db
-        .prepare('SELECT * FROM commission_payouts WHERE uid = ? AND barber_id = ? ORDER BY id DESC LIMIT 50')
-        .all(bs.uid, bs.barber_id);
-      const activeTickets = db
-        .prepare("SELECT * FROM commission_payout_tickets WHERE uid = ? AND barber_id = ? AND status = 'pendente' AND expires_at > ? ORDER BY id DESC")
-        .all(bs.uid, bs.barber_id, Date.now());
-
-      // Read-Only Barber Schedule: ONLY this barber's appointments (NO fiado/debt info, NO edit capability)
+      const rev = bs._rev || evaluateBarberRevocation(bs);
       const localToday = localDateStr();
-      const barberApptsRaw = db
-        .prepare("SELECT a.id, a.client_label, COALESCE(s.name, 'Serviço') AS service_name, a.scheduled_at, a.duration_min, a.status, COALESCE(a.is_exclusive, 0) AS is_exclusive FROM appointments a LEFT JOIN services s ON s.id = a.service_id WHERE a.uid = ? AND a.barber_id = ? AND substr(a.scheduled_at,1,10) >= ? AND a.status != 'cancelado' ORDER BY a.scheduled_at ASC, a.id ASC LIMIT 80")
-        .all(bs.uid, bs.barber_id, localToday);
-      const appointments_upcoming = barberApptsRaw.filter((a) => a.status !== 'concluido');
-      const appointments_done = db
-        .prepare("SELECT a.id, a.client_label, COALESCE(s.name, 'Serviço') AS service_name, a.scheduled_at, a.duration_min, a.status, COALESCE(a.is_exclusive, 0) AS is_exclusive FROM appointments a LEFT JOIN services s ON s.id = a.service_id WHERE a.uid = ? AND a.barber_id = ? AND a.status = 'concluido' ORDER BY a.scheduled_at DESC, a.id DESC LIMIT 30")
-        .all(bs.uid, bs.barber_id);
+      const cutoffIso = rev.revoked ? rev.revokedAt : null;
 
-      // Read-Only Available Slots Today (strictly non-past & respecting minimum lead time)
-      const available_slots_today = computeAvailableSlots(bs.uid, localToday, bs.barber_id, 30)
-        .filter((sl) => sl.available)
-        .map((sl) => sl.time);
+      // Sanitized sales (ZERO client_phone or client_email exposed to barber; only client name + client_code + service/value/date/status)
+      const sanitizeSale = (row) => ({
+        id: row.id,
+        client_label: row.client_label,
+        client_code: row.client_code || (row.client_id ? `CLI-${String(row.client_id).padStart(3, '0')}` : 'AVULSO'),
+        total_cents: row.total_cents,
+        commission_pct: row.commission_pct,
+        commission_cents: row.commission_cents,
+        payment_status: row.payment_status,
+        payment_method: row.payment_method,
+        notes: row.notes || '',
+        created_at: row.created_at
+      });
+
+      const allSalesRaw = cutoffIso
+        ? db.prepare(`
+            SELECT s.id, s.client_id, s.client_label, COALESCE(c.client_code, '') AS client_code,
+                   s.total_cents, s.commission_pct, s.commission_cents, s.payment_status, s.payment_method, s.notes, s.created_at
+            FROM sales s LEFT JOIN clients c ON c.id = s.client_id
+            WHERE s.uid = ? AND s.barber_id = ? AND s.created_at <= ?
+            ORDER BY s.id DESC LIMIT 200
+          `).all(bs.uid, bs.barber_id, cutoffIso)
+        : db.prepare(`
+            SELECT s.id, s.client_id, s.client_label, COALESCE(c.client_code, '') AS client_code,
+                   s.total_cents, s.commission_pct, s.commission_cents, s.payment_status, s.payment_method, s.notes, s.created_at
+            FROM sales s LEFT JOIN clients c ON c.id = s.client_id
+            WHERE s.uid = ? AND s.barber_id = ?
+            ORDER BY s.id DESC LIMIT 100
+          `).all(bs.uid, bs.barber_id);
+      const allSales = allSalesRaw.map(sanitizeSale);
+      const salesToday = rev.revoked
+        ? []
+        : allSales.filter((s) => String(s.created_at || '').startsWith(localToday));
+
+      const payouts = cutoffIso
+        ? db.prepare('SELECT * FROM commission_payouts WHERE uid = ? AND barber_id = ? AND paid_at <= ? ORDER BY id DESC LIMIT 100').all(bs.uid, bs.barber_id, cutoffIso)
+        : db.prepare('SELECT * FROM commission_payouts WHERE uid = ? AND barber_id = ? ORDER BY id DESC LIMIT 50').all(bs.uid, bs.barber_id);
+
+      const balances = cutoffIso
+        ? (() => {
+            const earned = allSales.reduce((acc, s) => acc + Number(s.commission_cents || 0), 0);
+            const gross = allSales.reduce((acc, s) => acc + Number(s.total_cents || 0), 0);
+            const paid = payouts.reduce((acc, p) => acc + Number(p.amount_cents || 0), 0);
+            return {
+              sales_count: allSales.length,
+              gross_cents: gross,
+              commission_earned_cents: earned,
+              commission_paid_cents: paid,
+              commission_balance_cents: Math.max(0, earned - paid)
+            };
+          })()
+        : getBarberBalances(bs.uid, bs.barber_id);
+
+      const activeTickets = rev.revoked
+        ? []
+        : db.prepare("SELECT * FROM commission_payout_tickets WHERE uid = ? AND barber_id = ? AND status = 'pendente' AND expires_at > ? ORDER BY id DESC").all(bs.uid, bs.barber_id, Date.now());
+
+      // Read-Only Barber Schedule: ONLY this barber's appointments (NO phone/email, NO edit capability)
+      const appointments_upcoming = rev.revoked
+        ? []
+        : db.prepare(`
+            SELECT a.id, a.client_label, COALESCE(c.client_code, '') AS client_code, COALESCE(s.name, 'Serviço') AS service_name,
+                   a.scheduled_at, a.duration_min, a.price_cents, a.status, COALESCE(a.is_exclusive, 0) AS is_exclusive
+            FROM appointments a
+            LEFT JOIN services s ON s.id = a.service_id
+            LEFT JOIN clients c ON c.id = a.client_id
+            WHERE a.uid = ? AND a.barber_id = ? AND substr(a.scheduled_at,1,10) >= ? AND a.status NOT IN ('cancelado', 'concluido')
+            ORDER BY a.scheduled_at ASC, a.id ASC LIMIT 80
+          `).all(bs.uid, bs.barber_id, localToday);
+
+      const appointments_done = cutoffIso
+        ? db.prepare(`
+            SELECT a.id, a.client_label, COALESCE(c.client_code, '') AS client_code, COALESCE(s.name, 'Serviço') AS service_name,
+                   a.scheduled_at, a.duration_min, a.price_cents, a.status, COALESCE(a.is_exclusive, 0) AS is_exclusive
+            FROM appointments a
+            LEFT JOIN services s ON s.id = a.service_id
+            LEFT JOIN clients c ON c.id = a.client_id
+            WHERE a.uid = ? AND a.barber_id = ? AND a.status = 'concluido' AND a.scheduled_at <= ?
+            ORDER BY a.scheduled_at DESC, a.id DESC LIMIT 100
+          `).all(bs.uid, bs.barber_id, cutoffIso)
+        : db.prepare(`
+            SELECT a.id, a.client_label, COALESCE(c.client_code, '') AS client_code, COALESCE(s.name, 'Serviço') AS service_name,
+                   a.scheduled_at, a.duration_min, a.price_cents, a.status, COALESCE(a.is_exclusive, 0) AS is_exclusive
+            FROM appointments a
+            LEFT JOIN services s ON s.id = a.service_id
+            LEFT JOIN clients c ON c.id = a.client_id
+            WHERE a.uid = ? AND a.barber_id = ? AND a.status = 'concluido'
+            ORDER BY a.scheduled_at DESC, a.id DESC LIMIT 50
+          `).all(bs.uid, bs.barber_id);
+
+      // Read-Only Available Slots Today (empty when revoked)
+      const available_slots_today = rev.revoked
+        ? []
+        : computeAvailableSlots(bs.uid, localToday, bs.barber_id, 30)
+            .filter((sl) => sl.available)
+            .map((sl) => sl.time);
 
       return sendJson(res, 200, {
         ok: true,
         authenticated: true,
+        revoked_readonly: rev.revoked,
+        revoked_at: rev.revokedAt,
+        archive_expires_at: rev.archiveExpiresAt,
         barber: { id: bs.barber_id, name: bs.name, barber_code: bs.barber_code, commission_pct: bs.commission_pct },
         shop: { name: bs.shop_name, logo_data_url: bs.logo_data_url, theme: bs.theme },
         balances,
@@ -2381,6 +2484,9 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/api/barber/payout-ticket' && method === 'POST') {
       const bs = getBarberSession(req);
       if (!bs) return sendJson(res, 401, { error: 'BARBER_AUTH_REQUIRED' });
+      if (bs._rev && bs._rev.revoked) {
+        return sendJson(res, 403, { error: 'Acesso em modo consulta (revogado): você pode visualizar e imprimir seu histórico, mas não gerar novos tickets de baixa.' });
+      }
       const body = await readJsonBody(req);
       const barber = db.prepare('SELECT * FROM barbers WHERE id = ? AND uid = ?').get(bs.barber_id, bs.uid);
       if (!barber || !verifySecret(String(body.pin || ''), barber.pin_hash)) {

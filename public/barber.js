@@ -394,7 +394,22 @@
           }
         } catch {}
       }
-      $('portalBarberSub').textContent = `Barbeiro: ${data.barber.name} · Código: ${data.barber.barber_code} · Comissão: ${data.barber.commission_pct}%`;
+      $('portalBarberSub').textContent = `Barbeiro: ${data.barber.name} · Código: ${data.barber.barber_code} · Comissão: ${data.barber.commission_pct}%${data.revoked_readonly ? ' · MODO CONSULTA (REVOGADO)' : ''}`;
+      const revBanner = $('barberRevokedBanner');
+      const revMsg = $('barberRevokedMsg');
+      if (revBanner && revMsg) {
+        if (data.revoked_readonly) {
+          const revDateBr = data.revoked_at ? String(data.revoked_at).slice(0, 10).split('-').reverse().join('/') : '—';
+          const expDateBr = data.archive_expires_at ? String(data.archive_expires_at).slice(0, 10).split('-').reverse().join('/') : '—';
+          revMsg.textContent = `Seu acesso ativo à barbearia foi revogado em ${revDateBr}. Você pode consultar e imprimir seu histórico completo até essa data. Caso não seja restaurado pelo gerente, o acesso será encerrado definitivamente em ${expDateBr} (1 ano). Imprima seus comprovantes se precisar.`;
+          revBanner.classList.remove('hidden');
+        } else {
+          revBanner.classList.add('hidden');
+        }
+      }
+      if ($('barberPayoutCard')) {
+        $('barberPayoutCard').classList.toggle('hidden', Boolean(data.revoked_readonly));
+      }
       if (data.shop.logo_data_url) {
         $('shopLogoImg').src = data.shop.logo_data_url;
         $('shopLogoImg').classList.remove('hidden');
@@ -467,7 +482,7 @@
               (s) => `
               <div class="list-item">
                 <div class="item-main">
-                  <div class="item-title">#${s.id} · ${esc(s.client_label)} · Total ${fmtMoney(s.total_cents)}</div>
+                  <div class="item-title">#${s.id} · ${esc(s.client_label)}${s.client_code ? ` <small class="muted">(${esc(s.client_code)})</small>` : ''} · Total ${fmtMoney(s.total_cents)}</div>
                   <div class="item-meta">${esc(s.created_at.slice(0, 16).replace('T', ' '))} · ${esc(s.payment_status.toUpperCase())} (${esc(s.payment_method.toUpperCase())})</div>
                 </div>
                 <span class="badge badge-gold">Sua Comissão: ${fmtMoney(s.commission_cents)}</span>

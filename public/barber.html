@@ -79,6 +79,10 @@
   </main>
 
   <main id="barberAppView" class="container hidden">
+    <div id="barberRevokedBanner" class="card hidden" style="border-color:rgba(245,158,11,0.65);background:rgba(245,158,11,0.12);margin-bottom:14px;">
+      <div style="font-weight:800;color:#fde68a;margin-bottom:4px;">🔒 Acesso Revogado — Modo Consulta Offline (Somente Leitura)</div>
+      <div id="barberRevokedMsg" style="font-size:0.84rem;color:#f1f5f9;"></div>
+    </div>
     <section class="kpi-grid">
       <div class="kpi">
         <div class="kpi-label">Saldo a Receber</div>
@@ -104,7 +108,7 @@
 
     <div class="grid-2">
       <!-- Baixa de Comissao via QR 3 min -->
-      <div class="card no-print">
+      <div id="barberPayoutCard" class="card no-print">
         <h2>💸 Receber Comissão (QR Code 3 Minutos)</h2>
         <p class="muted">Gere o QR Code temporário de baixa (Total ou Parcial) com sua senha. O dono escaneia ou digita o código para confirmar o pagamento e salvar o comprovante para ambos.</p>
         <form id="payoutTicketForm">

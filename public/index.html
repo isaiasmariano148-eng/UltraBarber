@@ -124,18 +124,26 @@
       </div>
 
       <form id="loginForm">
+        <div id="loginVerifiedBanner" class="hidden" style="background:rgba(16,185,129,0.16);border:1px solid #10b981;color:#6ee7b7;border-radius:10px;padding:10px 12px;font-size:0.84rem;font-weight:700;margin-bottom:10px;">
+          ✅ E-mail verificado! Agora informe seu Código de Acesso Único, seu e-mail e sua senha para entrar.
+        </div>
+        <label class="field" style="margin-bottom:10px;">Código de Acesso Único <span class="muted" style="font-weight:400;">(obrigatório · Gerente, Sócio/Subgerente ou Barbeiro)</span>
+          <input id="loginAccessCode" type="text" required autocomplete="off" placeholder="Ex: UB-7959E9, SUB-0001 ou BRB-1234" style="text-transform:uppercase;font-family:monospace;letter-spacing:0.06em;">
+        </label>
         <label class="field" style="margin-bottom:10px;">E-mail ou Telefone
           <input id="loginEmail" type="text" required autocomplete="username" placeholder="dono@barbearia.com ou (32) 99999-8888">
         </label>
-        <label class="field" style="margin-bottom:10px;">Senha
+        <label class="field" style="margin-bottom:8px;">Senha
           <div class="pwd-wrap">
             <input id="loginPassword" type="password" required autocomplete="current-password" placeholder="Digite sua senha">
             <button type="button" class="pwd-eye-btn" data-toggle-pwd="loginPassword" aria-label="Visualizar senha" title="Mostrar/Ocultar senha"></button>
           </div>
         </label>
-        <label class="field" style="margin-bottom:8px;">Código de Acesso Pessoal <span class="muted" style="font-weight:400;">(Gerente, Sócio, Subgerente ou Barbeiro)</span>
-          <input id="loginAccessCode" type="text" autocomplete="off" placeholder="Ex: UB-7959E9 (opcional para Gerente)" style="text-transform:uppercase;font-family:monospace;letter-spacing:0.06em;">
-        </label>
+        <div class="muted" style="font-size:0.75rem;margin-bottom:8px;">
+          O código único identifica seu cargo e abre automaticamente o painel correto no aplicativo.
+        </div>
+        <div id="loginErrorBox" class="hidden" style="background:rgba(239,68,68,0.18);border:1px solid #ef4444;color:#fca5a5;border-radius:10px;padding:10px 12px;font-size:0.84rem;font-weight:600;margin-bottom:8px;"></div>
+        <button id="btnResendVerifyFromLogin" type="button" class="btn btn-sm hidden" style="width:100%;margin-bottom:10px;border-color:rgba(250,204,21,0.5);color:#fde68a;">📧 Reenviar e-mail de verificação</button>
         <div style="display:flex;justify-content:flex-end;margin-bottom:12px;">
           <button id="btnOpenRecover" type="button" class="link-btn">Esqueci minha senha / Recuperar acesso</button>
         </div>
@@ -236,11 +244,35 @@
           <input id="regOwnerIsBarber" type="checkbox" checked style="margin-top:3px;width:16px;height:16px;accent-color:#10b981;">
           <span><strong>Você também vai exercer a função de barbeiro?</strong><br><span class="muted" style="font-size:0.76rem;">Seus dados já entram automaticamente na equipe sem redigitar.</span></span>
         </label>
+        <div id="registerErrorBox" class="hidden" style="background:rgba(239,68,68,0.18);border:1px solid #ef4444;color:#fca5a5;border-radius:10px;padding:10px 12px;font-size:0.84rem;font-weight:600;margin-bottom:10px;"></div>
         <div style="display:flex;gap:8px;">
           <button class="btn btn-primary" type="submit" style="flex:1;">Criar Minha Conta</button>
           <button id="btnBackToLoginFromReg" class="btn" type="button">← Entrar</button>
         </div>
       </form>
+
+      <div id="registerSuccessBox" class="hidden" style="background:rgba(16,185,129,0.14);border:1px solid #10b981;border-radius:14px;padding:16px;text-align:center;">
+        <div style="font-size:1.3rem;font-weight:800;color:#6ee7b7;margin-bottom:6px;">✅ Conta cadastrada com sucesso!</div>
+        <p style="font-size:0.9rem;font-weight:700;color:#f8fafc;margin:0 0 8px;">Conta cadastrada com sucesso. Verifique o seu e-mail para fazer login.</p>
+        <p id="regSuccessEmailHint" style="font-size:0.82rem;color:#cbd5e1;line-height:1.45;margin:0 0 10px;"></p>
+        <div style="font-size:0.78rem;color:#fde68a;background:rgba(245,158,11,0.14);border:1px solid rgba(245,158,11,0.35);border-radius:8px;padding:8px 10px;margin-bottom:12px;">
+          💡 Confira sua <strong>Caixa de Entrada</strong> e também a pasta de <strong>Spam / Lixo Eletrônico</strong>. No e-mail você receberá a confirmação e o seu <strong>Código de Acesso Único de Gerente</strong>.
+        </div>
+        <div id="regQuickVerifyWrap" style="text-align:left;background:rgba(15,23,42,0.55);border:1px solid rgba(148,163,184,0.3);border-radius:10px;padding:10px;margin-bottom:12px;">
+          <label class="field" style="margin-bottom:8px;">Recebeu um código numérico no e-mail? Confirme aqui para verificar agora:
+            <input id="regVerifyCodeInput" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="Digite o código recebido no e-mail">
+          </label>
+          <div id="regVerifyCodeErr" class="hidden" style="background:rgba(239,68,68,0.18);border:1px solid #ef4444;color:#fca5a5;border-radius:8px;padding:7px 9px;font-size:0.78rem;font-weight:600;margin-bottom:8px;"></div>
+          <button type="button" id="btnConfirmRegEmailCode" class="btn btn-sm btn-primary" style="width:100%;">✅ Verificar e-mail com o código</button>
+        </div>
+        <div id="regVerifiedCodeResult" class="hidden" style="background:rgba(16,185,129,0.2);border:1px dashed #34d399;border-radius:10px;padding:12px;margin-bottom:12px;">
+          <div style="font-weight:800;color:#6ee7b7;margin-bottom:4px;">✅ E-mail verificado!</div>
+          <div style="font-size:0.8rem;color:#e2e8f0;margin-bottom:6px;">Guarde seu Código de Acesso Único (obrigatório em todo login):</div>
+          <div id="regVerifiedCodeValue" style="font-family:monospace;font-size:1.4rem;font-weight:900;letter-spacing:3px;color:#34d399;"></div>
+        </div>
+        <button type="button" id="btnResendVerifyFromReg" class="btn btn-sm" style="width:100%;margin-bottom:8px;">Reenviar e-mail de verificação</button>
+        <button type="button" id="btnBackToLoginAfterReg" class="btn btn-primary" style="width:100%;font-weight:800;">Clique para voltar à tela inicial de login</button>
+      </div>
 
       <p class="muted" style="margin-top:12px;text-align:center;font-size:0.78rem;">
         Ao continuar, você concorda com a <a href="/privacidade.html" style="color:var(--gold);">Privacidade (LGPD)</a> e <a href="/termos.html" style="color:var(--gold);">Termos</a>.

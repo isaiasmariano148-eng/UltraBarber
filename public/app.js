@@ -180,13 +180,27 @@
     if ($('recoverSecFieldLabel')) $('recoverSecFieldLabel').textContent = 'Confirme sua Senha Atual';
     if ($('recoverSecValue')) { $('recoverSecValue').type = 'password'; $('recoverSecValue').placeholder = 'Digite sua senha atual'; }
   });
+  if (new URLSearchParams(window.location.search).get('verified') === '1') {
+    $('loginVerifiedBanner')?.classList.remove('hidden');
+  }
+  let pendingVerifyRegEmail = '';
   $('loginForm').addEventListener('submit', async (e) => {
     e.preventDefault();
+    const errBox = $('loginErrorBox');
+    const resendBtn = $('btnResendVerifyFromLogin');
+    errBox?.classList.add('hidden');
+    resendBtn?.classList.add('hidden');
     try {
       const code = ($('loginAccessCode')?.value || '').trim().toUpperCase();
+      const emailVal = ($('loginEmail')?.value || '').trim();
+      if (!code) {
+        if (errBox) { errBox.textContent = 'Informe seu Código de Acesso Único, e-mail e senha para entrar.'; errBox.classList.remove('hidden'); }
+        $('loginAccessCode')?.focus();
+        return;
+      }
       const res = await api('/api/auth/login', {
         method: 'POST',
-        body: JSON.stringify({ email: $('loginEmail').value.trim(), password: $('loginPassword').value, access_code: code })
+        body: JSON.stringify({ email: emailVal, password: $('loginPassword').value, access_code: code })
       });
       if (res && res.redirect) {
         window.location.href = res.redirect;
@@ -194,12 +208,72 @@
       }
       await boot();
       showToast('Bem-vindo de volta!');
-    } catch (err) { showToast(err.message); }
+    } catch (err) {
+      const m = err.message || 'Erro ao fazer login.';
+      if (errBox) { errBox.textContent = m; errBox.classList.remove('hidden'); }
+      if (/não foi verificado/i.test(m) && resendBtn) {
+        pendingVerifyRegEmail = ($('loginEmail')?.value || '').trim().toLowerCase();
+        resendBtn.classList.remove('hidden');
+      }
+    }
+  });
+  const doResendVerification = async (btn) => {
+    const targetEmail = pendingVerifyRegEmail || ($('loginEmail')?.value || '').trim().toLowerCase();
+    if (!targetEmail) { showToast('Informe seu e-mail primeiro.'); return; }
+    if (btn) { btn.disabled = true; btn.textContent = 'Reenviando...'; }
+    try {
+      const r = await api('/api/auth/resend-verification', {
+        method: 'POST',
+        body: JSON.stringify({ email: targetEmail })
+      });
+      showToast(r.message || '📧 E-mail de verificação reenviado!');
+    } catch (err) {
+      showToast(err.message || 'Não foi possível reenviar agora.');
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = '📧 Reenviar e-mail de verificação'; }
+    }
+  };
+  $('btnResendVerifyFromLogin')?.addEventListener('click', () => doResendVerification($('btnResendVerifyFromLogin')));
+  $('btnResendVerifyFromReg')?.addEventListener('click', () => doResendVerification($('btnResendVerifyFromReg')));
+  $('btnBackToLoginAfterReg')?.addEventListener('click', () => {
+    $('registerSuccessBox')?.classList.add('hidden');
+    $('registerForm')?.classList.add('hidden');
+    $('loginForm')?.classList.remove('hidden');
+    if (pendingVerifyRegEmail && $('loginEmail')) $('loginEmail').value = pendingVerifyRegEmail;
+    $('loginAccessCode')?.focus();
+  });
+  $('btnConfirmRegEmailCode')?.addEventListener('click', async () => {
+    const code = ($('regVerifyCodeInput')?.value || '').trim();
+    const errEl = $('regVerifyCodeErr');
+    errEl?.classList.add('hidden');
+    if (!/^\d{6,8}$/.test(code)) {
+      if (errEl) { errEl.textContent = 'Digite o código numérico (6 a 8 dígitos) recebido no seu e-mail.'; errEl.classList.remove('hidden'); }
+      return;
+    }
+    const btn = $('btnConfirmRegEmailCode');
+    if (btn) { btn.disabled = true; btn.textContent = 'Verificando...'; }
+    try {
+      const r = await api('/api/auth/verify-email-code', {
+        method: 'POST',
+        body: JSON.stringify({ email: pendingVerifyRegEmail, code })
+      });
+      $('regQuickVerifyWrap')?.classList.add('hidden');
+      $('regVerifiedCodeResult')?.classList.remove('hidden');
+      if ($('regVerifiedCodeValue')) $('regVerifiedCodeValue').textContent = r.shop_access_code || '';
+      if ($('loginAccessCode') && r.shop_access_code) $('loginAccessCode').value = r.shop_access_code;
+      showToast('✅ E-mail verificado com sucesso!');
+    } catch (err) {
+      if (errEl) { errEl.textContent = err.message || 'Código inválido ou expirado.'; errEl.classList.remove('hidden'); }
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = '✅ Verificar e-mail com o código'; }
+    }
   });
   $('registerForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const submitBtn = $('registerForm').querySelector('button[type="submit"]');
-    if (submitBtn) submitBtn.disabled = true;
+    const regErr = $('registerErrorBox');
+    regErr?.classList.add('hidden');
+    if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Cadastrando...'; }
     try {
       const res = await api('/api/auth/register', {
         method: 'POST',
@@ -211,18 +285,26 @@
           owner_is_barber: $('regOwnerIsBarber')?.checked !== false
         })
       });
+      pendingVerifyRegEmail = (res?.email || $('regEmail').value || '').trim().toLowerCase();
       $('registerForm').reset();
       $('registerForm').classList.add('hidden');
-      $('authView').classList.add('hidden');
-      $('appView').classList.remove('hidden');
-      $('btnLogout').classList.remove('hidden');
-      await boot();
-      const codeMsg = res?.shop_access_code ? ` Seu Código Único de Gerente: ${res.shop_access_code}` : '';
-      showToast('Conta de Gerente criada com sucesso! 15 dias grátis completos.' + codeMsg);
+      $('regQuickVerifyWrap')?.classList.remove('hidden');
+      $('regVerifiedCodeResult')?.classList.add('hidden');
+      $('regVerifyCodeErr')?.classList.add('hidden');
+      if ($('regVerifyCodeInput')) $('regVerifyCodeInput').value = '';
+      if ($('regSuccessEmailHint')) {
+        $('regSuccessEmailHint').textContent = `Enviamos a confirmação e o seu Código Único de Acesso para ${pendingVerifyRegEmail}. Após verificar seu e-mail, volte à tela de login e entre com o Código Único, e-mail e senha.`;
+      }
+      $('registerSuccessBox')?.classList.remove('hidden');
     } catch (err) {
-      showToast(err.message);
+      if (regErr) {
+        regErr.textContent = err.message || 'Não foi possível concluir o cadastro.';
+        regErr.classList.remove('hidden');
+      } else {
+        showToast(err.message);
+      }
     } finally {
-      if (submitBtn) submitBtn.disabled = false;
+      if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Criar Minha Conta'; }
     }
   });
   $('btnLogout').addEventListener('click', async () => {

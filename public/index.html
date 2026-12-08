@@ -383,21 +383,18 @@
         <div id="quickServicesChips" class="hidden"></div>
         <div id="quickProductsChips" class="hidden"></div>
 
-        <!-- 4. Tipo de Atendimento: Exclusivo (1º lugar, válido 3 dias) ou Marcar Horário -->
+        <!-- 4. Agendamento (Calendário aberto por padrão) + Toggle Verdinho para Atendimento Exclusivo -->
         <div style="margin-top:10px;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.1);">
-          <label class="field" style="margin-bottom:8px;">Tipo de Atendimento
-            <select id="comandaModeSelect">
-              <option value="exclusivo">⚡ Atendimento Exclusivo (1º lugar · válido por 3 dias)</option>
-              <option value="agendar">📅 Marcar Horário (Calendário e Horários Disponíveis)</option>
-            </select>
-          </label>
-
-          <div id="comandaExclusiveBox">
-            <div class="muted" style="font-size:0.74rem;margin-bottom:8px;">Fica em <strong>1º lugar</strong> na fila de atendimentos (sem horário fixo, 1 exclusivo por vez, válido por 3 dias). Desconto e pagamento são definidos na hora de <strong>Finalizar Serviço</strong>.</div>
-            <button id="btnComandaStartExclusive" type="button" class="btn btn-primary" style="width:100%;">⚡ Incluir Atendimento Exclusivo</button>
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+            <strong style="font-size:0.84rem;">📅 Horário do Atendimento</strong>
+            <label class="split-check-label" style="display:inline-flex;align-items:center;gap:8px;font-size:0.8rem;cursor:pointer;">
+              <input id="chkComandaExclusive" type="checkbox">
+              <span class="split-dot"></span>
+              <span><strong>⚡ Atendimento Exclusivo</strong> (sem horário fixo)</span>
+            </label>
           </div>
 
-          <div id="comandaScheduleBox" class="hidden">
+          <div id="comandaScheduleBox">
             <div class="muted" style="font-size:0.74rem;margin-bottom:6px;">Escolha o dia e o horário livre (datas e horários passados bloqueados, respeitando a antecedência mínima):</div>
             <div id="comandaDayPills" style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:8px;"></div>
             <div class="form-row" style="margin-bottom:8px;">
@@ -410,6 +407,11 @@
             </div>
             <div id="comandaSlotsGrid" class="cal-slots-grid" style="margin-bottom:8px;"></div>
             <button id="btnComandaConfirmSchedule" type="button" class="btn btn-primary" style="width:100%;" disabled>📅 Incluir Marcação no Horário</button>
+          </div>
+
+          <div id="comandaExclusiveBox" class="hidden">
+            <div class="muted" style="font-size:0.74rem;margin-bottom:8px;">Fica em <strong>1º lugar</strong> na fila de atendimentos (sem horário fixo, 1 exclusivo por vez, válido por 3 dias). Desconto e pagamento são definidos na hora de <strong>Finalizar Serviço</strong>.</div>
+            <button id="btnComandaStartExclusive" type="button" class="btn btn-primary" style="width:100%;">⚡ Incluir Atendimento Exclusivo</button>
           </div>
         </div>
       </div>

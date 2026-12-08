@@ -1853,10 +1853,28 @@
     const s = state.services.find((x) => String(x.id) === val);
     if (s) addToCart({ item_type: 'service', ref_id: s.id, name: s.name, unit_cents: s.price_cents, code_num: s.code_num });
   });
-  $('btnConfirmCustomSvc')?.addEventListener('click', () => {
-    const name = ($('customSvcName')?.value || '').trim() || 'Outros (Serviço)';
-    const cents = Math.round(Number($('customSvcPrice')?.value || 0) * 100);
-    addToCart({ item_type: 'service', ref_id: 0, name, unit_cents: Math.max(0, cents), code_num: '0' });
+  function parseCustomPriceCents(raw) {
+    const clean = String(raw || '').trim().replace(/[^\d,\.]/g, '').replace(',', '.');
+    if (!clean) return 0;
+    const num = Number(clean);
+    if (!Number.isFinite(num) || num <= 0) return 0;
+    return Math.min(9999999, Math.round(num * 100));
+  }
+  $('btnConfirmCustomSvc')?.addEventListener('click', async () => {
+    const name = ($('customSvcName')?.value || '').trim();
+    if (name.length < 2) { showToast('Digite o nome do serviço personalizado.', true); $('customSvcName')?.focus(); return; }
+    const cents = parseCustomPriceCents($('customSvcPrice')?.value);
+    if (cents < 1) { showToast('Informe um valor válido (mínimo simbólico R$ 0,01 — valor 0 não é permitido).', true); $('customSvcPrice')?.focus(); return; }
+    if (cents >= 50000) {
+      const ok = await showUbMiniDialog({
+        title: 'Confirmar Valor do Serviço',
+        message: `Você informou ${fmtMoney(cents)} para "${name}". Confirma esse valor?`,
+        confirmText: '✓ Sim, Confirmar',
+        cancelText: 'Não, Editar'
+      });
+      if (!ok) { $('customSvcPrice')?.focus(); return; }
+    }
+    addToCart({ item_type: 'service', ref_id: 0, name, unit_cents: cents, code_num: '0' });
     $('customSvcName').value = ''; $('customSvcPrice').value = ''; $('customServiceRow')?.classList.add('hidden');
   });
   $('btnAddProductDrop')?.addEventListener('click', () => {
@@ -1865,10 +1883,21 @@
     const p = state.stock.find((x) => String(x.id) === val);
     if (p) addToCart({ item_type: 'product', ref_id: p.id, name: p.name, unit_cents: p.sale_cents });
   });
-  $('btnConfirmCustomProd')?.addEventListener('click', () => {
-    const name = ($('customProdName')?.value || '').trim() || 'Outros (Produto)';
-    const cents = Math.round(Number($('customProdPrice')?.value || 0) * 100);
-    addToCart({ item_type: 'product', ref_id: 0, name, unit_cents: Math.max(0, cents) });
+  $('btnConfirmCustomProd')?.addEventListener('click', async () => {
+    const name = ($('customProdName')?.value || '').trim();
+    if (name.length < 2) { showToast('Digite o nome do produto personalizado.', true); $('customProdName')?.focus(); return; }
+    const cents = parseCustomPriceCents($('customProdPrice')?.value);
+    if (cents < 1) { showToast('Informe um valor válido (mínimo simbólico R$ 0,01 — valor 0 não é permitido).', true); $('customProdPrice')?.focus(); return; }
+    if (cents >= 50000) {
+      const ok = await showUbMiniDialog({
+        title: 'Confirmar Valor do Produto',
+        message: `Você informou ${fmtMoney(cents)} para "${name}". Confirma esse valor?`,
+        confirmText: '✓ Sim, Confirmar',
+        cancelText: 'Não, Editar'
+      });
+      if (!ok) { $('customProdPrice')?.focus(); return; }
+    }
+    addToCart({ item_type: 'product', ref_id: 0, name, unit_cents: cents });
     $('customProdName').value = ''; $('customProdPrice').value = ''; $('customProductRow')?.classList.add('hidden');
   });
 
@@ -5152,26 +5181,28 @@
     const barberId = Number($('saleBarberSelect')?.value || (state.barbers?.[0]?.id || 0));
     const clientId = Number($('saleClientSelect')?.value || 0) || undefined;
     const cliObj = clientId ? (state.clients || []).find((c) => Number(c.id) === clientId) : null;
-    const clientLabel = cliObj ? cliObj.name : (($('saleClientLabel')?.value || '').trim() || 'Cliente Balcão');
+    const rawLabel = ($('saleClientLabel')?.value || '').trim();
+    const clientLabel = cliObj ? cliObj.name : rawLabel;
+    const missingClient = !cliObj && rawLabel.length < 2;
     const clientPhone = cliObj ? (cliObj.phone || '') : '';
     const firstSvcInCart = (state.cart || []).find((it) => it.item_type === 'service' && it.ref_id > 0);
     const serviceId = firstSvcInCart ? Number(firstSvcInCart.ref_id) : Number(state.services?.[0]?.id || 0);
     const notes = ($('saleNotes')?.value || '').trim();
-    return { barberId, clientId, clientLabel, clientPhone, serviceId, notes };
+    return { barberId, clientId, clientLabel, missingClient, clientPhone, serviceId, notes };
   }
 
   function initComandaModeControls() {
-    const sel = $('comandaModeSelect');
+    const chk = $('chkComandaExclusive');
     const exBox = $('comandaExclusiveBox');
     const scBox = $('comandaScheduleBox');
-    if (!sel) return;
+    if (!chk) return;
     const syncMode = () => {
-      const isAg = sel.value === 'agendar';
-      exBox?.classList.toggle('hidden', isAg);
-      scBox?.classList.toggle('hidden', !isAg);
-      if (isAg) renderComandaScheduleSlots();
+      const isExcl = Boolean(chk.checked);
+      exBox?.classList.toggle('hidden', !isExcl);
+      scBox?.classList.toggle('hidden', isExcl);
+      if (!isExcl) renderComandaScheduleSlots();
     };
-    sel.addEventListener('change', syncMode);
+    chk.addEventListener('change', syncMode);
     $('comandaSchedDate')?.addEventListener('change', () => {
       const todayIso = getTodayLocalIso();
       if ($('comandaSchedDate').value < todayIso) {
@@ -5184,11 +5215,17 @@
       renderComandaScheduleSlots();
     });
     $('saleBarberSelect')?.addEventListener('change', () => {
-      if (sel.value === 'agendar') renderComandaScheduleSlots();
+      if (!chk.checked) renderComandaScheduleSlots();
     });
 
     $('btnComandaStartExclusive')?.addEventListener('click', async () => {
       const info = resolveComandaSelection();
+      if (info.missingClient) {
+        showToast('Informe quem será atendido: selecione um cliente cadastrado ou digite o nome do cliente.', true);
+        if ($('saleClientLabel') && !$('saleClientLabel').disabled) $('saleClientLabel').focus();
+        else $('saleClientSearch')?.focus();
+        return;
+      }
       if (!info.barberId || !info.serviceId) return showToast('Selecione um barbeiro e pelo menos um serviço primeiro.', true);
       try {
         await api('/api/appointments', {
@@ -5204,18 +5241,26 @@
             immediate: true
           })
         });
+        chk.checked = false;
+        syncMode();
         _daySvcDateStr = getTodayLocalIso();
         if ($('daySvcDate')) $('daySvcDate').value = _daySvcDateStr;
         await refreshAll();
-        showToast(`⚡ Atendimento exclusivo de ${info.clientLabel} iniciado em execução!`);
+        showToast(`⚡ Atendimento exclusivo de ${info.clientLabel} incluído em 1º lugar!`);
       } catch (err) {
-        showToast(err.message || 'Erro ao iniciar atendimento exclusivo.', true);
+        showToast(err.message || 'Erro ao incluir atendimento exclusivo.', true);
       }
     });
 
     $('btnComandaConfirmSchedule')?.addEventListener('click', async () => {
-      if (!_comandaSelectedSlot) return showToast('Escolha um horário disponível primeiro.', true);
       const info = resolveComandaSelection();
+      if (info.missingClient) {
+        showToast('Informe quem será atendido: selecione um cliente cadastrado ou digite o nome do cliente.', true);
+        if ($('saleClientLabel') && !$('saleClientLabel').disabled) $('saleClientLabel').focus();
+        else $('saleClientSearch')?.focus();
+        return;
+      }
+      if (!_comandaSelectedSlot) return showToast('Escolha um horário disponível primeiro.', true);
       if (!info.barberId || !info.serviceId) return showToast('Selecione um barbeiro e pelo menos um serviço primeiro.', true);
       try {
         await api('/api/appointments', {

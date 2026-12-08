@@ -1733,60 +1733,96 @@
     $('loginForm')?.classList.add('hidden');
     $('registerForm')?.classList.add('hidden');
     $('recoverForm')?.classList.remove('hidden');
+    $('recoverStepInput')?.classList.remove('hidden');
+    $('recoverStepSent')?.classList.add('hidden');
+    $('recoverErrorBox')?.classList.add('hidden');
   });
-  $('btnCancelRecover')?.addEventListener('click', () => {
+  const closeRecoverToLogin = () => {
     $('recoverForm')?.classList.add('hidden');
     $('loginForm')?.classList.remove('hidden');
+  };
+  $('btnCancelRecover')?.addEventListener('click', closeRecoverToLogin);
+  $('btnRecoverBackLogin')?.addEventListener('click', closeRecoverToLogin);
+  $('btnRecoverAnother')?.addEventListener('click', () => {
+    $('recoverStepSent')?.classList.add('hidden');
+    $('recoverStepInput')?.classList.remove('hidden');
+    $('recoverErrorBox')?.classList.add('hidden');
+    $('recoverIdentifier')?.focus();
+  });
+  $('btnToggleRecoverHelp')?.addEventListener('click', () => {
+    const p = $('recoverHelpPanel');
+    if (!p) return;
+    p.classList.toggle('hidden');
+    if (!p.classList.contains('hidden') && $('recHelpContact') && !$('recHelpContact').value && $('recoverIdentifier')?.value) {
+      $('recHelpContact').value = $('recoverIdentifier').value.trim();
+    }
+  });
+  $('btnSendRecoverHelp')?.addEventListener('click', async () => {
+    const contact = ($('recHelpContact')?.value || '').trim();
+    const message = ($('recHelpMsg')?.value || '').trim();
+    const fb = $('recHelpFeedback');
+    if (!contact || message.length < 4) {
+      if (fb) { fb.style.color = '#fca5a5'; fb.textContent = 'Informe seu contato e descreva o erro.'; }
+      return;
+    }
+    const b = $('btnSendRecoverHelp');
+    if (b) { b.disabled = true; b.textContent = 'Enviando...'; }
+    try {
+      const r = await api('/api/support/ticket', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: 'Recuperação de Acesso',
+          contact,
+          subject: 'Ajuda na Recuperação de Conta (UltraBarber)',
+          message
+        })
+      });
+      if (fb) { fb.style.color = '#6ee7b7'; fb.textContent = `✅ ${r.message || 'Solicitação enviada para nossa base! Um agente vai verificar e responder.'}`; }
+      if ($('recHelpMsg')) $('recHelpMsg').value = '';
+    } catch (err) {
+      if (fb) { fb.style.color = '#fca5a5'; fb.textContent = err.message || 'Erro ao enviar solicitação.'; }
+    } finally {
+      if (b) { b.disabled = false; b.textContent = 'Enviar solicitação de ajuda'; }
+    }
   });
   $('recoverForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const idf = ($('recoverIdentifier')?.value || '').trim();
     const resEl = $('recoverResult');
+    const errBox = $('recoverErrorBox');
+    const showRecError = (msg) => {
+      if (errBox) {
+        errBox.textContent = msg;
+        errBox.classList.remove('hidden');
+      }
+    };
+    if (errBox) errBox.classList.add('hidden');
     const submitBtn = $('recoverForm')?.querySelector('button[type="submit"]');
     const isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(idf);
     const digits = idf.replace(/\D/g, '');
     const isPhone = !isEmail && /^[\d\s()+-]+$/.test(idf) && digits.length >= 10 && digits.length <= 15;
     if (!isEmail && !isPhone) {
-      if (resEl) {
-        resEl.style.color = '#fca5a5';
-        resEl.textContent = '❌ Informe um e-mail válido (ex: nome@gmail.com) ou telefone completo com DDD/DDI (somente números). Não digite seu nome.';
-      }
+      showRecError('Informe um e-mail válido (ex: nome@gmail.com) ou um telefone completo com DDD/DDI (10 a 15 dígitos). Não digite seu nome.');
       $('recoverIdentifier')?.focus();
       return;
     }
     const mode = $('btnRecModeCode')?.classList.contains('btn-primary') ? 'code' : 'password';
     const secVal = ($('recoverSecValue')?.value || '').trim();
-    if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Enviando...'; }
-    if (resEl) { resEl.style.color = '#94a3b8'; resEl.textContent = 'Verificando cadastro...'; }
+    if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Verificando...'; }
     try {
       const r = await api('/api/auth/recover', {
         method: 'POST',
         body: JSON.stringify({ identifier: idf, mode, sec_value: secVal })
       });
+      $('recoverStepInput')?.classList.add('hidden');
+      $('recoverStepSent')?.classList.remove('hidden');
       if (resEl) {
-        resEl.style.color = '#6ee7b7';
         resEl.textContent = r.message + (r.local_preview_code ? ` (Código local: ${r.local_preview_code})` : '');
       }
-      showToast('✅ Enviado!');
-      if (submitBtn) {
-        let secs = 30;
-        submitBtn.textContent = `✓ Enviado (${secs}s)`;
-        const iv = setInterval(() => {
-          secs -= 1;
-          if (secs <= 0) {
-            clearInterval(iv);
-            submitBtn.disabled = false;
-            submitBtn.textContent = 'Enviar Recuperação';
-          } else {
-            submitBtn.textContent = `✓ Enviado (${secs}s)`;
-          }
-        }, 1000);
-      }
+      showToast('📧 E-mail enviado!');
+      if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Enviar Recuperação'; }
     } catch (err) {
-      if (resEl) {
-        resEl.style.color = '#fca5a5';
-        resEl.textContent = err.message || 'Erro ao enviar recuperação.';
-      }
+      showRecError(err.message || 'Esta conta não está cadastrada. Verifique o e-mail ou o número de telefone se está correto e tente novamente.');
       if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Enviar Recuperação'; }
     }
   });

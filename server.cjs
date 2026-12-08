@@ -21,7 +21,7 @@ const {
 } = require('./license-guard.cjs');
 const os = require('node:os');
 
-const APP_VERSION = '6.7.1';
+const APP_VERSION = '6.7.2';
 const OWNER_FULL_MODE = process.env.UB_OWNER_FULL === '1';
 const SERVER_FINGERPRINT = crypto
   .createHash('sha256')
@@ -1506,7 +1506,7 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, {
           ok: true,
           sent: true,
-          message: `✅ Enviado! Instruções de recuperação processadas para a conta de gerente (${owner.email}).`,
+          message: `E-mail enviado para a conta de gerente (${owner.email}). Verifique também a caixa de Spam / Lixo Eletrônico.`,
           local_preview_code: isLocal ? code : undefined
         });
       }
@@ -1546,7 +1546,7 @@ const server = http.createServer(async (req, res) => {
       }
 
       return sendJson(res, 404, {
-        error: '❌ Essa conta não tem cadastro no UltraBarber. Confira o e-mail/telefone digitado ou clique em Criar Conta.'
+        error: 'Esta conta não está cadastrada. Verifique o e-mail ou o número de telefone se está correto e tente novamente.'
       });
     }
 

@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#d4a64a">
-  <title>UltraBarber v6.7.1 — Gestão Profissional de Barbearia</title>
+  <title>UltraBarber v6.7.2 — Gestão Profissional de Barbearia</title>
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" type="image/png" href="/icon-192.png">
   <link rel="apple-touch-icon" href="/icon-192.png">
@@ -65,7 +65,7 @@
           </span>
           <span id="ubPlanBadge" class="ub-plan-badge is-free">FREE</span>
         </div>
-        <div id="shopSubtitle" class="brand-sub" style="cursor:pointer;" title="Clique para verificar atualizações">v6.7.1 · ↻ Atualizar</div>
+        <div id="shopSubtitle" class="brand-sub" style="cursor:pointer;" title="Clique para verificar atualizações">v6.7.2 · ↻ Atualizar</div>
       </div>
     </div>
 
@@ -153,24 +153,47 @@
       </form>
 
       <form id="recoverForm" class="hidden">
-        <div style="background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.3);border-radius:10px;padding:9px 10px;font-size:0.78rem;margin-bottom:10px;">
-          <strong>🔐 Recuperação Segura:</strong> para recuperar sua <strong>Senha</strong> informe seu Código de Acesso; para recuperar seu <strong>Código</strong>, confirme sua Senha. Se perdeu ambos, contate o suporte com documento.
+        <div id="recoverStepInput">
+          <div style="background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.3);border-radius:10px;padding:9px 10px;font-size:0.78rem;margin-bottom:10px;">
+            <strong>🔐 Recuperação Segura:</strong> para recuperar sua <strong>Senha</strong> informe seu Código de Acesso; para recuperar seu <strong>Código</strong>, confirme sua Senha. Se perdeu ambos, clique em <strong>Solicitar ajuda</strong> abaixo.
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:10px;">
+            <button type="button" id="btnRecModePwd" class="btn btn-sm btn-primary">Recuperar Senha</button>
+            <button type="button" id="btnRecModeCode" class="btn btn-sm">Recuperar Código</button>
+          </div>
+          <label class="field" style="margin-bottom:10px;">E-mail ou Telefone cadastrado (com DDD/DDI)
+            <input id="recoverIdentifier" type="text" required placeholder="dono@barbearia.com ou +55 32 99999-8888">
+          </label>
+          <label class="field" id="recoverSecFieldWrap" style="margin-bottom:12px;"><span id="recoverSecFieldLabel">Seu Código de Acesso Pessoal</span>
+            <input id="recoverSecValue" type="text" placeholder="Ex: UB-7959E9">
+          </label>
+          <div id="recoverErrorBox" class="hidden" style="background:rgba(239,68,68,0.18);border:1px solid #ef4444;color:#fca5a5;border-radius:10px;padding:10px 12px;font-size:0.84rem;font-weight:600;margin-bottom:10px;"></div>
+          <div style="display:flex;gap:8px;">
+            <button class="btn btn-primary" type="submit" style="flex:1;">Enviar Recuperação</button>
+            <button id="btnCancelRecover" class="btn" type="button">← Voltar</button>
+          </div>
         </div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:10px;">
-          <button type="button" id="btnRecModePwd" class="btn btn-sm btn-primary">Recuperar Senha</button>
-          <button type="button" id="btnRecModeCode" class="btn btn-sm">Recuperar Código</button>
+        <div id="recoverStepSent" class="hidden" style="background:rgba(16,185,129,0.14);border:1px solid #10b981;border-radius:12px;padding:14px;margin-bottom:10px;text-align:center;">
+          <div style="font-size:1.25rem;font-weight:800;color:#6ee7b7;margin-bottom:6px;">📧 E-mail enviado</div>
+          <div id="recoverResult" style="font-size:0.85rem;line-height:1.45;margin-bottom:10px;color:#e2e8f0;"></div>
+          <div style="font-size:0.78rem;color:#fde68a;background:rgba(245,158,11,0.14);border:1px solid rgba(245,158,11,0.35);border-radius:8px;padding:7px 9px;margin-bottom:10px;">
+            💡 <strong>Importante:</strong> Verifique também a sua caixa de <strong>Spam / Lixo Eletrônico</strong> caso não encontre na caixa principal.
+          </div>
+          <div style="display:flex;gap:8px;justify-content:center;">
+            <button type="button" id="btnRecoverAnother" class="btn btn-sm">Tentar outro e-mail</button>
+            <button type="button" id="btnRecoverBackLogin" class="btn btn-sm btn-primary">← Voltar ao login</button>
+          </div>
         </div>
-        <label class="field" style="margin-bottom:10px;">E-mail ou Telefone cadastrado
-          <input id="recoverIdentifier" type="text" required placeholder="dono@barbearia.com ou (32) 99999-8888">
-        </label>
-        <label class="field" id="recoverSecFieldWrap" style="margin-bottom:12px;"><span id="recoverSecFieldLabel">Seu Código de Acesso Pessoal</span>
-          <input id="recoverSecValue" type="text" placeholder="Ex: UB-7959E9">
-        </label>
-        <div style="display:flex;gap:8px;">
-          <button class="btn btn-primary" type="submit" style="flex:1;">Enviar Recuperação</button>
-          <button id="btnCancelRecover" class="btn" type="button">← Voltar</button>
+        <div style="margin-top:10px;text-align:center;">
+          <button type="button" id="btnToggleRecoverHelp" class="btn btn-sm" style="background:transparent;border:1px dashed rgba(147,197,253,0.45);color:#93c5fd;">🆘 Não conseguiu recuperar? Solicitar ajuda</button>
         </div>
-        <div id="recoverResult" class="muted" style="margin-top:10px;font-size:0.82rem;"></div>
+        <div id="recoverHelpPanel" class="hidden" style="margin-top:8px;background:rgba(15,23,42,0.65);border:1px solid rgba(148,163,184,0.35);border-radius:10px;padding:10px;">
+          <div style="font-size:0.8rem;font-weight:700;margin-bottom:6px;color:#e2e8f0;">Solicitar ajuda à equipe / agente Nexus</div>
+          <input id="recHelpContact" type="text" placeholder="Seu e-mail ou WhatsApp para resposta" style="width:100%;margin-bottom:6px;padding:7px 9px;border-radius:8px;border:1px solid rgba(148,163,184,0.3);background:rgba(15,23,42,0.8);color:#f8fafc;">
+          <textarea id="recHelpMsg" rows="2" placeholder="Descreva o erro que aconteceu..." style="width:100%;margin-bottom:6px;padding:7px 9px;border-radius:8px;border:1px solid rgba(148,163,184,0.3);background:rgba(15,23,42,0.8);color:#f8fafc;"></textarea>
+          <button type="button" id="btnSendRecoverHelp" class="btn btn-primary btn-sm" style="width:100%;">Enviar solicitação de ajuda</button>
+          <div id="recHelpFeedback" class="muted" style="margin-top:6px;font-size:0.8rem;"></div>
+        </div>
       </form>
 
       <form id="registerForm" class="hidden">

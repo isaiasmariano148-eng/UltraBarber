@@ -21,7 +21,7 @@ const {
 } = require('./license-guard.cjs');
 const os = require('node:os');
 
-const APP_VERSION = '6.6.10';
+const APP_VERSION = '6.7.0';
 const OWNER_FULL_MODE = process.env.UB_OWNER_FULL === '1';
 const SERVER_FINGERPRINT = crypto
   .createHash('sha256')
@@ -516,6 +516,9 @@ ensureColumn('clients', 'deleted_at', 'TEXT DEFAULT NULL');
 ensureColumn('appointments', 'is_exclusive', 'INTEGER NOT NULL DEFAULT 0');
 ensureColumn('shop_settings', 'min_advance_min', 'INTEGER NOT NULL DEFAULT 30');
 ensureColumn('shop_settings', 'max_advance_days', 'INTEGER NOT NULL DEFAULT 365');
+ensureColumn('shop_settings', 'timezone', "TEXT NOT NULL DEFAULT 'America/Sao_Paulo'");
+ensureColumn('shop_settings', 'locale', "TEXT NOT NULL DEFAULT 'pt-BR'");
+ensureColumn('shop_settings', 'currency', "TEXT NOT NULL DEFAULT 'BRL'");
 ensureColumn('shop_settings', 'prepay_rule_mode', "TEXT NOT NULL DEFAULT 'nenhum'");
 ensureColumn('shop_settings', 'client_can_cancel', 'INTEGER NOT NULL DEFAULT 1');
 ensureColumn('shop_settings', 'cancel_deadline_unit', "TEXT NOT NULL DEFAULT 'hours'");
@@ -929,25 +932,38 @@ function parseIsoMs(iso) {
   return Number.isFinite(ms) ? ms : NaN;
 }
 
-function localDateStr(d = new Date()) {
+function localDateStr(d = new Date(), tz = 'America/Sao_Paulo') {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(d);
+    const y = parts.find((p) => p.type === 'year')?.value;
+    const m = parts.find((p) => p.type === 'month')?.value;
+    const day = parts.find((p) => p.type === 'day')?.value;
+    if (y && m && day) return `${y}-${m}-${day}`;
+  } catch {}
   const pad = (n) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-function localDateTimeStr(d = new Date()) {
+function localDateTimeStr(d = new Date(), tz = 'America/Sao_Paulo') {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(d);
+    const get = (t) => parts.find((p) => p.type === t)?.value || '00';
+    const hh = get('hour') === '24' ? '00' : get('hour');
+    return `${get('year')}-${get('month')}-${get('day')}T${hh}:${get('minute')}`;
+  } catch {}
   const pad = (n) => String(n).padStart(2, '0');
-  return `${localDateStr(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return `${localDateStr(d, tz)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-function getBookingWindowConfig(uid) {
-  const cfg = db.prepare('SELECT min_advance_min, max_advance_days FROM shop_settings WHERE uid = ?').get(uid) || {};
+function getBookingWindowConfig(uid, reqTz = '') {
+  const cfg = db.prepare('SELECT min_advance_min, max_advance_days, timezone FROM shop_settings WHERE uid = ?').get(uid) || {};
+  const tz = cleanStr(reqTz || cfg.timezone || 'America/Sao_Paulo', 60);
   const minAdvanceMin = Math.max(5, Math.min(1440, toInt(cfg.min_advance_min, 30)));
   const maxAdvanceDays = Math.max(1, Math.min(365, toInt(cfg.max_advance_days, 365)));
-  const todayStr = localDateStr();
-  const maxD = new Date();
-  maxD.setDate(maxD.getDate() + maxAdvanceDays);
-  const maxDateStr = localDateStr(maxD);
-  return { minAdvanceMin, maxAdvanceDays, todayStr, maxDateStr };
+  const todayStr = localDateStr(new Date(), tz);
+  const maxD = new Date(Date.now() + maxAdvanceDays * 86400000);
+  const maxDateStr = localDateStr(maxD, tz);
+  return { minAdvanceMin, maxAdvanceDays, todayStr, maxDateStr, tz };
 }
 
 function getPlanDailyBookingCap(plan) {

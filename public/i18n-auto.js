@@ -1,0 +1,116 @@
+'use strict';
+(function () {
+  const rawLang = (localStorage.getItem('ub_lang') || navigator.language || 'pt-BR').trim();
+  const baseLang = rawLang.toLowerCase().startsWith('es') ? 'es' : (rawLang.toLowerCase().startsWith('en') ? 'en' : 'pt');
+  const locale = rawLang || (baseLang === 'en' ? 'en-US' : (baseLang === 'es' ? 'es-ES' : 'pt-BR'));
+  let timeZone = 'America/Sao_Paulo';
+  try { timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || timeZone; } catch {}
+
+  const currencyByLocale = (loc) => {
+    const u = String(loc || '').toUpperCase();
+    if (u.includes('BR')) return 'BRL';
+    if (u.includes('GB') || u.includes('UK')) return 'GBP';
+    if (u.includes('MX')) return 'MXN';
+    if (u.includes('AR')) return 'ARS';
+    if (u.includes('CL')) return 'CLP';
+    if (u.includes('CO')) return 'COP';
+    if (u.includes('PT') || u.includes('ES') || u.includes('FR') || u.includes('DE') || u.includes('IT')) return 'EUR';
+    if (u.startsWith('EN')) return 'USD';
+    return 'BRL';
+  };
+  const currency = localStorage.getItem('ub_currency') || currencyByLocale(locale);
+
+  const DICT = {
+    en: {
+      welcome: 'Welcome to UltraBarber',
+      subWelcome: '15 full free days · Fast POS, Barber QR Portal, Payments & Inventory.',
+      btnLogin: 'Sign In',
+      btnCreate: '✨ Create Account',
+      btnRecover: 'Forgot password / Recover access',
+      orContinue: 'or sign in / create account',
+      tabServices: '✂ Services',
+      tabAgenda: '📅 Schedule',
+      tabClients: '👥 Clients & Loyalty',
+      tabCash: '💵 Cash & Commissions',
+      tabTeam: '✂ Barbers & Services',
+      tabStock: '📦 Inventory',
+      tabConfig: '⚙ Plans & Config',
+      todayAppts: "Today's Appointments",
+      todayCash: "Today's Cash (Inflow)"
+    },
+    es: {
+      welcome: 'Bienvenido a UltraBarber',
+      subWelcome: '15 días gratis completos · Comanda rápida, Portal QR del Barbero, Pagos e Inventario.',
+      btnLogin: 'Entrar',
+      btnCreate: '✨ Crear Cuenta',
+      btnRecover: 'Olvidé mi contraseña / Recuperar acceso',
+      orContinue: 'o accede / crea tu cuenta',
+      tabServices: '✂ Servicios',
+      tabAgenda: '📅 Agenda',
+      tabClients: '👥 Clientes y Fidelidad',
+      tabCash: '💵 Caja y Comisiones',
+      tabTeam: '✂ Barberos y Servicios',
+      tabStock: '📦 Inventario',
+      tabConfig: '⚙ Planes y Config',
+      todayAppts: 'Citas de Hoy',
+      todayCash: 'Caja de Hoy (Entradas)'
+    }
+  };
+
+  window.UBLocale = {
+    lang: baseLang,
+    locale,
+    currency,
+    timeZone,
+    fmtMoney(cents) {
+      try {
+        return (Number(cents || 0) / 100).toLocaleString(locale, { style: 'currency', currency });
+      } catch {
+        return (Number(cents || 0) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+      }
+    },
+    fmtDate(isoDate) {
+      if (!isoDate) return '';
+      try {
+        const d = new Date(`${String(isoDate).slice(0, 10)}T12:00:00`);
+        return new Intl.DateTimeFormat(locale, { dateStyle: 'short' }).format(d);
+      } catch { return String(isoDate); }
+    }
+  };
+
+  // Auto-attach IANA Timezone & Locale headers to all same-origin fetch() API calls
+  const origFetch = window.fetch.bind(window);
+  window.fetch = function (input, init = {}) {
+    try {
+      const urlStr = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+      if (urlStr.startsWith('/') || urlStr.startsWith(window.location.origin)) {
+        const headers = new Headers(init.headers || {});
+        if (!headers.has('X-Client-TZ')) headers.set('X-Client-TZ', timeZone);
+        if (!headers.has('X-Client-Locale')) headers.set('X-Client-Locale', locale);
+        init = { ...init, headers };
+      }
+    } catch {}
+    return origFetch(input, init);
+  };
+
+  // Apply automatic UI translations for non-PT devices on load
+  document.addEventListener('DOMContentLoaded', () => {
+    document.documentElement.lang = locale;
+    const t = DICT[baseLang];
+    if (!t) return;
+    const setTxt = (sel, txt) => { const el = document.querySelector(sel); if (el) el.textContent = txt; };
+    setTxt('#authView h2', t.welcome);
+    setTxt('#authView .muted', t.subWelcome);
+    setTxt('#loginForm button[type="submit"]', t.btnLogin);
+    setTxt('#btnOpenCreateAccount', t.btnCreate);
+    setTxt('#btnOpenRecover', t.btnRecover);
+    setTxt('.sso-divider span', t.orContinue);
+    setTxt('.tabs [data-tab="comanda"]', t.tabServices);
+    setTxt('.tabs [data-tab="agenda"]', t.tabAgenda);
+    setTxt('.tabs [data-tab="clientes"]', t.tabClients);
+    setTxt('.tabs [data-tab="caixa"]', t.tabCash);
+    setTxt('.tabs [data-tab="equipe"]', t.tabTeam);
+    setTxt('.tabs [data-tab="estoque"]', t.tabStock);
+    setTxt('.tabs [data-tab="config"]', t.tabConfig);
+  });
+})();

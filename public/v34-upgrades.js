@@ -763,7 +763,7 @@
 
     host.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:8px;">
-        <strong style="font-size:0.95rem;color:#fde68a;">✂ Top 3 Barbeiros</strong>
+        <strong style="font-size:0.95rem;color:#fde68a;">🚀 Top 3 Barbeiros</strong>
         <div style="display:flex;gap:4px;flex-wrap:wrap;">
           <button type="button" class="btn btn-sm ${period === 'month' ? 'btn-primary' : ''}" data-bp="month">Mês</button>
           <button type="button" class="btn btn-sm ${period === 'year' ? 'btn-primary' : ''}" data-bp="year">Ano</button>
@@ -771,14 +771,14 @@
           <button type="button" class="btn btn-sm ${metric === 'revenue' ? 'btn-primary' : ''}" data-bm="revenue">Faturamento</button>
         </div>
       </div>
-      <div class="v34-barber-podium-grid">
+      <div class="v34-barber-podium-grid ub-pyramid-grid">
         ${[0, 1, 2].map((i) => {
           const b = list[i];
           return `
             <div class="v34-flip-wrap v34-podium-flip" data-podium-flip="1">
               <div class="v34-flip-inner">
                 <div class="v34-flip-face v34-flip-front v34-podium-slot v34-plaque-card rank-${i + 1}">
-                  <img src="${crowns[i]}" alt="${places[i]}" class="v34-podium-trophy" />
+                  <div class="ub-rocket-hero">${i === 0 ? '🚀' : (i === 1 ? '🥈🚀' : '🥉🚀')}</div>
                   <div class="v34-podium-place">${places[i]}</div>
                   <div class="v34-podium-name">${b ? esc(b.name) : '—'}</div>
                   <div class="v34-podium-stat">${b ? (metric === 'cuts' ? `${b.period_cuts} cortes` : brl(b.period_revenue_cents)) : 'Sem registro'}</div>

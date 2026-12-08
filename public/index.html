@@ -83,16 +83,16 @@
       <button id="btnRate" class="btn btn-sm" type="button">Avaliar</button>
       <button id="btnTour" class="btn btn-sm" type="button" title="Tour Guiado">Tour</button>
       <div class="notif-wrap">
-        <button id="btnNotifications" class="btn btn-sm notif-btn" type="button" title="Notificações e Mensagens">
-          <svg class="ub-ico" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
-          <span class="notif-label">Notificações</span>
-          <span id="notifBadge" class="notif-count">3</span>
+        <button id="btnNotifications" class="btn btn-sm notif-btn all-read" type="button" title="Notificações e Mensagens" aria-label="Notificações">
+          <svg class="ub-ico notif-bell-svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          <span id="notifBadge" class="notif-count">0</span>
         </button>
         <div id="notifDropdown" class="notif-dropdown hidden" role="dialog" aria-label="Notificações">
           <div class="notif-head"><strong>Mensagens &amp; Notificações</strong><button id="btnClearNotifs" class="btn btn-sm btn-ghost" type="button">Limpar</button></div>
           <div id="notifList" class="notif-list"></div>
         </div>
       </div>
+      <button id="btnOpenProfile" class="btn btn-sm hidden" type="button" title="Meu Perfil, Código Único e Dados da Barbearia" style="border-color:rgba(56,189,248,0.45);color:#7dd3fc;">👤 Perfil</button>
       <button id="btnLogout" class="btn btn-sm btn-danger hidden" type="button">Sair</button>
     </div>
   </header>
@@ -219,36 +219,34 @@
 
       <form id="registerForm" class="hidden">
         <div id="googleSignupBanner" class="hidden" style="background:rgba(16,185,129,0.16);border:1px solid rgba(52,211,153,0.55);border-radius:10px;padding:10px 12px;font-size:0.82rem;margin-bottom:10px;display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
-          <span>✓ <strong>Conta Google verificada!</strong> Complete o <strong>Nome da Barbearia</strong> e crie uma senha abaixo para finalizar seu cadastro.</span>
+          <span>✓ <strong>Conta Google verificada!</strong> Complete seu cadastro abaixo.</span>
           <button type="button" id="btnCloseGoogleBanner" class="btn btn-sm btn-ghost" style="padding:2px 6px;line-height:1;">✕</button>
         </div>
         <div style="background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.3);border-radius:10px;padding:8px 10px;font-size:0.78rem;margin-bottom:10px;">
-          Ao criar sua conta você entra como <strong>Gerente Principal</strong> e recebe seu <strong>Código Único de Gerente</strong> automaticamente (15 dias grátis completos).
+          Crie sua conta apenas com <strong>E-mail e Senha</strong> ou entre direto com <strong>Google / Gmail</strong>. Os dados pessoais e da barbearia você preenche já logado no seu <strong>Perfil</strong> (15 dias grátis completos).
         </div>
-        <label class="field" style="margin-bottom:10px;">Seu Nome (Gerente / Dono)
-          <input id="regName" type="text" required placeholder="Ex: João Silva">
+        <input id="regName" type="hidden" value="">
+        <input id="regShop" type="hidden" value="">
+        <input id="regOwnerIsBarber" type="checkbox" checked class="hidden">
+        <label class="field" style="margin-bottom:10px;">E-mail válido
+          <input id="regEmail" type="email" required autocomplete="email" placeholder="dono@gmail.com">
+          <div id="regEmailLiveErr" class="hidden" style="color:#fca5a5;font-size:0.76rem;font-weight:700;margin-top:4px;">Este e-mail é inválido</div>
         </label>
-        <label class="field" style="margin-bottom:10px;">Nome da Barbearia
-          <input id="regShop" type="text" required placeholder="Ex: Barbearia Vintage">
-        </label>
-        <label class="field" style="margin-bottom:10px;">E-mail ou Telefone
-          <input id="regEmail" type="text" required autocomplete="email" placeholder="dono@barbearia.com">
-        </label>
-        <label class="field" style="margin-bottom:14px;">Senha (mín. 6 caracteres)
+        <label class="field" style="margin-bottom:12px;">Senha (mín. 6 caracteres)
           <div class="pwd-wrap">
             <input id="regPassword" type="password" required minlength="6" autocomplete="new-password" placeholder="Crie uma senha forte">
             <button type="button" class="pwd-eye-btn" data-toggle-pwd="regPassword" aria-label="Visualizar senha" title="Mostrar/Ocultar senha"></button>
           </div>
         </label>
-        <label style="display:flex;align-items:flex-start;gap:8px;margin-bottom:14px;font-size:0.84rem;background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.28);padding:9px 10px;border-radius:10px;cursor:pointer;">
-          <input id="regOwnerIsBarber" type="checkbox" checked style="margin-top:3px;width:16px;height:16px;accent-color:#10b981;">
-          <span><strong>Você também vai exercer a função de barbeiro?</strong><br><span class="muted" style="font-size:0.76rem;">Seus dados já entram automaticamente na equipe sem redigitar.</span></span>
-        </label>
         <div id="registerErrorBox" class="hidden" style="background:rgba(239,68,68,0.18);border:1px solid #ef4444;color:#fca5a5;border-radius:10px;padding:10px 12px;font-size:0.84rem;font-weight:600;margin-bottom:10px;"></div>
-        <div style="display:flex;gap:8px;">
+        <div style="display:flex;gap:8px;margin-bottom:10px;">
           <button class="btn btn-primary" type="submit" style="flex:1;">Criar Minha Conta</button>
           <button id="btnBackToLoginFromReg" class="btn" type="button">← Entrar</button>
         </div>
+        <button type="button" class="btn sso-btn" data-sso="google" style="width:100%;">
+          <svg viewBox="0 0 24 24" width="16" height="16"><path fill="#EA4335" d="M12 10.2v3.9h5.5c-.2 1.3-1.5 3.9-5.5 3.9-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.9 1.5l2.6-2.5C16.9 3.4 14.7 2.5 12 2.5 6.8 2.5 2.5 6.8 2.5 12s4.3 9.5 9.5 9.5c5.5 0 9.1-3.8 9.1-9.2 0-.6-.1-1.1-.2-1.6H12z"/></svg>
+          Cadastrar / Entrar direto com Google
+        </button>
       </form>
 
       <div id="registerSuccessBox" class="hidden" style="background:rgba(16,185,129,0.14);border:1px solid #10b981;border-radius:14px;padding:16px;text-align:center;">
@@ -720,11 +718,19 @@
           <h2 style="margin:0;">Clientes, Insígnias &amp; Fidelidade</h2>
           <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
             <select id="clientSortSelect" style="width:auto;font-size:0.8rem;">
+              <option value="name" selected>Ordem: Nome (A–Z)</option>
               <option value="recent">Ordem: Data de Cadastro</option>
-              <option value="name">Ordem: Nome (A–Z)</option>
               <option value="loyalty">Ordem: Mais Cortes / VIP</option>
             </select>
-            <input id="clientSearch" type="search" placeholder="Buscar cliente..." style="max-width:190px;">
+            <input id="clientSearch" type="search" placeholder="Buscar cliente..." style="max-width:170px;">
+            <label class="split-check-label" style="margin:0;padding:5px 9px;border:1px solid rgba(248,113,113,0.45);border-radius:8px;font-size:0.78rem;color:#fca5a5;">
+              <input id="chkFilterClientDebts" type="checkbox">
+              <span class="split-dot"></span>
+              <span>Débitos</span>
+            </label>
+            <button id="btnRequirePrepayAll" class="btn btn-sm" type="button" style="border-color:rgba(250,204,21,0.5);color:#fde68a;">💳 Exige Pré-Pago: Todos</button>
+            <button id="btnImportContacts" class="btn btn-sm" type="button" style="border-color:rgba(56,189,248,0.45);color:#7dd3fc;">📥 Importar Contatos</button>
+            <input id="importContactsFile" type="file" accept=".vcf,.csv,.txt" class="hidden">
             <button id="btnBdayTemplates" class="btn btn-sm" type="button">Mensagens de Aniversário</button>
           </div>
         </div>
@@ -2013,15 +2019,190 @@
     </div>
   </div>
 
+  <!-- PROFILE & BLURRED ONBOARDING MODAL (Gerente + Barbearia + Código Único + Pix + WhatsApp) -->
+  <div id="profileModal" class="modal-backdrop ub-blur-backdrop hidden" role="dialog" aria-modal="true" aria-label="Perfil do Gerente e Barbearia">
+    <div class="modal" style="max-width:700px;max-height:92vh;overflow-y:auto;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+        <div>
+          <h2 id="profileModalTitle" style="margin:0;">👤 Perfil do Gerente &amp; Barbearia</h2>
+          <div id="profileModalSub" class="muted" style="font-size:0.8rem;">Gerencie seus dados pessoais, verificação de e-mail, código único, Pix e dados da barbearia.</div>
+        </div>
+        <button type="button" id="btnCloseProfileModal" class="btn btn-sm btn-ghost">✕</button>
+      </div>
+
+      <div id="profileEditStep">
+        <!-- Email verification + Unique Code security bar -->
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;margin-bottom:14px;">
+          <div style="padding:11px 12px;border-radius:12px;background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.3);">
+            <div style="font-size:0.78rem;color:#94a3b8;margin-bottom:3px;">E-mail principal da conta</div>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
+              <strong id="profPrimaryEmail" style="font-size:0.86rem;word-break:break-all;">—</strong>
+              <span id="profEmailStatusBadge" class="badge">Verificando...</span>
+            </div>
+            <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;">
+              <button type="button" id="btnProfSendVerifyEmail" class="btn btn-sm btn-primary hidden">Verificar e-mail agora</button>
+              <button type="button" id="btnProfToggleChangeEmail" class="btn btn-sm">Alterar e-mail</button>
+            </div>
+            <div id="profChangeEmailBox" class="hidden" style="margin-top:8px;padding-top:8px;border-top:1px solid rgba(148,163,184,0.2);">
+              <input id="profNewEmailInput" type="email" placeholder="Novo e-mail" style="width:100%;margin-bottom:6px;">
+              <input id="profChangeEmailPwd" type="password" placeholder="Sua senha atual" style="width:100%;margin-bottom:6px;">
+              <input id="profChangeEmailCode" type="text" placeholder="Seu Código Único (ex: UB-4829)" style="width:100%;margin-bottom:6px;text-transform:uppercase;font-family:monospace;">
+              <button type="button" id="btnProfConfirmChangeEmail" class="btn btn-sm btn-primary" style="width:100%;">Salvar novo e-mail</button>
+            </div>
+          </div>
+
+          <div style="padding:11px 12px;border-radius:12px;background:rgba(16,185,129,0.09);border:1px solid rgba(16,185,129,0.35);">
+            <div style="font-size:0.78rem;color:#6ee7b7;font-weight:700;margin-bottom:4px;">🔑 Meu Código Único de Acesso</div>
+            <div id="profCodeLocked">
+              <div style="font-family:monospace;letter-spacing:3px;color:#94a3b8;margin-bottom:4px;">•••••••</div>
+              <div style="display:flex;gap:6px;align-items:center;">
+                <input id="profRevealCodePwd" type="password" placeholder="Digite sua senha" style="flex:1;">
+                <button type="button" id="btnProfRevealCode" class="btn btn-sm btn-primary">👁 Ver</button>
+              </div>
+              <div id="profRevealCodeErr" class="hidden" style="color:#fca5a5;font-size:0.75rem;font-weight:600;margin-top:5px;"></div>
+              <button type="button" id="btnProfEmailMyCode" class="btn btn-sm hidden" style="width:100%;margin-top:6px;border-color:rgba(250,204,21,0.5);color:#fde68a;">📧 Enviar código para meu e-mail</button>
+            </div>
+            <div id="profCodeUnlocked" class="hidden" style="text-align:center;">
+              <div id="profCodeValue" style="font-family:monospace;font-size:1.35rem;font-weight:900;letter-spacing:3px;color:#34d399;margin:4px 0;"></div>
+              <div id="profCodeTimer" class="muted" style="font-size:0.72rem;margin-bottom:6px;">Oculta em 03:00</div>
+              <div style="display:flex;gap:6px;justify-content:center;">
+                <button type="button" id="btnProfCopyCode" class="btn btn-sm btn-primary">📋 Copiar</button>
+                <button type="button" id="btnProfHideCode" class="btn btn-sm">Ocultar</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <form id="profileForm">
+          <h3 style="margin:0 0 8px;color:var(--gold);font-size:0.95rem;">1. Dados Pessoais (Gerente)</h3>
+          <div class="form-row">
+            <label class="field">Nome Completo *
+              <input id="profName" type="text" required placeholder="Conforme documento">
+            </label>
+            <label class="field">CPF (opcional)
+              <input id="profCpf" type="text" placeholder="000.000.000-00">
+            </label>
+            <label class="field">Data de Nascimento
+              <input id="profBirthDate" type="date">
+            </label>
+          </div>
+          <div class="form-row">
+            <label class="field">Telefone Pessoal (com DDD/DDI)
+              <input id="profPhone" type="tel" placeholder="+55 32 99999-8888">
+            </label>
+            <label class="field">2º Telefone de Recuperação
+              <input id="profRecoveryPhone" type="tel" placeholder="Opcional">
+            </label>
+            <label class="field">E-mail de Recuperação (2º e-mail)
+              <input id="profRecoveryEmail" type="email" placeholder="recuperacao@email.com">
+            </label>
+          </div>
+
+          <h3 style="margin:14px 0 8px;color:var(--gold);font-size:0.95rem;">2. Dados da Barbearia &amp; Recebimentos</h3>
+          <div class="form-row">
+            <label class="field">Nome da Barbearia *
+              <input id="profShopName" type="text" required placeholder="Ex: Barbearia Império Real">
+            </label>
+            <label class="field">Endereço da Barbearia
+              <input id="profAddress" type="text" placeholder="Rua, número, bairro, cidade">
+            </label>
+          </div>
+          <div class="form-row">
+            <label class="field">Link do Google Maps (para cliente pedir carro/rota)
+              <input id="profMapsUrl" type="url" placeholder="https://maps.google.com/...">
+            </label>
+            <label class="field">WhatsApp da Barbearia (clientes, marcações e Pix)
+              <input id="profShopWa" type="tel" placeholder="+55 32 99999-8888">
+              <label class="split-check-label" style="margin-top:6px;font-size:0.78rem;">
+                <input id="profPhoneIsPix" type="checkbox">
+                <span class="split-dot"></span>
+                <span>Este número também é chave Pix</span>
+              </label>
+            </label>
+          </div>
+          <div class="form-row">
+            <label class="field">Chave Pix Principal (CPF, Telefone, E-mail ou Aleatória)
+              <input id="profPixKey" type="text" placeholder="Digite sua chave Pix principal">
+            </label>
+            <label class="field">Chaves Pix Extras (<span id="profMaxPixInfo">Plano atual</span>)
+              <input id="profExtraPix" type="text" placeholder="Separe por vírgula se seu plano permitir mais chaves">
+            </label>
+          </div>
+          <div class="form-row">
+            <label class="field">Conta Bancária (opcional)
+              <input id="profBankInfo" type="text" placeholder="Banco, Agência, Conta">
+            </label>
+            <label class="field">Link de Pagamento via Cartão (Mercado Pago, InfinitePay, etc.)
+              <input id="profCardUrl" type="url" placeholder="Cole aqui o link de pagamento do seu banco/maquininha">
+            </label>
+          </div>
+          <label class="field" style="margin-bottom:10px;">Mensagem Automática de WhatsApp (para colar na Saudação do WhatsApp Business com seu link de marcação)
+            <textarea id="profWaGreeting" rows="2" placeholder="Olá! Seja bem-vindo! Clique no link para agendar seu horário..."></textarea>
+          </label>
+          <div id="profErrorBox" class="hidden" style="background:rgba(239,68,68,0.18);border:1px solid #ef4444;color:#fca5a5;border-radius:10px;padding:10px 12px;font-size:0.84rem;font-weight:600;margin-bottom:10px;"></div>
+          <div style="display:flex;gap:8px;justify-content:flex-end;">
+            <button type="button" id="btnProfReviewNext" class="btn btn-primary">Revisar e Confirmar →</button>
+          </div>
+        </form>
+      </div>
+
+      <div id="profileReviewStep" class="hidden">
+        <div style="background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.4);border-radius:12px;padding:12px;margin-bottom:12px;">
+          <strong style="color:#6ee7b7;">📋 Confira seus dados antes de confirmar</strong>
+          <div id="profileReviewSummary" style="max-height:280px;overflow-y:auto;margin-top:8px;font-size:0.84rem;line-height:1.55;"></div>
+        </div>
+        <div style="display:flex;gap:8px;justify-content:flex-end;">
+          <button type="button" id="btnProfBackEdit" class="btn">✏️ Editar</button>
+          <button type="button" id="btnProfFinalSave" class="btn btn-primary">✅ Confirmar e Salvar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- EDIT CLIENT PROFILE MODAL (Telefone, 2º Telefone, Preferências, CPF, Foto) -->
+  <div id="editClientProfileModal" class="modal-backdrop ub-blur-backdrop hidden" role="dialog" aria-modal="true" aria-label="Editar Ficha do Cliente">
+    <div class="modal" style="max-width:460px;">
+      <h2 style="margin-top:0;">✏️ Editar Ficha do Cliente</h2>
+      <div id="editCliNameReadonly" style="font-weight:800;font-size:1rem;color:var(--gold);margin-bottom:4px;"></div>
+      <div id="editCliMetaReadonly" class="muted" style="font-size:0.78rem;margin-bottom:12px;"></div>
+      <form id="editClientProfileForm">
+        <input id="editCliId" type="hidden">
+        <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px;">
+          <img id="editCliAvatarPreview" src="/icon-192.png" alt="Foto do cliente" style="width:60px;height:60px;border-radius:50%;object-fit:cover;border:2px solid var(--gold);">
+          <label class="btn btn-sm" style="cursor:pointer;">
+            📷 Alterar Foto do Cliente
+            <input id="editCliAvatarUpload" type="file" accept="image/png,image/jpeg,image/webp" class="hidden">
+          </label>
+        </div>
+        <label class="field" style="margin-bottom:8px;">Telefone / WhatsApp
+          <input id="editCliPhone" type="tel" placeholder="(32) 99999-8888">
+        </label>
+        <label class="field" style="margin-bottom:8px;">2º Telefone (opcional)
+          <input id="editCliPhone2" type="tel" placeholder="Opcional">
+        </label>
+        <label class="field" style="margin-bottom:8px;">CPF (opcional)
+          <input id="editCliCpf" type="text" placeholder="000.000.000-00">
+        </label>
+        <label class="field" style="margin-bottom:12px;">Preferências / Observações
+          <textarea id="editCliNotes" rows="2" placeholder="Ex: Degradê navalhado, prefere café..."></textarea>
+        </label>
+        <div style="display:flex;gap:8px;justify-content:flex-end;">
+          <button type="button" id="btnCancelEditCli" class="btn">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Salvar Ficha</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <button type="button" id="btnFloatingUndo" class="ub-floating-undo hidden" title="Desfazer última ação (até 5 ações)">
     <span class="ub-undo-arrow">↩</span>
     <span class="ub-undo-text">Desfazer</span>
     <span id="floatingUndoCount" class="ub-undo-count">0</span>
   </button>
 
-  <script src="/i18n-auto.js?v=670"></script>
-  <script src="/app.js?v=670"></script>
-  <script src="/client-page-editor.js?v=670"></script>
-  <script src="/v34-upgrades.js?v=670"></script>
+  <script src="/i18n-auto.js?v=680"></script>
+  <script src="/app.js?v=680"></script>
+  <script src="/client-page-editor.js?v=680"></script>
+  <script src="/v34-upgrades.js?v=680"></script>
 </body>
 </html>

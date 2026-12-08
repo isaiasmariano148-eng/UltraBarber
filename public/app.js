@@ -268,34 +268,48 @@
       if (btn) { btn.disabled = false; btn.textContent = '✅ Verificar e-mail com o código'; }
     }
   });
+  $('regEmail')?.addEventListener('input', () => {
+    const v = ($('regEmail')?.value || '').trim();
+    const errEl = $('regEmailLiveErr');
+    if (!errEl) return;
+    if (!v) { errEl.classList.add('hidden'); return; }
+    const ok = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v);
+    errEl.classList.toggle('hidden', ok);
+  });
   $('registerForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const submitBtn = $('registerForm').querySelector('button[type="submit"]');
     const regErr = $('registerErrorBox');
     regErr?.classList.add('hidden');
-    if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Cadastrando...'; }
+    const emailVal = ($('regEmail')?.value || '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(emailVal)) {
+      $('regEmailLiveErr')?.classList.remove('hidden');
+      if (regErr) { regErr.textContent = 'Este e-mail é inválido. Informe um e-mail real (ex.: nome@gmail.com).'; regErr.classList.remove('hidden'); }
+      $('regEmail')?.focus();
+      return;
+    }
+    if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Criando conta...'; }
     try {
       const res = await api('/api/auth/register', {
         method: 'POST',
         body: JSON.stringify({
-          name: $('regName').value,
-          shop_name: $('regShop').value,
-          email: $('regEmail').value,
+          email: emailVal,
           password: $('regPassword').value,
-          owner_is_barber: $('regOwnerIsBarber')?.checked !== false
+          owner_is_barber: true
         })
       });
-      pendingVerifyRegEmail = (res?.email || $('regEmail').value || '').trim().toLowerCase();
+      pendingVerifyRegEmail = (res?.email || emailVal).toLowerCase();
       $('registerForm').reset();
       $('registerForm').classList.add('hidden');
-      $('regQuickVerifyWrap')?.classList.remove('hidden');
-      $('regVerifiedCodeResult')?.classList.add('hidden');
-      $('regVerifyCodeErr')?.classList.add('hidden');
-      if ($('regVerifyCodeInput')) $('regVerifyCodeInput').value = '';
-      if ($('regSuccessEmailHint')) {
-        $('regSuccessEmailHint').textContent = `Enviamos a confirmação e o seu Código Único de Acesso para ${pendingVerifyRegEmail}. Após verificar seu e-mail, volte à tela de login e entre com o Código Único, e-mail e senha.`;
+      $('authView')?.classList.add('hidden');
+      $('appView')?.classList.remove('hidden');
+      $('btnLogout')?.classList.remove('hidden');
+      $('btnOpenProfile')?.classList.remove('hidden');
+      await boot();
+      if (typeof window.ubOpenProfileModal === 'function') {
+        window.ubOpenProfileModal(true);
       }
-      $('registerSuccessBox')?.classList.remove('hidden');
+      showToast('🎉 Conta criada! Complete seu Perfil e os dados da barbearia para prosseguir.');
     } catch (err) {
       if (regErr) {
         regErr.textContent = err.message || 'Não foi possível concluir o cadastro.';
@@ -312,6 +326,7 @@
     state.user = null;
     $('appView').classList.add('hidden');
     $('btnLogout').classList.add('hidden');
+    $('btnOpenProfile')?.classList.add('hidden');
     $('authView').classList.remove('hidden');
   });
 
@@ -6254,6 +6269,388 @@
     loadOwnerSecurityAlertsV321();
     loadVerifiedReviewsMarquee();
     setTimeout(() => { applyPlanCycleDiscountUI(); initPlanCardsFxV3210(); }, 450);
+
+    // === v6.8.0: Header Bell (red shake / green calm), Profile & Blurred Onboarding Modal, Clients A-Z / Debts / Import / Prepay-All / Edit Photo ===
+    function syncBellVisualV68() {
+      const btn = $('btnNotifications');
+      const badge = $('notifBadge');
+      if (!btn || !badge) return;
+      const cnt = parseInt(badge.textContent || '0', 10) || 0;
+      btn.classList.toggle('has-unread', cnt > 0);
+      btn.classList.toggle('all-read', cnt === 0);
+    }
+    syncBellVisualV68();
+    if ($('notifBadge') && typeof MutationObserver !== 'undefined') {
+      new MutationObserver(syncBellVisualV68).observe($('notifBadge'), { childList: true, characterData: true, subtree: true });
+    }
+    if (state.user) $('btnOpenProfile')?.classList.remove('hidden');
+
+    let profCodeTimerInt = null;
+    let profCodeVal = '';
+    let profOnboardingRequired = false;
+    let profDraftTimer = null;
+
+    function lockProfCodeBox() {
+      if (profCodeTimerInt) { clearInterval(profCodeTimerInt); profCodeTimerInt = null; }
+      profCodeVal = '';
+      if ($('profCodeValue')) $('profCodeValue').textContent = '';
+      if ($('profRevealCodePwd')) $('profRevealCodePwd').value = '';
+      $('profRevealCodeErr')?.classList.add('hidden');
+      $('profCodeUnlocked')?.classList.add('hidden');
+      $('profCodeLocked')?.classList.remove('hidden');
+    }
+
+    async function openProfileModalV68(isOnboarding = false) {
+      profOnboardingRequired = Boolean(isOnboarding);
+      lockProfCodeBox();
+      $('profileReviewStep')?.classList.add('hidden');
+      $('profileEditStep')?.classList.remove('hidden');
+      $('profErrorBox')?.classList.add('hidden');
+      if ($('profileModalTitle')) {
+        $('profileModalTitle').textContent = isOnboarding
+          ? '🎉 Bem-vindo! Complete seu Perfil e os Dados da Barbearia'
+          : '👤 Perfil do Gerente & Barbearia';
+      }
+      if ($('profileModalSub')) {
+        $('profileModalSub').textContent = isOnboarding
+          ? 'Você já está logado! Preencha os dados abaixo para liberar o painel completo (seu progresso é pré-salvo automaticamente).'
+          : 'Gerencie seus dados pessoais, verificação de e-mail, código único, Pix e dados da barbearia.';
+      }
+      try {
+        const r = await api('/api/profile');
+        const p = r.profile || {};
+        const d = (!p.onboarding_completed && p.draft) ? p.draft : {};
+        if ($('profPrimaryEmail')) $('profPrimaryEmail').textContent = p.email || '';
+        const b = $('profEmailStatusBadge');
+        if (b) {
+          b.textContent = p.email_verified ? '✅ Verificado' : '⚠ Não verificado';
+          b.className = p.email_verified ? 'badge ok' : 'badge';
+        }
+        $('btnProfSendVerifyEmail')?.classList.toggle('hidden', Boolean(p.email_verified));
+        $('btnProfEmailMyCode')?.classList.toggle('hidden', !p.code_reveal_locked);
+        if ($('profName')) $('profName').value = d.name ?? p.name ?? '';
+        if ($('profCpf')) $('profCpf').value = d.cpf ?? p.cpf ?? '';
+        if ($('profBirthDate')) $('profBirthDate').value = d.birth_date ?? p.birth_date ?? '';
+        if ($('profPhone')) $('profPhone').value = d.phone ?? p.phone ?? '';
+        if ($('profRecoveryPhone')) $('profRecoveryPhone').value = d.recovery_phone ?? p.recovery_phone ?? '';
+        if ($('profRecoveryEmail')) $('profRecoveryEmail').value = d.recovery_email ?? p.recovery_email ?? '';
+        if ($('profShopName')) $('profShopName').value = d.shop_name ?? (p.shop_name === 'Minha Barbearia' && !p.onboarding_completed ? '' : p.shop_name) ?? '';
+        if ($('profAddress')) $('profAddress').value = d.address ?? p.address ?? '';
+        if ($('profMapsUrl')) $('profMapsUrl').value = d.maps_url ?? p.maps_url ?? '';
+        if ($('profShopWa')) $('profShopWa').value = d.owner_whatsapp ?? p.owner_whatsapp ?? '';
+        if ($('profPhoneIsPix')) $('profPhoneIsPix').checked = Boolean(d.phone_is_pix ?? p.phone_is_pix);
+        if ($('profPixKey')) $('profPixKey').value = d.pix_key ?? p.pix_key ?? '';
+        if ($('profExtraPix')) $('profExtraPix').value = d.extra_pix ?? (Array.isArray(p.extra_pix_keys) ? p.extra_pix_keys.join(', ') : '');
+        if ($('profMaxPixInfo')) $('profMaxPixInfo').textContent = `Até ${p.max_pix_keys || 1} chave(s) no plano ${String(p.plan || 'free').toUpperCase()}`;
+        if ($('profBankInfo')) $('profBankInfo').value = d.bank_account_info ?? p.bank_account_info ?? '';
+        if ($('profCardUrl')) $('profCardUrl').value = d.card_checkout_url ?? p.card_checkout_url ?? '';
+        if ($('profWaGreeting')) {
+          const slugUrl = `${window.location.origin}/agendar/${p.public_slug || ''}`;
+          $('profWaGreeting').value = d.whatsapp_greeting_msg ?? (p.whatsapp_greeting_msg || `Olá! Seja bem-vindo! Agende seu horário online aqui: ${slugUrl}`);
+        }
+      } catch {}
+      $('profileModal')?.classList.remove('hidden');
+    }
+    window.ubOpenProfileModal = openProfileModalV68;
+
+    $('btnOpenProfile')?.addEventListener('click', () => openProfileModalV68(false));
+    $('btnCloseProfileModal')?.addEventListener('click', () => {
+      lockProfCodeBox();
+      $('profileModal')?.classList.add('hidden');
+    });
+    $('profPhoneIsPix')?.addEventListener('change', () => {
+      if ($('profPhoneIsPix')?.checked && $('profShopWa')?.value && $('profPixKey')) {
+        $('profPixKey').value = $('profShopWa').value.trim();
+      }
+    });
+    $('profileForm')?.addEventListener('input', () => {
+      if (!profOnboardingRequired) return;
+      clearTimeout(profDraftTimer);
+      profDraftTimer = setTimeout(() => {
+        api('/api/profile/draft', {
+          method: 'PUT',
+          body: JSON.stringify({
+            name: $('profName')?.value || '',
+            cpf: $('profCpf')?.value || '',
+            birth_date: $('profBirthDate')?.value || '',
+            phone: $('profPhone')?.value || '',
+            recovery_phone: $('profRecoveryPhone')?.value || '',
+            recovery_email: $('profRecoveryEmail')?.value || '',
+            shop_name: $('profShopName')?.value || '',
+            address: $('profAddress')?.value || '',
+            maps_url: $('profMapsUrl')?.value || '',
+            owner_whatsapp: $('profShopWa')?.value || '',
+            phone_is_pix: Boolean($('profPhoneIsPix')?.checked),
+            pix_key: $('profPixKey')?.value || '',
+            extra_pix: $('profExtraPix')?.value || '',
+            bank_account_info: $('profBankInfo')?.value || '',
+            card_checkout_url: $('profCardUrl')?.value || '',
+            whatsapp_greeting_msg: $('profWaGreeting')?.value || ''
+          })
+        }).catch(() => {});
+      }, 900);
+    });
+    $('btnProfSendVerifyEmail')?.addEventListener('click', async () => {
+      const email = ($('profPrimaryEmail')?.textContent || '').trim();
+      if (!email) return;
+      try {
+        const r = await api('/api/auth/resend-verification', { method: 'POST', body: JSON.stringify({ email }) });
+        showToast(r.message || '📧 Link de verificação enviado!');
+      } catch (err) { showToast(err.message || 'Erro ao enviar verificação.'); }
+    });
+    $('btnProfToggleChangeEmail')?.addEventListener('click', () => $('profChangeEmailBox')?.classList.toggle('hidden'));
+    $('btnProfConfirmChangeEmail')?.addEventListener('click', async () => {
+      try {
+        const r = await api('/api/profile/change-email', {
+          method: 'POST',
+          body: JSON.stringify({
+            new_email: $('profNewEmailInput')?.value || '',
+            password: $('profChangeEmailPwd')?.value || '',
+            access_code: ($('profChangeEmailCode')?.value || '').trim().toUpperCase()
+          })
+        });
+        showToast(r.message || 'E-mail atualizado!');
+        $('profChangeEmailBox')?.classList.add('hidden');
+        openProfileModalV68(profOnboardingRequired);
+      } catch (err) { showToast(err.message || 'Erro ao alterar e-mail.'); }
+    });
+    $('btnProfRevealCode')?.addEventListener('click', async () => {
+      const pwd = $('profRevealCodePwd')?.value || '';
+      const errEl = $('profRevealCodeErr');
+      errEl?.classList.add('hidden');
+      if (!pwd) { if (errEl) { errEl.textContent = 'Digite sua senha.'; errEl.classList.remove('hidden'); } return; }
+      try {
+        const r = await api('/api/settings/reveal-access-code', { method: 'POST', body: JSON.stringify({ password: pwd }) });
+        profCodeVal = r.shop_access_code || '';
+        if ($('profCodeValue')) $('profCodeValue').textContent = profCodeVal;
+        if ($('profRevealCodePwd')) $('profRevealCodePwd').value = '';
+        $('profCodeLocked')?.classList.add('hidden');
+        $('profCodeUnlocked')?.classList.remove('hidden');
+        let rem = 180;
+        const tick = () => {
+          const mm = String(Math.floor(rem / 60)).padStart(2, '0');
+          const ss = String(rem % 60).padStart(2, '0');
+          if ($('profCodeTimer')) $('profCodeTimer').textContent = `Oculta em ${mm}:${ss} (ou ao copiar)`;
+        };
+        tick();
+        if (profCodeTimerInt) clearInterval(profCodeTimerInt);
+        profCodeTimerInt = setInterval(() => { rem -= 1; if (rem <= 0) { lockProfCodeBox(); return; } tick(); }, 1000);
+      } catch (err) {
+        if (errEl) { errEl.textContent = err.message || 'Senha incorreta.'; errEl.classList.remove('hidden'); }
+        if (/3 tentativas|bloqueada/i.test(err.message || '')) $('btnProfEmailMyCode')?.classList.remove('hidden');
+      }
+    });
+    $('btnProfEmailMyCode')?.addEventListener('click', async () => {
+      try {
+        const r = await api('/api/profile/email-my-code', { method: 'POST', body: '{}' });
+        showToast(r.message || '📧 Código enviado para seu e-mail!');
+        $('btnProfEmailMyCode')?.classList.add('hidden');
+      } catch (err) { showToast(err.message || 'Erro ao enviar código.'); }
+    });
+    $('btnProfCopyCode')?.addEventListener('click', async () => {
+      if (profCodeVal) { try { await navigator.clipboard.writeText(profCodeVal); } catch {} }
+      lockProfCodeBox();
+      showToast('✅ Código copiado! Ocultado novamente por segurança.');
+    });
+    $('btnProfHideCode')?.addEventListener('click', lockProfCodeBox);
+
+    $('btnProfReviewNext')?.addEventListener('click', () => {
+      const errBox = $('profErrorBox');
+      errBox?.classList.add('hidden');
+      const nameVal = ($('profName')?.value || '').trim();
+      const shopVal = ($('profShopName')?.value || '').trim();
+      const missing = [];
+      if (!nameVal) { missing.push('Nome Completo'); $('profName').style.borderColor = '#ef4444'; } else { $('profName').style.borderColor = ''; }
+      if (!shopVal) { missing.push('Nome da Barbearia'); $('profShopName').style.borderColor = '#ef4444'; } else { $('profShopName').style.borderColor = ''; }
+      if (missing.length) {
+        if (errBox) { errBox.textContent = `Revise os dados obrigatórios em vermelho: ${missing.join(', ')}.`; errBox.classList.remove('hidden'); }
+        return;
+      }
+      const lines = [
+        `<strong>Nome:</strong> ${esc(nameVal)}`,
+        `<strong>Barbearia:</strong> ${esc(shopVal)}`,
+        `<strong>WhatsApp da Barbearia:</strong> ${esc($('profShopWa')?.value || 'Não informado')}`,
+        `<strong>Endereço:</strong> ${esc($('profAddress')?.value || 'Não informado')}`,
+        `<strong>Google Maps:</strong> ${esc($('profMapsUrl')?.value || 'Não informado')}`,
+        `<strong>Chave Pix Principal:</strong> ${esc($('profPixKey')?.value || 'Não informada')}`,
+        `<strong>E-mail de Recuperação:</strong> ${esc($('profRecoveryEmail')?.value || 'Não informado')}`,
+        `<strong>Link de Cartão:</strong> ${esc($('profCardUrl')?.value || 'Não informado')}`
+      ];
+      if ($('profileReviewSummary')) $('profileReviewSummary').innerHTML = lines.join('<br>');
+      $('profileEditStep')?.classList.add('hidden');
+      $('profileReviewStep')?.classList.remove('hidden');
+    });
+    $('btnProfBackEdit')?.addEventListener('click', () => {
+      $('profileReviewStep')?.classList.add('hidden');
+      $('profileEditStep')?.classList.remove('hidden');
+    });
+    $('btnProfFinalSave')?.addEventListener('click', async () => {
+      const btn = $('btnProfFinalSave');
+      if (btn) { btn.disabled = true; btn.textContent = 'Salvando...'; }
+      try {
+        const extraPix = ($('profExtraPix')?.value || '').split(',').map((s) => s.trim()).filter(Boolean);
+        const r = await api('/api/profile', {
+          method: 'PUT',
+          body: JSON.stringify({
+            name: $('profName')?.value || '',
+            cpf: $('profCpf')?.value || '',
+            birth_date: $('profBirthDate')?.value || '',
+            phone: $('profPhone')?.value || '',
+            recovery_phone: $('profRecoveryPhone')?.value || '',
+            recovery_email: $('profRecoveryEmail')?.value || '',
+            shop_name: $('profShopName')?.value || '',
+            address: $('profAddress')?.value || '',
+            maps_url: $('profMapsUrl')?.value || '',
+            owner_whatsapp: $('profShopWa')?.value || '',
+            phone_is_pix: Boolean($('profPhoneIsPix')?.checked),
+            pix_key: $('profPixKey')?.value || '',
+            extra_pix_keys: extraPix,
+            bank_account_info: $('profBankInfo')?.value || '',
+            card_checkout_url: $('profCardUrl')?.value || '',
+            whatsapp_greeting_msg: $('profWaGreeting')?.value || ''
+          })
+        });
+        showToast(r.message || '✅ Perfil salvo com sucesso!');
+        lockProfCodeBox();
+        $('profileModal')?.classList.add('hidden');
+        if (window.location.search.includes('welcome=1')) {
+          try { history.replaceState({}, '', '/'); } catch {}
+        }
+        await boot();
+      } catch (err) {
+        showToast(err.message || 'Erro ao salvar perfil.');
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '✅ Confirmar e Salvar'; }
+      }
+    });
+
+    if (state.user && (state.user.onboarding_completed === false || new URLSearchParams(window.location.search).get('welcome') === '1')) {
+      setTimeout(() => openProfileModalV68(true), 350);
+    }
+
+    $('chkFilterClientDebts')?.addEventListener('change', () => {
+      if ($('clientSortSelect')) $('clientSortSelect').value = 'name';
+      const onlyDebts = Boolean($('chkFilterClientDebts')?.checked);
+      const listEl = $('clientsList');
+      if (!listEl) return;
+      renderClientsV26();
+      if (onlyDebts) {
+        const debtClients = (state.clients || [])
+          .filter((c) => (Number(c.pending_cents) || 0) > 0 || (Number(c.cancel_debt_cents) || 0) > 0)
+          .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'pt-BR'));
+        listEl.innerHTML = debtClients.length
+          ? debtClients.map((c) => {
+              const totalDebt = (Number(c.pending_cents) || 0) + (Number(c.cancel_debt_cents) || 0);
+              return `<div class="list-item" style="border-color:rgba(248,113,113,0.45);">
+                <div>
+                  <div class="item-title">${esc(c.name)} <span class="badge" style="background:rgba(239,68,68,0.2);color:#fca5a5;">Débito: ${money(totalDebt)}</span></div>
+                  <div class="item-meta">${esc(c.phone || 'Sem telefone')}</div>
+                </div>
+                <div class="item-actions">
+                  <button type="button" class="btn btn-sm" data-v68-edit-cli="${c.id}">✏️ Editar Ficha</button>
+                </div>
+              </div>`;
+            }).join('')
+          : '<div class="muted" style="padding:12px;">Nenhum cliente com débito em aberto!</div>';
+      }
+    });
+
+    $('btnRequirePrepayAll')?.addEventListener('click', async () => {
+      const ok = typeof showUbMiniDialog === 'function'
+        ? await showUbMiniDialog('Exigir Pré-Pagamento para Todos', 'Tem certeza que deseja colocar a exigência de pagamento antecipado para todos os clientes?', { confirmText: 'Sim, exigir de todos', cancelText: 'Não' })
+        : false;
+      if (!ok) return;
+      try {
+        const r = await api('/api/clients/prepay-all', { method: 'POST', body: JSON.stringify({ require_all: true }) });
+        showToast(r.message || '✅ Pagamento antecipado ativado para todos os clientes!');
+        await boot();
+      } catch (err) { showToast(err.message || 'Erro ao atualizar pré-pagamento.'); }
+    });
+
+    $('btnImportContacts')?.addEventListener('click', () => $('importContactsFile')?.click());
+    $('importContactsFile')?.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const text = await file.text();
+      const parsed = [];
+      if (/BEGIN:VCARD/i.test(text)) {
+        const cards = text.split(/BEGIN:VCARD/i).slice(1);
+        for (const c of cards) {
+          const fn = (c.match(/^FN[^:]*:(.+)$/mi)?.[1] || '').trim();
+          const tel = (c.match(/^TEL[^:]*:(.+)$/mi)?.[1] || '').trim();
+          const em = (c.match(/^EMAIL[^:]*:(.+)$/mi)?.[1] || '').trim();
+          if (fn) parsed.push({ name: fn, phone: tel, email: em });
+        }
+      } else {
+        const lines = text.split(/\r?\n/).filter((l) => l.trim());
+        for (const line of lines) {
+          if (/^nome[,;]/i.test(line)) continue;
+          const cols = line.split(/[;,]/).map((s) => s.replace(/^"|"$/g, '').trim());
+          if (cols[0]) parsed.push({ name: cols[0], phone: cols[1] || '', email: cols[2] || '' });
+        }
+      }
+      e.target.value = '';
+      if (!parsed.length) { showToast('Nenhum contato válido encontrado no arquivo (.vcf ou .csv).'); return; }
+      try {
+        const r = await api('/api/clients/import', { method: 'POST', body: JSON.stringify({ clients: parsed }) });
+        showToast(`📥 ${r.imported || parsed.length} contato(s) importado(s) com sucesso!`);
+        await boot();
+      } catch (err) { showToast(err.message || 'Erro ao importar contatos.'); }
+    });
+
+    let editCliAvatarData = '';
+    function openEditClientModalV68(cid) {
+      const c = (state.clients || []).find((x) => Number(x.id) === Number(cid));
+      if (!c) return;
+      editCliAvatarData = c.avatar_data_url || '';
+      if ($('editCliId')) $('editCliId').value = c.id;
+      if ($('editCliNameReadonly')) $('editCliNameReadonly').textContent = c.name || '';
+      const createdFmt = c.created_at ? new Date(c.created_at).toLocaleDateString('pt-BR') : '—';
+      if ($('editCliMetaReadonly')) $('editCliMetaReadonly').textContent = `Cadastrado em: ${createdFmt} · Visitas: ${c.total_visits || 0}`;
+      if ($('editCliAvatarPreview')) $('editCliAvatarPreview').src = editCliAvatarData || '/icon-192.png';
+      if ($('editCliPhone')) $('editCliPhone').value = c.phone || '';
+      if ($('editCliPhone2')) $('editCliPhone2').value = c.phone2 || '';
+      if ($('editCliCpf')) $('editCliCpf').value = c.cpf || '';
+      if ($('editCliNotes')) $('editCliNotes').value = c.notes || '';
+      $('editClientProfileModal')?.classList.remove('hidden');
+    }
+    window.ubOpenEditClientModal = openEditClientModalV68;
+    document.addEventListener('click', (ev) => {
+      const btn = ev.target?.closest?.('[data-v68-edit-cli]');
+      if (btn) openEditClientModalV68(btn.getAttribute('data-v68-edit-cli'));
+    });
+    $('btnCancelEditCli')?.addEventListener('click', () => $('editClientProfileModal')?.classList.add('hidden'));
+    $('editCliAvatarUpload')?.addEventListener('change', (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      const rd = new FileReader();
+      rd.onload = () => {
+        editCliAvatarData = String(rd.result || '');
+        if ($('editCliAvatarPreview')) $('editCliAvatarPreview').src = editCliAvatarData;
+      };
+      rd.readAsDataURL(f);
+    });
+    $('editClientProfileForm')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const cid = $('editCliId')?.value;
+      if (!cid) return;
+      try {
+        await api(`/api/clients/${cid}/profile`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            phone: $('editCliPhone')?.value || '',
+            phone2: $('editCliPhone2')?.value || '',
+            cpf: $('editCliCpf')?.value || '',
+            notes: $('editCliNotes')?.value || '',
+            avatar_data_url: editCliAvatarData
+          })
+        });
+        $('editClientProfileModal')?.classList.add('hidden');
+        showToast('✅ Ficha do cliente atualizada!');
+        await boot();
+      } catch (err) { showToast(err.message || 'Erro ao salvar ficha do cliente.'); }
+    });
+
     setInterval(async () => {
       try {
         const r = await fetch('/health', { cache: 'no-store' });

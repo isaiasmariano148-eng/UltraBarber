@@ -21,7 +21,7 @@ const {
 } = require('./license-guard.cjs');
 const os = require('node:os');
 
-const APP_VERSION = '6.7.5';
+const APP_VERSION = '6.8.0';
 const OWNER_FULL_MODE = process.env.UB_OWNER_FULL === '1';
 const SERVER_FINGERPRINT = crypto
   .createHash('sha256')
@@ -156,6 +156,10 @@ async function verifySupabaseEmailOtp(email, code) {
     } catch {}
   }
   return false;
+}
+
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[ch]));
 }
 
 async function sendWelcomeVerificationEmail(email, name, shopName, accessCode, verifyUrl) {
@@ -696,7 +700,22 @@ ensureColumn('users', 'deletion_scheduled_at', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('users', 'email_verified', 'INTEGER NOT NULL DEFAULT 1');
 ensureColumn('users', 'email_verify_token', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('users', 'email_verify_sent_at', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('users', 'onboarding_completed', 'INTEGER NOT NULL DEFAULT 1');
+ensureColumn('users', 'recovery_email', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('users', 'phone', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('users', 'recovery_phone', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('users', 'cpf', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('users', 'birth_date', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('users', 'google_linked', 'INTEGER NOT NULL DEFAULT 0');
+ensureColumn('users', 'onboarding_draft_json', "TEXT NOT NULL DEFAULT '{}'");
+ensureColumn('users', 'code_reveal_fails', 'INTEGER NOT NULL DEFAULT 0');
+ensureColumn('users', 'code_reveal_locked', 'INTEGER NOT NULL DEFAULT 0');
+ensureColumn('shop_settings', 'maps_url', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('shop_settings', 'phone_is_pix', 'INTEGER NOT NULL DEFAULT 0');
+ensureColumn('shop_settings', 'extra_pix_keys_json', "TEXT NOT NULL DEFAULT '[]'");
+ensureColumn('shop_settings', 'bank_account_info', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('clients', 'client_code', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('clients', 'cpf', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('clients', 'deleted_at', 'TEXT DEFAULT NULL');
 ensureColumn('appointments', 'is_exclusive', 'INTEGER NOT NULL DEFAULT 0');
 ensureColumn('shop_settings', 'min_advance_min', 'INTEGER NOT NULL DEFAULT 30');
@@ -2494,12 +2513,15 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/api/auth/register' && method === 'POST') {
       if (!checkAuthRateLimit(getClientIp(req))) return sendJson(res, 429, { error: 'Muitas tentativas. Aguarde alguns instantes.' });
       const body = await readJsonBody(req);
-      const email = cleanStr(body.email, 120).toLowerCase();
-      const name = cleanStr(body.name, 80);
-      const shopName = cleanStr(body.shop_name || `Barbearia ${name}`, 100);
+      const email = cleanStr(body.email, 120).trim().toLowerCase();
+      const name = cleanStr(body.name || '', 80);
+      const shopName = cleanStr(body.shop_name || '', 100);
       const password = String(body.password || '');
-      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) || !name || password.length < 6) {
-        return sendJson(res, 400, { error: 'Informe seu nome, um e-mail válido e senha com pelo menos 6 caracteres.' });
+      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+        return sendJson(res, 400, { error: 'Este e-mail é inválido. Informe um e-mail real (ex.: nome@gmail.com).' });
+      }
+      if (password.length < 6) {
+        return sendJson(res, 400, { error: 'A senha deve ter pelo menos 6 caracteres.' });
       }
       if (db.prepare('SELECT id FROM users WHERE lower(email) = ?').get(email)) {
         return sendJson(res, 409, {
@@ -2508,30 +2530,34 @@ const server = http.createServer(async (req, res) => {
       }
       const ts = nowIso();
       const verifyToken = crypto.randomBytes(32).toString('hex');
-      const info = db.prepare('INSERT INTO users (email, name, shop_name, password_hash, plan, email_verified, email_verify_token, email_verify_sent_at, created_at) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)')
-        .run(email, name, shopName, hashSecret(password), 'free', verifyToken, ts, ts);
+      const fallbackName = name || email.split('@')[0];
+      const fallbackShop = shopName || 'Minha Barbearia';
+      const info = db.prepare('INSERT INTO users (email, name, shop_name, password_hash, plan, email_verified, email_verify_token, email_verify_sent_at, onboarding_completed, created_at) VALUES (?, ?, ?, ?, ?, 0, ?, ?, 0, ?)')
+        .run(email, fallbackName, fallbackShop, hashSecret(password), 'free', verifyToken, ts, ts);
       const uid = Number(info.lastInsertRowid);
       const ownerIsBarber = body.owner_is_barber !== false && body.owner_is_barber !== 0 && body.owner_is_barber !== 'false';
-      seedStarterData(uid, name, shopName, ownerIsBarber);
+      seedStarterData(uid, fallbackName, fallbackShop, ownerIsBarber);
       const newShopCode = generateEasyShopCode();
       db.prepare("UPDATE shop_settings SET shop_access_code = ? WHERE uid = ? AND (shop_access_code IS NULL OR shop_access_code = '')").run(newShopCode, uid);
       const proto = String(req.headers['x-forwarded-proto'] || (process.env.VERCEL === '1' ? 'https' : 'http')).split(',')[0].trim();
       const hostHdr = String(req.headers['x-forwarded-host'] || req.headers.host || 'ultrabarber-oficial.vercel.app').split(',')[0].trim();
       const verifyUrl = `${proto}://${hostHdr}/api/auth/verify-email?token=${verifyToken}`;
-      const mailRes = await sendWelcomeVerificationEmail(email, name, shopName, newShopCode, verifyUrl);
+      const mailRes = await sendWelcomeVerificationEmail(email, fallbackName, fallbackShop, newShopCode, verifyUrl);
       await syncVaultToSupabase();
-      // NEVER auto-login into the barbershop on registration: user must verify email first and return to login with their unique code!
+      // Open directly inside the app into the blurred Profile Onboarding Modal (with explicit email verification badge inside Profile)
       return sendJson(res, 201, {
         ok: true,
-        verification_required: true,
+        onboarding_required: true,
+        email_verified: false,
         email_sent: Boolean(mailRes.ok),
         email,
-        message: 'Conta cadastrada com sucesso. Verifique o seu e-mail para fazer login.'
-      });
+        user: { id: uid, email, name: fallbackName, shop_name: fallbackShop, plan: 'free', onboarding_completed: 0, email_verified: 0 },
+        message: 'Conta criada! Complete seu perfil e os dados da barbearia para começar (enviamos também o link de verificação e seu código único para o seu e-mail).'
+      }, { 'Set-Cookie': createOwnerSession(uid, req, null) });
     }
 
     if (pathname === '/api/auth/verify-email' && method === 'GET') {
-      const token = cleanStr(u.searchParams.get('token') || '', 120).trim();
+      const token = cleanStr(parsedUrl.searchParams.get('token') || '', 120).trim();
       const userRow = token ? db.prepare('SELECT id, email, name, shop_name, email_verified FROM users WHERE email_verify_token = ?').get(token) : null;
       if (!userRow) {
         const htmlErr = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Verificação — UltraBarber</title><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0b1120;color:#f8fafc;font-family:system-ui,sans-serif;padding:20px}.card{max-width:440px;width:100%;background:#111827;border:1px solid #334155;border-radius:16px;padding:28px;text-align:center}a{display:inline-block;margin-top:16px;background:#10b981;color:#052e16;font-weight:800;text-decoration:none;padding:12px 22px;border-radius:10px}</style></head><body><div class="card"><h2 style="color:#f87171;margin-top:0;">Link inválido ou já utilizado</h2><p style="color:#cbd5e1;">Este link de verificação já foi usado ou expirou. Volte à tela inicial para fazer login com seu Código Único, e-mail e senha.</p><a href="/">Clique para voltar à tela inicial de login</a></div></body></html>`;
@@ -2709,11 +2735,13 @@ const server = http.createServer(async (req, res) => {
         return res.end();
       }
       const name = cleanStr(profile.name || email.split('@')[0] || 'Gerente', 80);
-      const user = db.prepare('SELECT * FROM users WHERE lower(email) = ?').get(email);
+      let user = db.prepare('SELECT * FROM users WHERE lower(email) = ?').get(email);
       if (user) {
+        db.prepare('UPDATE users SET email_verified = 1, google_linked = 1 WHERE id = ?').run(user.id);
         ensureLicenseRow(user.id, user.plan);
+        await syncVaultToSupabase();
         res.writeHead(302, {
-          Location: '/?twa=1',
+          Location: Number(user.onboarding_completed) === 0 ? '/?twa=1&welcome=1' : '/?twa=1',
           'Set-Cookie': [
             createOwnerSession(user.id, req, null),
             'ub_oauth_state=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0'
@@ -2721,11 +2749,23 @@ const server = http.createServer(async (req, res) => {
         });
         return res.end();
       }
-      // Not registered yet -> redirect to signup screen prefilled with verified Google name & email
-      const qs = new URLSearchParams({ twa: '1', google_signup: '1', g_email: email, g_name: name });
+      // New Google user -> create account immediately & open DIRECTLY inside the app into the blurred Profile Onboarding Modal!
+      const ts = nowIso();
+      const randomPwd = crypto.randomBytes(18).toString('hex');
+      const info = db.prepare('INSERT INTO users (email, name, shop_name, password_hash, plan, email_verified, google_linked, onboarding_completed, created_at) VALUES (?, ?, ?, ?, ?, 1, 1, 0, ?)')
+        .run(email, name, '', hashSecret(randomPwd), 'free', ts);
+      const uid = Number(info.lastInsertRowid);
+      seedStarterData(uid, name, 'Minha Barbearia', true);
+      const newShopCode = generateEasyShopCode();
+      db.prepare("UPDATE shop_settings SET shop_access_code = ? WHERE uid = ? AND (shop_access_code IS NULL OR shop_access_code = '')").run(newShopCode, uid);
+      ensureLicenseRow(uid, 'free');
+      await syncVaultToSupabase();
       res.writeHead(302, {
-        Location: `/?${qs.toString()}`,
-        'Set-Cookie': 'ub_oauth_state=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0'
+        Location: '/?twa=1&welcome=1',
+        'Set-Cookie': [
+          createOwnerSession(uid, req, null),
+          'ub_oauth_state=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0'
+        ]
       });
       return res.end();
     }
@@ -2823,10 +2863,17 @@ const server = http.createServer(async (req, res) => {
       const settings = db.prepare('SELECT * FROM shop_settings WHERE uid = ?').get(user.id);
       const licRec = ensureLicenseRow(user.id, user.plan);
       const license = evaluateLicense(licRec);
+      const uFlags = db.prepare('SELECT email_verified, onboarding_completed, google_linked FROM users WHERE id = ?').get(user.id) || {};
       return sendJson(res, 200, {
         authenticated: true,
         version: APP_VERSION,
-        user: { id: user.id, email: user.email, name: user.name, shop_name: user.shop_name, plan: user.plan, role: user.role, permissions: user.permissions, unit_id: user.unit_id },
+        user: {
+          id: user.id, email: user.email, name: user.name, shop_name: user.shop_name, plan: user.plan,
+          role: user.role, permissions: user.permissions, unit_id: user.unit_id,
+          email_verified: Number(uFlags.email_verified ?? 1) === 1,
+          onboarding_completed: Number(uFlags.onboarding_completed ?? 1) === 1,
+          google_linked: Number(uFlags.google_linked ?? 0) === 1
+        },
         settings: settings ? { ...settings, has_custom_admin_pin: Boolean(settings.admin_pin_hash), admin_pin_hash: undefined } : null,
         license,
         update: getUpdateCache()
@@ -3337,9 +3384,27 @@ const server = http.createServer(async (req, res) => {
           const prefix = String(pRow.role || '').startsWith('subgerente') ? 'SUB' : (pRow.role === 'caixa' ? 'CXA' : 'SOC');
           return sendJson(res, 200, { ok: true, shop_access_code: `${prefix}-${String(pRow.id).padStart(4, '0')}`, label: 'Seu Código Único de Equipe' });
         }
-        if (!verifySecret(pwd, user.password_hash)) {
-          return sendJson(res, 403, { error: 'Senha incorreta. Digite a senha da sua conta de gerente.' });
+        const uState = db.prepare('SELECT code_reveal_fails, code_reveal_locked FROM users WHERE id = ?').get(uid) || {};
+        if (Number(uState.code_reveal_locked) === 1) {
+          return sendJson(res, 423, {
+            locked: true,
+            error: 'Visualização bloqueada após 3 tentativas incorretas. Clique abaixo para receber seu código no e-mail cadastrado.'
+          });
         }
+        if (!verifySecret(pwd, user.password_hash)) {
+          const nextFails = Number(uState.code_reveal_fails || 0) + 1;
+          const locked = nextFails >= 3 ? 1 : 0;
+          db.prepare('UPDATE users SET code_reveal_fails = ?, code_reveal_locked = ? WHERE id = ?').run(nextFails, locked, uid);
+          await syncVaultToSupabase();
+          if (locked) {
+            return sendJson(res, 423, {
+              locked: true,
+              error: '3 tentativas incorretas! Por segurança, clique em "Enviar código para meu e-mail" para receber um novo acesso.'
+            });
+          }
+          return sendJson(res, 403, { error: `Senha incorreta (${nextFails}/3 tentativas).` });
+        }
+        db.prepare('UPDATE users SET code_reveal_fails = 0, code_reveal_locked = 0 WHERE id = ?').run(uid);
         const shopRow = db.prepare('SELECT shop_access_code FROM shop_settings WHERE uid = ?').get(uid) || {};
         let code = shopRow.shop_access_code || '';
         if (!code) {
@@ -3348,6 +3413,163 @@ const server = http.createServer(async (req, res) => {
           await syncVaultToSupabase();
         }
         return sendJson(res, 200, { ok: true, shop_access_code: code, label: 'Seu Código Único de Gerente' });
+      }
+
+      // --- PROFILE & ONBOARDING API (Personal + Barbershop + Plan-Tiered Pix Keys + Email Verification) ---
+      if (pathname === '/api/profile' && method === 'GET') {
+        const uRow = db.prepare('SELECT id, email, name, shop_name, plan, email_verified, google_linked, onboarding_completed, recovery_email, phone, recovery_phone, cpf, birth_date, onboarding_draft_json, code_reveal_locked FROM users WHERE id = ?').get(uid) || {};
+        const sRow = db.prepare('SELECT shop_name, address, maps_url, owner_whatsapp, phone, phone_is_pix, pix_key, extra_pix_keys_json, bank_account_info, card_checkout_url, whatsapp_greeting_msg, public_slug FROM shop_settings WHERE uid = ?').get(uid) || {};
+        const planKey = String(uRow.plan || 'free').toLowerCase();
+        const maxPix = planKey.includes('enterprise') || planKey.includes('master') ? 5 : (planKey.includes('pro') ? 3 : (planKey.includes('plus') ? 2 : 1));
+        let extraPix = [];
+        try { extraPix = JSON.parse(sRow.extra_pix_keys_json || '[]'); } catch {}
+        let draft = {};
+        try { draft = JSON.parse(uRow.onboarding_draft_json || '{}'); } catch {}
+        return sendJson(res, 200, {
+          ok: true,
+          profile: {
+            name: uRow.name || '',
+            email: uRow.email || '',
+            email_verified: Number(uRow.email_verified) === 1,
+            google_linked: Number(uRow.google_linked) === 1,
+            onboarding_completed: Number(uRow.onboarding_completed) === 1,
+            recovery_email: uRow.recovery_email || '',
+            phone: uRow.phone || '',
+            recovery_phone: uRow.recovery_phone || '',
+            cpf: uRow.cpf || '',
+            birth_date: uRow.birth_date || '',
+            code_reveal_locked: Number(uRow.code_reveal_locked) === 1,
+            plan: uRow.plan || 'free',
+            max_pix_keys: maxPix,
+            shop_name: sRow.shop_name || uRow.shop_name || '',
+            address: sRow.address || '',
+            maps_url: sRow.maps_url || '',
+            owner_whatsapp: sRow.owner_whatsapp || sRow.phone || '',
+            phone_is_pix: Number(sRow.phone_is_pix) === 1,
+            pix_key: sRow.pix_key || '',
+            extra_pix_keys: Array.isArray(extraPix) ? extraPix : [],
+            bank_account_info: sRow.bank_account_info || '',
+            card_checkout_url: sRow.card_checkout_url || '',
+            whatsapp_greeting_msg: sRow.whatsapp_greeting_msg || '',
+            public_slug: sRow.public_slug || '',
+            draft
+          }
+        });
+      }
+
+      if (pathname === '/api/profile/draft' && method === 'PUT') {
+        const body = await readJsonBody(req);
+        const draftJson = JSON.stringify(body || {}).slice(0, 8000);
+        db.prepare('UPDATE users SET onboarding_draft_json = ? WHERE id = ?').run(draftJson, uid);
+        await syncVaultToSupabase();
+        return sendJson(res, 200, { ok: true });
+      }
+
+      if (pathname === '/api/profile' && method === 'PUT') {
+        const body = await readJsonBody(req);
+        const uRow = db.prepare('SELECT plan, name, google_linked FROM users WHERE id = ?').get(uid) || {};
+        const name = cleanStr(body.name || uRow.name || '', 80);
+        const shopName = cleanStr(body.shop_name || '', 100);
+        const phone = cleanStr(body.phone || '', 30);
+        const recoveryEmail = cleanStr(body.recovery_email || '', 120).toLowerCase();
+        const recoveryPhone = cleanStr(body.recovery_phone || '', 30);
+        const cpf = cleanStr(body.cpf || '', 20);
+        const birthDate = cleanStr(body.birth_date || '', 16);
+        const address = cleanStr(body.address || '', 220);
+        const mapsUrl = cleanStr(body.maps_url || '', 300);
+        const ownerWa = cleanStr(body.owner_whatsapp || phone, 30);
+        const phoneIsPix = body.phone_is_pix ? 1 : 0;
+        const pixKey = cleanStr(body.pix_key || (phoneIsPix ? ownerWa : ''), 120);
+        const planKey = String(uRow.plan || 'free').toLowerCase();
+        const maxPix = planKey.includes('enterprise') || planKey.includes('master') ? 5 : (planKey.includes('pro') ? 3 : (planKey.includes('plus') ? 2 : 1));
+        const extraPix = (Array.isArray(body.extra_pix_keys) ? body.extra_pix_keys : [])
+          .map((k) => cleanStr(k, 120)).filter(Boolean).slice(0, Math.max(0, maxPix - 1));
+        const bankInfo = cleanStr(body.bank_account_info || '', 200);
+        const cardUrl = cleanStr(body.card_checkout_url || '', 300);
+        const waGreeting = cleanStr(body.whatsapp_greeting_msg || '', 400);
+        if (!name) return sendJson(res, 400, { error: 'Informe seu nome completo.' });
+        if (!shopName) return sendJson(res, 400, { error: 'Informe o nome da sua barbearia.' });
+        if (recoveryEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(recoveryEmail)) {
+          return sendJson(res, 400, { error: 'O e-mail de recuperação informado é inválido.' });
+        }
+        if (body.new_password && String(body.new_password).length >= 6) {
+          db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashSecret(String(body.new_password)), uid);
+        }
+        db.prepare("UPDATE users SET name = ?, shop_name = ?, phone = ?, recovery_email = ?, recovery_phone = ?, cpf = ?, birth_date = ?, onboarding_completed = 1, onboarding_draft_json = '{}' WHERE id = ?")
+          .run(name, shopName, phone, recoveryEmail, recoveryPhone, cpf, birthDate, uid);
+        db.prepare('UPDATE shop_settings SET shop_name = ?, address = ?, maps_url = ?, owner_whatsapp = ?, phone = ?, phone_is_pix = ?, pix_key = ?, extra_pix_keys_json = ?, bank_account_info = ?, card_checkout_url = ?, whatsapp_greeting_msg = ?, updated_at = ? WHERE uid = ?')
+          .run(shopName, address, mapsUrl, ownerWa, ownerWa, phoneIsPix, pixKey, JSON.stringify(extraPix), bankInfo, cardUrl, waGreeting, nowIso(), uid);
+        await syncVaultToSupabase();
+        return sendJson(res, 200, { ok: true, message: '✅ Perfil e dados da barbearia salvos com sucesso!' });
+      }
+
+      if (pathname === '/api/profile/email-my-code' && method === 'POST') {
+        const uRow = db.prepare('SELECT id, email, name, shop_name FROM users WHERE id = ?').get(uid);
+        if (!uRow) return sendJson(res, 404, { error: 'Conta não encontrada.' });
+        const shopRow = db.prepare('SELECT shop_access_code, shop_name FROM shop_settings WHERE uid = ?').get(uid) || {};
+        const code = shopRow.shop_access_code || generateEasyShopCode();
+        const verifyToken = crypto.randomBytes(32).toString('hex');
+        db.prepare('UPDATE users SET email_verify_token = ?, code_reveal_fails = 0, code_reveal_locked = 0 WHERE id = ?').run(verifyToken, uid);
+        const proto = String(req.headers['x-forwarded-proto'] || (process.env.VERCEL === '1' ? 'https' : 'http')).split(',')[0].trim();
+        const hostHdr = String(req.headers['x-forwarded-host'] || req.headers.host || 'ultrabarber-oficial.vercel.app').split(',')[0].trim();
+        const verifyUrl = `${proto}://${hostHdr}/api/auth/verify-email?token=${verifyToken}`;
+        const mailRes = await sendWelcomeVerificationEmail(uRow.email, uRow.name, shopRow.shop_name || uRow.shop_name, code, verifyUrl);
+        await syncVaultToSupabase();
+        if (!mailRes.ok) return sendJson(res, 429, { error: 'Aguarde 1 a 2 minutos antes de solicitar um novo envio (confira Caixa de Entrada e Spam).' });
+        return sendJson(res, 200, { ok: true, message: `📧 E-mail enviado para ${uRow.email}! Confira sua Caixa de Entrada e a pasta de Spam.` });
+      }
+
+      if (pathname === '/api/profile/change-email' && method === 'POST') {
+        const body = await readJsonBody(req);
+        const newEmail = cleanStr(body.new_email || '', 120).trim().toLowerCase();
+        const pwd = String(body.password || '');
+        const reqCode = cleanStr(body.access_code || '', 30).toUpperCase();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(newEmail)) return sendJson(res, 400, { error: 'Este novo e-mail é inválido.' });
+        const shopRow = db.prepare('SELECT shop_access_code, shop_name FROM shop_settings WHERE uid = ?').get(uid) || {};
+        if (!reqCode || reqCode !== String(shopRow.shop_access_code || '').toUpperCase() || !verifySecret(pwd, user.password_hash)) {
+          return sendJson(res, 403, { error: 'Para alterar o e-mail, informe corretamente sua senha e seu Código Único de Gerente.' });
+        }
+        if (db.prepare('SELECT id FROM users WHERE lower(email) = ? AND id != ?').get(newEmail, uid)) {
+          return sendJson(res, 409, { error: 'Este e-mail já está vinculado a outra conta.' });
+        }
+        const verifyToken = crypto.randomBytes(32).toString('hex');
+        db.prepare('UPDATE users SET email = ?, email_verified = 0, email_verify_token = ?, email_verify_sent_at = ? WHERE id = ?')
+          .run(newEmail, verifyToken, nowIso(), uid);
+        const proto = String(req.headers['x-forwarded-proto'] || (process.env.VERCEL === '1' ? 'https' : 'http')).split(',')[0].trim();
+        const hostHdr = String(req.headers['x-forwarded-host'] || req.headers.host || 'ultrabarber-oficial.vercel.app').split(',')[0].trim();
+        const verifyUrl = `${proto}://${hostHdr}/api/auth/verify-email?token=${verifyToken}`;
+        await sendWelcomeVerificationEmail(newEmail, user.name, shopRow.shop_name || user.shop_name, shopRow.shop_access_code || '', verifyUrl);
+        await syncVaultToSupabase();
+        return sendJson(res, 200, { ok: true, message: `E-mail atualizado para ${newEmail}. Enviamos o link de verificação para a nova caixa de entrada.` });
+      }
+
+      if (pathname === '/api/clients/prepay-all' && method === 'POST') {
+        const body = await readJsonBody(req);
+        const requireAll = body.require_all !== false;
+        db.prepare('UPDATE clients SET allow_booking_without_prepay = ? WHERE uid = ?').run(requireAll ? 0 : 1, uid);
+        db.prepare('UPDATE shop_settings SET client_prepay_mode = ?, updated_at = ? WHERE uid = ?').run(requireAll ? 'todos' : 'nenhum', nowIso(), uid);
+        await syncVaultToSupabase();
+        return sendJson(res, 200, { ok: true, message: requireAll ? '✅ Pagamento antecipado ativado para todos os clientes!' : '✅ Exigência geral de pré-pagamento removida.' });
+      }
+
+      const clientProfileMatch = pathname.match(/^\/api\/clients\/(\d+)\/profile$/);
+      if (clientProfileMatch && method === 'PUT') {
+        const cid = Number(clientProfileMatch[1]);
+        const existingCli = db.prepare('SELECT * FROM clients WHERE id = ? AND uid = ?').get(cid, uid);
+        if (!existingCli) return sendJson(res, 404, { error: 'Cliente não encontrado.' });
+        const body = await readJsonBody(req);
+        const phone = cleanStr(body.phone ?? existingCli.phone, 30);
+        const phone2 = cleanStr(body.phone2 ?? existingCli.phone2 ?? '', 30);
+        const notes = cleanStr(body.notes ?? existingCli.notes ?? '', 300);
+        const cpf = cleanStr(body.cpf ?? existingCli.cpf ?? '', 20);
+        const birthday = existingCli.birthday ? existingCli.birthday : cleanStr(body.birthday || '', 16);
+        const avatar = typeof body.avatar_data_url === 'string' && body.avatar_data_url.startsWith('data:image/')
+          ? body.avatar_data_url.slice(0, 180000)
+          : (existingCli.avatar_data_url || '');
+        db.prepare('UPDATE clients SET phone = ?, phone2 = ?, notes = ?, cpf = ?, birthday = ?, avatar_data_url = ? WHERE id = ? AND uid = ?')
+          .run(phone, phone2, notes, cpf, birthday, avatar, cid, uid);
+        await syncVaultToSupabase();
+        return sendJson(res, 200, { ok: true, client: db.prepare('SELECT * FROM clients WHERE id = ?').get(cid) });
       }
 
       if (pathname === '/api/settings/admin-pin' && method === 'PUT') {

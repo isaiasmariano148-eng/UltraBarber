@@ -93,9 +93,23 @@
     return origFetch(input, init);
   };
 
-  // Apply automatic UI translations for non-PT devices on load
+  // Apply automatic UI translations & seasonal app icon (Dec 15-25 Xmas, Jan 1-10 New Year, else Normal)
   document.addEventListener('DOMContentLoaded', () => {
     document.documentElement.lang = locale;
+    try {
+      const nd = new Date();
+      const mm = nd.getMonth() + 1;
+      const dd = nd.getDate();
+      const seasonalIcon = (mm === 12 && dd >= 15 && dd <= 25)
+        ? '/icon-192-xmas.png'
+        : ((mm === 1 && dd >= 1 && dd <= 10) ? '/icon-192-ny.png' : '/icon-192.png');
+      document.querySelectorAll('link[rel="icon"], link[rel="apple-touch-icon"]').forEach((lnk) => {
+        lnk.setAttribute('href', seasonalIcon);
+      });
+      document.querySelectorAll('img[src^="/icon-192.png"]').forEach((img) => {
+        img.setAttribute('src', seasonalIcon);
+      });
+    } catch {}
     const t = DICT[baseLang];
     if (!t) return;
     const setTxt = (sel, txt) => { const el = document.querySelector(sel); if (el) el.textContent = txt; };

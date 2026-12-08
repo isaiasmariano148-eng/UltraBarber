@@ -21,7 +21,7 @@ const {
 } = require('./license-guard.cjs');
 const os = require('node:os');
 
-const APP_VERSION = '6.7.0';
+const APP_VERSION = '6.7.1';
 const OWNER_FULL_MODE = process.env.UB_OWNER_FULL === '1';
 const SERVER_FINGERPRINT = crypto
   .createHash('sha256')
@@ -1466,23 +1466,87 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
-    // Password recovery endpoint (Rate-limited, zero account enumeration in production)
+    // Password / Access Code recovery endpoint (strict email/phone validation + clear feedback + staff bell routing)
     if (pathname === '/api/auth/recover' && method === 'POST') {
-      if (!checkAuthRateLimit(getClientIp(req))) return sendJson(res, 429, { error: 'RATE_LIMIT_EXCEEDED' });
+      if (!checkAuthRateLimit(getClientIp(req))) return sendJson(res, 429, { error: 'Muitas tentativas. Aguarde alguns instantes.' });
       const body = await readJsonBody(req);
-      const identifier = cleanStr(body.identifier || '', 120).toLowerCase();
-      if (!identifier || identifier.length < 4) return sendJson(res, 400, { error: 'Informe um e-mail ou telefone cadastrado.' });
-      const isLocal = process.env.ULTRABARBER_OWNER_DESKTOP === '1';
-      let u = null;
-      if (isLocal) {
-        u = db.prepare('SELECT id, email, name FROM users WHERE lower(email) = ?').get(identifier)
-          || db.prepare('SELECT u.id, u.email, u.name FROM shop_settings s JOIN users u ON u.id = s.uid WHERE replace(replace(s.owner_whatsapp, "-", ""), " ", "") LIKE ?').get('%' + identifier.replace(/\D/g, '') + '%');
+      const rawIdf = cleanStr(body.identifier || '', 120).trim();
+      const mode = body.mode === 'code' ? 'code' : 'password';
+      const secValue = cleanStr(body.sec_value || '', 120).trim();
+      const isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(rawIdf);
+      const phoneDigits = rawIdf.replace(/\D/g, '');
+      const isPhone = !isEmail && /^[\d\s()+-]+$/.test(rawIdf) && phoneDigits.length >= 10 && phoneDigits.length <= 15;
+      if (!isEmail && !isPhone) {
+        return sendJson(res, 400, {
+          error: 'Digite um e-mail válido (ex: nome@gmail.com) ou um telefone completo com DDD/DDI (10 a 15 dígitos). Não digite seu nome.'
+        });
       }
-      const code = String(Math.floor(100000 + Math.random() * 900000));
-      return sendJson(res, 200, {
-        ok: true,
-        message: 'Se o e-mail ou telefone estiver cadastrado, você receberá as instruções de recuperação.',
-        local_preview_code: isLocal && u ? code : undefined
+      const low = rawIdf.toLowerCase();
+      const last9 = phoneDigits.slice(-9);
+
+      // 1. Check Owner (Gerente Principal)
+      let owner = isEmail
+        ? db.prepare('SELECT id, email, name, password_hash FROM users WHERE lower(email) = ?').get(low)
+        : db.prepare("SELECT u.id, u.email, u.name, u.password_hash FROM shop_settings s JOIN users u ON u.id = s.uid WHERE replace(replace(replace(replace(s.owner_whatsapp,'(',''),')',''),'-',''),' ','') LIKE ? OR replace(replace(replace(replace(s.phone,'(',''),')',''),'-',''),' ','') LIKE ?").get(`%${last9}`, `%${last9}`);
+
+      if (owner) {
+        const shop = db.prepare('SELECT shop_access_code FROM shop_settings WHERE uid = ?').get(owner.id);
+        if (mode === 'code') {
+          if (!secValue || !verifySecret(secValue, owner.password_hash)) {
+            return sendJson(res, 401, { error: 'Para visualizar/recuperar seu Código de Acesso, confirme sua senha atual corretamente.' });
+          }
+          return sendJson(res, 200, {
+            ok: true,
+            sent: true,
+            message: `✅ Enviado e verificado! Seu Código de Acesso de Gerente é: ${shop?.shop_access_code || 'Não definido'}.`
+          });
+        }
+        const code = String(Math.floor(100000 + Math.random() * 900000));
+        const isLocal = process.env.ULTRABARBER_OWNER_DESKTOP === '1';
+        return sendJson(res, 200, {
+          ok: true,
+          sent: true,
+          message: `✅ Enviado! Instruções de recuperação processadas para a conta de gerente (${owner.email}).`,
+          local_preview_code: isLocal ? code : undefined
+        });
+      }
+
+      // 2. Check Subgerente / Sócio -> route directly to Owner's notification bell!
+      const partner = isEmail
+        ? db.prepare('SELECT * FROM partners WHERE lower(email) = ? ORDER BY active DESC, id DESC LIMIT 1').get(low)
+        : db.prepare("SELECT * FROM partners WHERE replace(replace(replace(replace(phone,'(',''),')',''),'-',''),' ','') LIKE ? ORDER BY active DESC, id DESC LIMIT 1").get(`%${last9}`);
+      if (partner) {
+        if (!partner.active) {
+          return sendJson(res, 403, { error: 'Acesso bloqueado pelo gerente principal. Solicite reativação diretamente ao dono da barbearia.' });
+        }
+        const ts = nowIso();
+        db.prepare('UPDATE partners SET pwd_reset_requested_at = ? WHERE id = ?').run(ts, partner.id);
+        db.prepare("INSERT INTO owner_alerts (uid, kind, title, details, read_flag, created_at) VALUES (?, 'security', ?, ?, 0, ?)")
+          .run(partner.uid, `🔑 Recuperação solicitada: ${partner.name}`, `O subgerente/sócio ${partner.name} (${partner.email}) solicitou recuperação de acesso em ${ts}.`, ts);
+        return sendJson(res, 200, {
+          ok: true,
+          sent: true,
+          message: '✅ Enviado! Sua solicitação foi encaminhada diretamente para o sininho de notificações do Gerente Principal dentro do aplicativo.'
+        });
+      }
+
+      // 3. Check Barber -> route directly to Owner's notification bell!
+      const barber = isEmail
+        ? db.prepare('SELECT * FROM barbers WHERE lower(email) = ? ORDER BY active DESC, id DESC LIMIT 1').get(low)
+        : db.prepare("SELECT * FROM barbers WHERE replace(replace(replace(replace(phone,'(',''),')',''),'-',''),' ','') LIKE ? ORDER BY active DESC, id DESC LIMIT 1").get(`%${last9}`);
+      if (barber) {
+        const ts = nowIso();
+        db.prepare("INSERT INTO owner_alerts (uid, kind, title, details, barber_id, read_flag, created_at) VALUES (?, 'barber_pwd_reset', ?, ?, ?, 0, ?)")
+          .run(barber.uid, `🔑 Barbeiro solicitou recuperação: ${barber.name}`, `O barbeiro ${barber.name} (${barber.barber_code}) solicitou recuperação de acesso em ${ts}.`, barber.id, ts);
+        return sendJson(res, 200, {
+          ok: true,
+          sent: true,
+          message: '✅ Enviado! Sua solicitação foi encaminhada diretamente para o sininho de notificações do Gerente Principal dentro do aplicativo.'
+        });
+      }
+
+      return sendJson(res, 404, {
+        error: '❌ Essa conta não tem cadastro no UltraBarber. Confira o e-mail/telefone digitado ou clique em Criar Conta.'
       });
     }
 

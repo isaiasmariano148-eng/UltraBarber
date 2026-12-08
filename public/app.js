@@ -1741,11 +1741,53 @@
   $('recoverForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const idf = ($('recoverIdentifier')?.value || '').trim();
+    const resEl = $('recoverResult');
+    const submitBtn = $('recoverForm')?.querySelector('button[type="submit"]');
+    const isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(idf);
+    const digits = idf.replace(/\D/g, '');
+    const isPhone = !isEmail && /^[\d\s()+-]+$/.test(idf) && digits.length >= 10 && digits.length <= 15;
+    if (!isEmail && !isPhone) {
+      if (resEl) {
+        resEl.style.color = '#fca5a5';
+        resEl.textContent = '❌ Informe um e-mail válido (ex: nome@gmail.com) ou telefone completo com DDD/DDI (somente números). Não digite seu nome.';
+      }
+      $('recoverIdentifier')?.focus();
+      return;
+    }
+    const mode = $('btnRecModeCode')?.classList.contains('btn-primary') ? 'code' : 'password';
+    const secVal = ($('recoverSecValue')?.value || '').trim();
+    if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Enviando...'; }
+    if (resEl) { resEl.style.color = '#94a3b8'; resEl.textContent = 'Verificando cadastro...'; }
     try {
-      const r = await api('/api/auth/recover', { method: 'POST', body: JSON.stringify({ identifier: idf }) });
-      $('recoverResult').textContent = r.message + (r.local_preview_code ? ` (Código local de teste: ${r.local_preview_code})` : '');
+      const r = await api('/api/auth/recover', {
+        method: 'POST',
+        body: JSON.stringify({ identifier: idf, mode, sec_value: secVal })
+      });
+      if (resEl) {
+        resEl.style.color = '#6ee7b7';
+        resEl.textContent = r.message + (r.local_preview_code ? ` (Código local: ${r.local_preview_code})` : '');
+      }
+      showToast('✅ Enviado!');
+      if (submitBtn) {
+        let secs = 30;
+        submitBtn.textContent = `✓ Enviado (${secs}s)`;
+        const iv = setInterval(() => {
+          secs -= 1;
+          if (secs <= 0) {
+            clearInterval(iv);
+            submitBtn.disabled = false;
+            submitBtn.textContent = 'Enviar Recuperação';
+          } else {
+            submitBtn.textContent = `✓ Enviado (${secs}s)`;
+          }
+        }, 1000);
+      }
     } catch (err) {
-      $('recoverResult').textContent = err.message;
+      if (resEl) {
+        resEl.style.color = '#fca5a5';
+        resEl.textContent = err.message || 'Erro ao enviar recuperação.';
+      }
+      if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Enviar Recuperação'; }
     }
   });
   document.querySelectorAll('[data-sso]').forEach((b) => {

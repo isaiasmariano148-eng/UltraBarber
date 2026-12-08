@@ -1434,6 +1434,15 @@
       $('authView').classList.remove('hidden');
       $('appView').classList.add('hidden');
       $('btnLogout').classList.add('hidden');
+      const qs = new URLSearchParams(window.location.search);
+      if (qs.get('google_signup') === '1' && qs.get('g_email')) {
+        $('loginForm')?.classList.add('hidden');
+        $('recoverForm')?.classList.add('hidden');
+        $('registerForm')?.classList.remove('hidden');
+        if ($('regName') && qs.get('g_name')) $('regName').value = qs.get('g_name');
+        if ($('regEmail')) $('regEmail').value = qs.get('g_email');
+        showToast('Conta Google verificada! Complete o nome da sua barbearia e crie sua senha para concluir.');
+      }
     }
   }
 

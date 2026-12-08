@@ -21,7 +21,7 @@ const {
 } = require('./license-guard.cjs');
 const os = require('node:os');
 
-const APP_VERSION = '6.6.8';
+const APP_VERSION = '6.6.9';
 const OWNER_FULL_MODE = process.env.UB_OWNER_FULL === '1';
 const SERVER_FINGERPRINT = crypto
   .createHash('sha256')
@@ -2234,25 +2234,23 @@ const server = http.createServer(async (req, res) => {
         return res.end();
       }
       const name = cleanStr(profile.name || email.split('@')[0] || 'Gerente', 80);
-      const shopName = cleanStr(`Barbearia ${name}`, 100);
-      let user = db.prepare('SELECT * FROM users WHERE lower(email) = ?').get(email);
-      if (!user) {
-        const ts = nowIso();
-        const info = db.prepare('INSERT INTO users (email, name, shop_name, password_hash, plan, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-          .run(email, name, shopName, hashSecret(crypto.randomBytes(20).toString('hex')), 'free', ts);
-        const uid = Number(info.lastInsertRowid);
-        ensureLicenseRow(uid, 'free');
-        seedStarterData(uid, name, shopName, true);
-        user = db.prepare('SELECT * FROM users WHERE id = ?').get(uid);
-      } else {
+      const user = db.prepare('SELECT * FROM users WHERE lower(email) = ?').get(email);
+      if (user) {
         ensureLicenseRow(user.id, user.plan);
+        res.writeHead(302, {
+          Location: '/?twa=1',
+          'Set-Cookie': [
+            createOwnerSession(user.id, req, null),
+            'ub_oauth_state=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0'
+          ]
+        });
+        return res.end();
       }
+      // Not registered yet -> redirect to signup screen prefilled with verified Google name & email
+      const qs = new URLSearchParams({ twa: '1', google_signup: '1', g_email: email, g_name: name });
       res.writeHead(302, {
-        Location: '/?twa=1',
-        'Set-Cookie': [
-          createOwnerSession(user.id, req, null),
-          'ub_oauth_state=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0'
-        ]
+        Location: `/?${qs.toString()}`,
+        'Set-Cookie': 'ub_oauth_state=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0'
       });
       return res.end();
     }

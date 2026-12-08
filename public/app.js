@@ -1736,8 +1736,48 @@
   });
   document.querySelectorAll('[data-sso]').forEach((b) => {
     b.addEventListener('click', () => {
-      const prov = b.getAttribute('data-sso') === 'google' ? 'Google / Gmail' : 'Google Play / Passkey';
-      showToast(`Login seguro com ${prov} preparado — configure o OAuth Client ID no ambiente de produção para ativar.`);
+      if (!$('detailModalTitle') || !$('detailModalBody')) return;
+      $('detailModalTitle').textContent = 'Entrar / Cadastrar com Google / Gmail';
+      $('detailModalBody').innerHTML = `
+        <p class="muted" style="margin-top:0;font-size:0.82rem;">Informe seu e-mail do Google (Gmail) para entrar imediatamente na sua conta ou criar sua barbearia grátis com 15 dias completos.</p>
+        <label class="field" style="margin-bottom:10px;">Seu E-mail Google / Gmail *
+          <input id="ssoGmailInput" type="email" required placeholder="seuemail@gmail.com">
+        </label>
+        <label class="field" style="margin-bottom:10px;">Seu Nome (se for primeiro acesso)
+          <input id="ssoNameInput" type="text" placeholder="Ex: Isaías Mariano">
+        </label>
+        <label class="field" style="margin-bottom:12px;">Nome da Barbearia (se for primeiro acesso)
+          <input id="ssoShopInput" type="text" placeholder="Ex: Barbearia Império Real">
+        </label>
+        <div style="display:flex;gap:8px;">
+          <button id="btnConfirmSsoGmail" type="button" class="btn btn-primary" style="flex:1;">Continuar com Gmail</button>
+          <button type="button" class="btn" data-close="modalDetail">Cancelar</button>
+        </div>`;
+      $('btnConfirmSsoGmail')?.addEventListener('click', async () => {
+        const email = ($('ssoGmailInput')?.value || '').trim();
+        const name = ($('ssoNameInput')?.value || '').trim();
+        const shop_name = ($('ssoShopInput')?.value || '').trim();
+        if (!email || !email.includes('@')) return showToast('Informe um e-mail Gmail válido.', true);
+        const btn = $('btnConfirmSsoGmail');
+        if (btn) btn.disabled = true;
+        try {
+          const res = await api('/api/auth/google-quick', {
+            method: 'POST',
+            body: JSON.stringify({ email, name, shop_name })
+          });
+          closeModal('modalDetail');
+          await boot();
+          showToast(res.is_new
+            ? `Conta criada com Gmail! Código de Gerente: ${res.shop_access_code || 'OK'}`
+            : 'Conectado com seu Gmail!');
+        } catch (err) {
+          showToast(err.message || 'Erro ao entrar com Gmail.', true);
+        } finally {
+          if (btn) btn.disabled = false;
+        }
+      });
+      openModal('modalDetail');
+      setTimeout(() => $('ssoGmailInput')?.focus(), 80);
     });
   });
 

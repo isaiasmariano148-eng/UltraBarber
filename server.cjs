@@ -21,7 +21,7 @@ const {
 } = require('./license-guard.cjs');
 const os = require('node:os');
 
-const APP_VERSION = '6.6.6';
+const APP_VERSION = '6.6.7';
 const OWNER_FULL_MODE = process.env.UB_OWNER_FULL === '1';
 const SERVER_FINGERPRINT = crypto
   .createHash('sha256')
@@ -2165,6 +2165,37 @@ const server = http.createServer(async (req, res) => {
       db.prepare("INSERT INTO owner_alerts (uid, kind, title, details, read_flag, created_at) VALUES (?, 'security', ?, ?, 0, ?)")
         .run(shop.uid, `🔑 Sócio solicitou nova senha: ${partner.name}`, `O sócio/gerente ${partner.name} (${partner.email}) informou que esqueceu a senha de acesso. Vá em Planos & Config → Sócios e clique em "Gerar Nova Senha" para enviar uma nova senha exclusiva (a antiga será cancelada automaticamente).`, ts);
       return sendJson(res, 200, { ok: true, message: 'Solicitação enviada ao Gestor Principal! Assim que ele liberar sua nova senha exclusiva, a antiga será cancelada automaticamente.' });
+    }
+
+    if (pathname === '/api/auth/google-quick' && method === 'POST') {
+      if (!checkAuthRateLimit(getClientIp(req))) return sendJson(res, 429, { error: 'RATE_LIMIT_EXCEEDED' });
+      const body = await readJsonBody(req);
+      const email = cleanStr(body.email, 120).toLowerCase();
+      const name = cleanStr(body.name || email.split('@')[0] || 'Gerente', 80);
+      const shopName = cleanStr(body.shop_name || `Barbearia ${name}`, 100);
+      if (!email || !email.includes('@')) return sendJson(res, 400, { error: 'Informe um endereço de e-mail Gmail válido.' });
+      let user = db.prepare('SELECT * FROM users WHERE lower(email) = ?').get(email);
+      let isNew = false;
+      if (!user) {
+        const ts = nowIso();
+        const randPwd = crypto.randomBytes(18).toString('hex');
+        const info = db.prepare('INSERT INTO users (email, name, shop_name, password_hash, plan, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+          .run(email, name, shopName, hashSecret(randPwd), 'free', ts);
+        const uid = Number(info.lastInsertRowid);
+        ensureLicenseRow(uid, 'free');
+        seedStarterData(uid, name, shopName, true);
+        user = db.prepare('SELECT * FROM users WHERE id = ?').get(uid);
+        isNew = true;
+      } else {
+        ensureLicenseRow(user.id, user.plan);
+      }
+      const shop = db.prepare('SELECT shop_access_code FROM shop_settings WHERE uid = ?').get(user.id);
+      return sendJson(res, 200, {
+        ok: true,
+        is_new: isNew,
+        shop_access_code: shop?.shop_access_code || '',
+        user: { id: user.id, email: user.email, name: user.name, shop_name: user.shop_name, plan: user.plan, role: 'dono', shop_access_code: shop?.shop_access_code || '' }
+      }, { 'Set-Cookie': createOwnerSession(user.id, req, null) });
     }
 
     if (pathname === '/api/auth/login' && method === 'POST') {

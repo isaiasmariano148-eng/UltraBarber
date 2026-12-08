@@ -761,43 +761,45 @@
     const places = ['1º Lugar', '2º Lugar', '3º Lugar'];
     const sampleBadges = ['/badges/badge-scissors.jpg', '/badges/badge-clipper.jpg', '/badges/badge-lion.jpg', '/badges/badge-crown.jpg'];
 
+    host.classList.add('top-clients-podium');
+    const bMedals = [
+      { cls: 'is-first', label: '🚀 1º LUGAR', stars: '★★★★★', tag: 'Destaque Ouro', defaultImg: '/podium-crown-1st.jpg' },
+      { cls: 'is-second', label: '🚀 2º LUGAR', stars: '★★★★☆', tag: 'Elite Esmeralda', defaultImg: '/podium-trophy-2nd.jpg' },
+      { cls: 'is-third', label: '🚀 3º LUGAR', stars: '★★★☆☆', tag: 'Destaque Bronze', defaultImg: '/podium-trophy-3rd.jpg' }
+    ];
     host.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:8px;">
-        <strong style="font-size:0.95rem;color:#fde68a;">🚀 Top 3 Barbeiros</strong>
-        <div style="display:flex;gap:4px;flex-wrap:wrap;">
-          <button type="button" class="btn btn-sm ${period === 'month' ? 'btn-primary' : ''}" data-bp="month">Mês</button>
-          <button type="button" class="btn btn-sm ${period === 'year' ? 'btn-primary' : ''}" data-bp="year">Ano</button>
+      <div class="tcp-head">
+        <div class="tcp-title">🚀 TOP 3 BARBEIROS</div>
+        <div class="tcp-controls">
+          <button type="button" class="btn btn-sm ${period === 'month' ? 'btn-primary' : ''}" data-bp="month">Do Mês</button>
+          <button type="button" class="btn btn-sm ${period === 'year' ? 'btn-primary' : ''}" data-bp="year">Do Ano</button>
           <button type="button" class="btn btn-sm ${metric === 'cuts' ? 'btn-primary' : ''}" data-bm="cuts">Atendimentos</button>
           <button type="button" class="btn btn-sm ${metric === 'revenue' ? 'btn-primary' : ''}" data-bm="revenue">Faturamento</button>
         </div>
       </div>
-      <div class="v34-barber-podium-grid ub-pyramid-grid">
+      <div class="tcp-grid">
         ${[0, 1, 2].map((i) => {
           const b = list[i];
-          return `
-            <div class="v34-flip-wrap v34-podium-flip" data-podium-flip="1">
-              <div class="v34-flip-inner">
-                <div class="v34-flip-face v34-flip-front v34-podium-slot v34-plaque-card rank-${i + 1}">
-                  <div class="ub-rocket-hero">${i === 0 ? '🚀' : (i === 1 ? '🥈🚀' : '🥉🚀')}</div>
-                  <div class="v34-podium-place">${places[i]}</div>
-                  <div class="v34-podium-name">${b ? esc(b.name) : '—'}</div>
-                  <div class="v34-podium-stat">${b ? (metric === 'cuts' ? `${b.period_cuts} cortes` : brl(b.period_revenue_cents)) : 'Sem registro'}</div>
-                  <div class="v34-flip-hint" style="margin-top:4px;">⇄ Clique p/ insígnias</div>
-                </div>
-                <div class="v34-flip-face v34-flip-back v34-podium-slot v34-plaque-card rank-${i + 1}">
-                  <div style="display:flex;justify-content:space-between;align-items:center;width:100%;">
-                    <strong style="font-size:0.72rem;color:#fde68a;">${b ? esc(b.name) : places[i]}</strong>
-                    <button type="button" class="v34-flip-icon-btn" style="width:20px;height:20px;font-size:0.68rem;">✕</button>
-                  </div>
-                  <div style="display:flex;justify-content:center;gap:4px;margin:4px 0;">
-                    ${sampleBadges.slice(0, 3).map((ic) => `<img src="${ic}" style="width:26px;height:26px;border-radius:6px;object-fit:cover;border:1px solid rgba(251,191,36,0.5);">`).join('')}
-                  </div>
-                  <div style="font-size:0.68rem;color:#cbd5e1;">${b ? `Destaque (${period === 'month' ? 'Mês' : 'Ano'}): ${b.period_cuts} atend. · ${brl(b.period_revenue_cents)}` : 'Aguardando atendimentos'}</div>
-                  ${b ? `<button type="button" class="btn btn-sm v34-buy-btn" data-podium-print="1" style="font-size:0.66rem;padding:3px 7px;margin-top:4px;">🖨 Imprimir</button>` : ''}
-                </div>
+          const m = bMedals[i];
+          const bName = b ? b.name : `${i + 1}º Lugar Disponível`;
+          const bSub = b ? (b.specialty || 'Barbeiro Profissional') : 'Aguardando atendimentos';
+          const bStat = b
+            ? (metric === 'cuts' ? `✂ ${b.period_cuts || 0} atendimentos` : `💰 ${brl(b.period_revenue_cents || 0)}`)
+            : '✂ 0 atendimentos';
+          const avSrc = (b && b.avatar_url) || m.defaultImg;
+          return `<div class="tcp-card ${m.cls}">
+            <div class="tcp-card-body">
+              <div class="tcp-badge">${m.label}</div>
+              <img src="${avSrc}" class="tcp-avatar tcp-avatar-emblem" alt="${esc(bName)}">
+              <div class="tcp-name">${esc(bName)}</div>
+              <div class="tcp-cut">✂ ${esc(bSub)}</div>
+              <div class="tcp-stars" aria-label="Avaliação">${m.stars}</div>
+              <div class="tcp-insignias">
+                <span class="tcp-insig-pill">${m.tag}</span>
               </div>
+              <div class="tcp-stat">${bStat}</div>
             </div>
-          `;
+          </div>`;
         }).join('')}
       </div>
     `;

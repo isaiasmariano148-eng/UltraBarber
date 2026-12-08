@@ -21,7 +21,7 @@ const {
 } = require('./license-guard.cjs');
 const os = require('node:os');
 
-const APP_VERSION = '7.1.0';
+const APP_VERSION = '7.2.0';
 const OWNER_FULL_MODE = process.env.UB_OWNER_FULL === '1';
 const SERVER_FINGERPRINT = crypto
   .createHash('sha256')
@@ -754,6 +754,8 @@ ensureColumn('shop_settings', 'cancel_fee_pct', 'INTEGER NOT NULL DEFAULT 0');
 ensureColumn('shop_settings', 'cancel_show_to_client', 'INTEGER NOT NULL DEFAULT 1');
 ensureColumn('shop_settings', 'allow_basic_booking', 'INTEGER NOT NULL DEFAULT 1');
 ensureColumn('shop_settings', 'auto_cash_close', 'INTEGER NOT NULL DEFAULT 0');
+ensureColumn('shop_settings', 'auto_cash_close_period', "TEXT NOT NULL DEFAULT 'day'");
+ensureColumn('shop_settings', 'auto_cash_close_day', 'INTEGER NOT NULL DEFAULT 1');
 ensureColumn('clients', 'allow_booking_without_prepay', 'INTEGER NOT NULL DEFAULT 0');
 
 db.exec(`
@@ -5097,17 +5099,65 @@ function expireStaleExclusiveAppointments(uid) {
         return sendJson(res, 200, { ok: true, message: 'Senha do Gerente atualizada com sucesso!' });
       }
 
-      // --- DAILY CASH CLOSING (Fechamento de Caixa Completo + Fiado Separado + Concluídos Não Finalizados) ---
+      // --- DAILY / MONTHLY / ANNUAL CASH CLOSING (Manual + Automático) ---
+      if (pathname === '/api/cash/auto-close-config' && method === 'PUT') {
+        const body = await readJsonBody(req);
+        const enabled = body.enabled ? 1 : 0;
+        const period = ['day', 'month', 'year'].includes(body.period) ? body.period : 'day';
+        const dayOfMonth = Math.max(1, Math.min(28, toInt(body.day_of_month, 1)));
+        db.prepare('UPDATE shop_settings SET auto_cash_close = ?, auto_cash_close_period = ?, auto_cash_close_day = ?, updated_at = ? WHERE uid = ?')
+          .run(enabled, period, dayOfMonth, nowIso(), uid);
+        await syncVaultToSupabase();
+        const label = period === 'year' ? 'Anual (dia 01/01)' : (period === 'month' ? `Mensal (dia ${dayOfMonth})` : 'Diário');
+        return sendJson(res, 200, { ok: true, enabled: Boolean(enabled), period, day_of_month: dayOfMonth, message: enabled ? `✅ Fechamento de caixa automático ${label} ligado!` : 'Fechamento automático desativado (modo manual).' });
+      }
+
+      if (pathname === '/api/clients/send-message' && method === 'POST') {
+        const body = await readJsonBody(req);
+        const cid = toInt(body.client_id, 0);
+        const mode = cleanStr(body.mode || 'other', 20);
+        const msgText = cleanStr(body.message || '', 600);
+        const cli = db.prepare('SELECT * FROM clients WHERE id = ? AND uid = ?').get(cid, uid);
+        if (!cli) return sendJson(res, 404, { error: 'Cliente não encontrado.' });
+        if (!msgText) return sendJson(res, 400, { error: 'Digite a mensagem antes de enviar.' });
+        const shopRow = db.prepare('SELECT whatsapp_webhook_url, shop_access_code FROM shop_settings WHERE uid = ?').get(uid) || {};
+        let directSent = false;
+        if (shopRow.whatsapp_webhook_url && /^https?:\/\//i.test(shopRow.whatsapp_webhook_url)) {
+          try {
+            const r = await fetch(shopRow.whatsapp_webhook_url, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ event: `client_msg_${mode}`, client_name: cli.name, phone: cli.phone, message: msgText }),
+              signal: AbortSignal.timeout(5000)
+            });
+            directSent = r.ok;
+          } catch {}
+        }
+        const digits = String(cli.phone || '').replace(/\D/g, '');
+        const waUrl = digits.length >= 10 ? `https://wa.me/${digits.startsWith('55') ? digits : '55' + digits}?text=${encodeURIComponent(msgText)}` : '';
+        logAudit(uid, `${user.name || user.email} [${shopRow.shop_access_code || 'GERENTE'}]`, 'CLIENT_MESSAGE', 'client', cid, `Mensagem (${mode}) para ${cli.name}: ${msgText.slice(0, 80)}`);
+        await syncVaultToSupabase();
+        return sendJson(res, 200, {
+          ok: true,
+          direct_sent: directSent,
+          whatsapp_url: waUrl,
+          message: directSent ? `✅ Mensagem enviada automaticamente para ${cli.name}!` : `✅ Mensagem registrada para ${cli.name}!`
+        });
+      }
+
       if (pathname === '/api/cash/closing-summary' && method === 'GET') {
-        const targetDate = cleanStr(parsedUrl.searchParams.get('date') || localDateStr(), 12);
+        const period = ['day', 'month', 'year'].includes(parsedUrl.searchParams.get('period')) ? parsedUrl.searchParams.get('period') : 'day';
+        const rawDate = cleanStr(parsedUrl.searchParams.get('date') || localDateStr(), 12);
+        const prefix = period === 'year' ? rawDate.slice(0, 4) : (period === 'month' ? rawDate.slice(0, 7) : rawDate.slice(0, 10));
+        const targetDate = prefix;
         const paidSales = db.prepare(`
           SELECT s.*, b.name AS barber_name, b.barber_code, c.name AS client_name
           FROM sales s
           LEFT JOIN barbers b ON b.id = s.barber_id
           LEFT JOIN clients c ON c.id = s.client_id
-          WHERE s.uid = ? AND s.payment_status = 'pago' AND substr(COALESCE(s.paid_at, s.created_at), 1, 10) = ?
+          WHERE s.uid = ? AND s.payment_status = 'pago' AND COALESCE(s.paid_at, s.created_at) LIKE ?
           ORDER BY s.id DESC
-        `).all(uid, targetDate);
+        `).all(uid, `${prefix}%`);
 
         const byMethod = { dinheiro: 0, pix: 0, cartao_debito: 0, cartao_credito: 0, outros: 0 };
         let dailyPaidSalesCents = 0;
@@ -5137,16 +5187,16 @@ function expireStaleExclusiveAppointments(uid) {
         const fiadoNewRows = db.prepare(`
           SELECT s.id, s.total_cents, s.client_label, c.name AS client_name, s.due_date, s.created_at
           FROM sales s LEFT JOIN clients c ON c.id = s.client_id
-          WHERE s.uid = ? AND s.payment_status = 'pendente' AND substr(s.created_at, 1, 10) = ?
+          WHERE s.uid = ? AND s.payment_status = 'pendente' AND s.created_at LIKE ?
           ORDER BY s.id DESC
-        `).all(uid, targetDate);
+        `).all(uid, `${prefix}%`);
         const fiadoNewTodayCents = fiadoNewRows.reduce((acc, r) => acc + Number(r.total_cents || 0), 0);
 
-        const cashRows = db.prepare('SELECT * FROM cash_entries WHERE uid = ? AND substr(created_at, 1, 10) = ?').all(uid, targetDate);
+        const cashRows = db.prepare('SELECT * FROM cash_entries WHERE uid = ? AND created_at LIKE ?').all(uid, `${prefix}%`);
         const manualInCents = cashRows.filter((e) => e.entry_type === 'entrada').reduce((a, b) => a + Number(b.amount_cents || 0), 0);
         const manualOutCents = cashRows.filter((e) => e.entry_type === 'saida').reduce((a, b) => a + Number(b.amount_cents || 0), 0);
 
-        const payoutsRows = db.prepare('SELECT amount_cents FROM barber_payouts WHERE uid = ? AND substr(paid_at, 1, 10) = ?').all(uid, targetDate);
+        const payoutsRows = db.prepare('SELECT amount_cents FROM barber_payouts WHERE uid = ? AND paid_at LIKE ?').all(uid, `${prefix}%`);
         const payoutsCents = payoutsRows.reduce((a, b) => a + Number(b.amount_cents || 0), 0);
 
         const unfinalizedRows = db.prepare(`
@@ -5154,9 +5204,9 @@ function expireStaleExclusiveAppointments(uid) {
           FROM appointments a
           LEFT JOIN services s ON s.id = a.service_id
           LEFT JOIN barbers b ON b.id = a.barber_id
-          WHERE a.uid = ? AND a.status IN ('agendado','confirmado','em_execucao') AND substr(a.scheduled_at, 1, 10) = ?
+          WHERE a.uid = ? AND a.status IN ('agendado','confirmado','em_execucao') AND a.scheduled_at LIKE ?
           ORDER BY a.scheduled_at ASC
-        `).all(uid, targetDate);
+        `).all(uid, `${prefix}%`);
 
         const totalInCents = dailyPaidSalesCents + fiadoReceivedTodayCents + manualInCents;
         const totalOutCents = manualOutCents + payoutsCents;
@@ -5166,10 +5216,17 @@ function expireStaleExclusiveAppointments(uid) {
         const yDate = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
         const ySalesCnt = db.prepare("SELECT COUNT(*) AS c FROM sales WHERE uid = ? AND substr(created_at, 1, 10) = ?").get(uid, yDate).c;
         const yClosed = db.prepare('SELECT id FROM cash_closings WHERE uid = ? AND closing_date = ?').get(uid, yDate);
+        const autoCfg = db.prepare('SELECT auto_cash_close, auto_cash_close_period, auto_cash_close_day FROM shop_settings WHERE uid = ?').get(uid) || {};
 
         return sendJson(res, 200, {
           ok: true,
+          period,
           date: targetDate,
+          auto_config: {
+            enabled: Number(autoCfg.auto_cash_close) === 1,
+            period: autoCfg.auto_cash_close_period || 'day',
+            day_of_month: Number(autoCfg.auto_cash_close_day || 1)
+          },
           summary: {
             sales_count: paidSales.length,
             daily_paid_sales_cents: dailyPaidSalesCents,

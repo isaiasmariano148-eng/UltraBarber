@@ -113,6 +113,8 @@
       </div>
     </div>
     <div class="abb-actions">
+      <span id="branchEditStatusPill" class="ub-branch-editing-pill hidden">🔴 SEDE EDITANDO ESTA FILIAL</span>
+      <button type="button" id="btnToggleBranchEditMode" class="btn btn-sm" style="border-color:rgba(250,204,21,0.55);color:#fde68a;">👁 Modo Visualização · Ativar Edição</button>
       <button type="button" id="btnBranchAlertsView" class="btn btn-sm">🔔 Avisos da Filial (<span id="abbAlertCount">0</span>)</button>
       <button type="button" id="btnExitBranchMode" class="btn btn-sm btn-primary">← Voltar para Sede Principal</button>
     </div>
@@ -659,11 +661,16 @@
 
     <!-- TAB: CLIENTES -->
     <section id="panel-clientes" class="tab-panel hidden">
-      <div class="tab-kpi-strip">
+      <div class="tab-kpi-strip" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;">
         <div class="kpi">
           <div class="kpi-label">Total de Clientes Cadastrados</div>
           <div id="kpiClients" class="kpi-value">0</div>
-          <div class="kpi-sub">Base ativa de clientes &amp; fidelidade</div>
+          <div class="kpi-sub">Base completa de clientes</div>
+        </div>
+        <div class="kpi" style="border-color:rgba(16,185,129,0.4);">
+          <div class="kpi-label" style="color:#6ee7b7;">Clientes Ativos (últimos 3 meses)</div>
+          <div id="kpiClientsActive3m" class="kpi-value" style="color:#34d399;">0</div>
+          <div id="kpiClientsOff3mSub" class="kpi-sub">Inativos (+3 meses): 0</div>
         </div>
       </div>
       <div class="card">
@@ -733,6 +740,8 @@
           <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
             <select id="clientSortSelect" style="width:auto;font-size:0.8rem;">
               <option value="name" selected>Ordem: Nome (A–Z)</option>
+              <option value="active3m">Clientes Ativos (últimos 3 meses)</option>
+              <option value="off3m">Clientes Off (+3 meses sem vir)</option>
               <option value="recent">Ordem: Data de Cadastro</option>
               <option value="loyalty">Ordem: Mais Cortes / VIP</option>
             </select>
@@ -2213,10 +2222,31 @@
   <div id="cashCloseModal" class="modal-backdrop ub-blur-backdrop hidden" role="dialog" aria-modal="true" aria-label="Fechamento de Caixa">
     <div class="modal" style="max-width:640px;max-height:90vh;overflow-y:auto;">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
-        <h2 style="margin:0;color:#6ee7b7;">🧾 Fechamento de Caixa do Dia</h2>
-        <div style="display:flex;gap:6px;align-items:center;">
+        <h2 style="margin:0;color:#6ee7b7;">🧾 Fechamento de Caixa</h2>
+        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+          <select id="cashClosePeriod" style="width:auto;font-size:0.8rem;">
+            <option value="day" selected>Diário</option>
+            <option value="month">Mensal</option>
+            <option value="year">Anual</option>
+          </select>
           <input id="cashCloseDate" type="date" style="width:auto;">
           <button type="button" id="btnCloseCashModal" class="btn btn-sm btn-ghost">✕</button>
+        </div>
+      </div>
+      <div style="background:rgba(16,185,129,0.1);border:1px solid rgba(16,185,129,0.3);border-radius:10px;padding:8px 10px;margin-bottom:10px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;font-size:0.8rem;">
+        <label class="split-check-label" style="margin:0;">
+          <input id="chkAutoCashClose" type="checkbox">
+          <span class="split-dot"></span>
+          <span id="autoCashCloseStatusTxt"><strong>Fechamento Automático</strong> (Diário / Mensal / Anual)</span>
+        </label>
+        <div style="display:flex;gap:6px;align-items:center;">
+          <select id="autoCashClosePeriod" style="width:auto;font-size:0.78rem;">
+            <option value="day">Todo dia</option>
+            <option value="month">Mensal (dia escolhido)</option>
+            <option value="year">Anual (dia 01/01)</option>
+          </select>
+          <input id="autoCashCloseDay" type="number" min="1" max="28" value="1" style="width:58px;font-size:0.78rem;" title="Dia do mês (para fechamento mensal)">
+          <button type="button" id="btnSaveAutoCashClose" class="btn btn-sm">Salvar</button>
         </div>
       </div>
       <div id="cashCloseSummaryBody" style="font-size:0.86rem;line-height:1.5;">Carregando resumo do caixa...</div>

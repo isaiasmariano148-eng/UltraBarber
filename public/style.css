@@ -6757,3 +6757,51 @@ body.ub-logged-out #birthdayWidget {
   background: rgba(239, 68, 68, 0.28) !important;
   border-color: #f87171 !important;
 }
+
+/* === v7.2.0: Identical Twin Pyramid Layout for BOTH .tcp-grid (Top 3 Clientes & Top 3 Barbeiros) === */
+.tcp-grid {
+  display: grid !important;
+  grid-template-columns: 1fr 1fr !important;
+  gap: 12px !important;
+  align-items: stretch !important;
+}
+.tcp-grid > .tcp-card.is-first,
+.tcp-grid > .tcp-card:first-child {
+  grid-column: 1 / -1 !important;
+  max-width: 72% !important;
+  width: 100% !important;
+  margin: 0 auto !important;
+}
+.tcp-card.is-second {
+  background: linear-gradient(155deg, rgba(16, 185, 129, 0.2), rgba(15, 23, 42, 0.92)) !important;
+  border: 1.5px solid rgba(52, 211, 153, 0.65) !important;
+}
+.tcp-card.is-third {
+  background: linear-gradient(155deg, rgba(245, 158, 11, 0.2), rgba(15, 23, 42, 0.92)) !important;
+  border: 1.5px solid rgba(251, 191, 36, 0.55) !important;
+}
+@media (max-width: 820px) {
+  .tcp-grid > .tcp-card.is-first,
+  .tcp-grid > .tcp-card:first-child {
+    max-width: 92% !important;
+  }
+}
+@keyframes ubBranchEditPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.65); }
+  50% { box-shadow: 0 0 0 8px rgba(239, 68, 68, 0); }
+}
+.ub-branch-editing-pill {
+  background: #dc2626 !important;
+  color: #fff !important;
+  font-weight: 800;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  animation: ubBranchEditPulse 1.4s infinite;
+}
+.insignias-free-blur {
+  position: relative;
+  filter: blur(5px);
+  pointer-events: none;
+  user-select: none;
+}

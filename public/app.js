@@ -6882,9 +6882,21 @@
       if (!body) return;
       body.innerHTML = '<div class="muted">Calculando fechamento...</div>';
       try {
-        const r = await api(`/api/cash/closing-summary?date=${encodeURIComponent(dateStr)}`);
+        const period = $('cashClosePeriod')?.value || 'day';
+        const r = await api(`/api/cash/closing-summary?period=${encodeURIComponent(period)}&date=${encodeURIComponent(dateStr)}`);
         const s = r.summary || {};
-        _lastCashCloseData = { date: r.date, summary: s };
+        _lastCashCloseData = { date: r.date, period: r.period || period, summary: s };
+        if (r.auto_config) {
+          if ($('chkAutoCashClose')) $('chkAutoCashClose').checked = Boolean(r.auto_config.enabled);
+          if ($('autoCashClosePeriod')) $('autoCashClosePeriod').value = r.auto_config.period || 'day';
+          if ($('autoCashCloseDay')) $('autoCashCloseDay').value = String(r.auto_config.day_of_month || 1);
+          if ($('autoCashCloseStatusTxt')) {
+            const pLbl = r.auto_config.period === 'year' ? 'Anual' : (r.auto_config.period === 'month' ? `Mensal (dia ${r.auto_config.day_of_month})` : 'Diário');
+            $('autoCashCloseStatusTxt').innerHTML = r.auto_config.enabled
+              ? `<strong style="color:#6ee7b7;">✅ Fechamento automático ${pLbl} ligado</strong>`
+              : '<strong>Fechamento Automático</strong> (desligado · modo manual)';
+          }
+        }
         $('unclosedYesterdayBadge')?.classList.toggle('hidden', !s.unclosed_yesterday);
         const m = s.by_method || {};
         const barberHtml = (s.by_barber || []).length
@@ -6934,6 +6946,56 @@
     });
     $('btnCloseCashModal')?.addEventListener('click', () => $('cashCloseModal')?.classList.add('hidden'));
     $('cashCloseDate')?.addEventListener('change', () => loadCashCloseSummaryV71($('cashCloseDate').value));
+    $('cashClosePeriod')?.addEventListener('change', () => loadCashCloseSummaryV71($('cashCloseDate')?.value || getTodayLocalIso()));
+    $('btnSaveAutoCashClose')?.addEventListener('click', async () => {
+      try {
+        const r = await api('/api/cash/auto-close-config', {
+          method: 'PUT',
+          body: JSON.stringify({
+            enabled: Boolean($('chkAutoCashClose')?.checked),
+            period: $('autoCashClosePeriod')?.value || 'day',
+            day_of_month: Number($('autoCashCloseDay')?.value || 1)
+          })
+        });
+        showToast(r.message || '✅ Configuração de fechamento automático salva!');
+        loadCashCloseSummaryV71($('cashCloseDate')?.value || getTodayLocalIso());
+      } catch (err) { showToast(err.message || 'Erro ao salvar configuração.', true); }
+    });
+
+    // v7.2.0: Branch View/Edit Mode toggle + Clients Active (3 months) KPI + Free Plan Blurred Insignias
+    let _branchEditActive = false;
+    $('btnToggleBranchEditMode')?.addEventListener('click', () => {
+      _branchEditActive = !_branchEditActive;
+      $('branchEditStatusPill')?.classList.toggle('hidden', !_branchEditActive);
+      const b = $('btnToggleBranchEditMode');
+      if (b) b.textContent = _branchEditActive ? '✏️ Modo Edição Ativo · Voltar p/ Visualização' : '👁 Modo Visualização · Ativar Edição';
+      showToast(_branchEditActive ? '🔴 Modo Edição ativado! A filial será notificada sobre alterações.' : '👁 Retornado ao Modo Visualização segura.');
+    });
+
+    function updateClientsActive3mKpiV72() {
+      const clis = state.clients || [];
+      const cutoff = Date.now() - (90 * 24 * 60 * 60 * 1000);
+      const sales = state.sales || [];
+      const lastVisitByCli = new Map();
+      for (const s of sales) {
+        if (!s.client_id) continue;
+        const ts = Date.parse(String(s.created_at || ''));
+        if (Number.isFinite(ts) && ts > (lastVisitByCli.get(s.client_id) || 0)) lastVisitByCli.set(s.client_id, ts);
+      }
+      let activeCnt = 0;
+      for (const c of clis) {
+        const lv = lastVisitByCli.get(c.id) || Date.parse(String(c.created_at || '')) || 0;
+        if (lv >= cutoff) activeCnt += 1;
+      }
+      if ($('kpiClientsActive3m')) $('kpiClientsActive3m').textContent = String(activeCnt);
+      if ($('kpiClientsOff3mSub')) $('kpiClientsOff3mSub').textContent = `Inativos / Off (+3 meses): ${Math.max(0, clis.length - activeCnt)}`;
+    }
+    updateClientsActive3mKpiV72();
+    const insBox = $('insigniasShowcaseBox');
+    if (insBox && state.user && String(state.user.plan || 'free').toLowerCase() === 'free' && !state.license?.trial_active) {
+      insBox.classList.add('insignias-free-blur');
+      insBox.title = 'Atualize o plano para ver suas insígnias';
+    }
     $('btnConfirmCashClose')?.addEventListener('click', async () => {
       if (!_lastCashCloseData) return;
       try {

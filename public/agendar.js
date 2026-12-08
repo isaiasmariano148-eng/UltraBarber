@@ -658,10 +658,13 @@
     });
 
     if (r.status === 409 && r.data.code === 'SLOT_TAKEN') {
-      // Real-time anti-conflict: keep services & user info, refresh slots immediately!
-      state.booking.conflictMsg = r.data.error;
+      // Real-time anti-conflict: central prominent alert + immediate slot refresh!
+      state.booking.conflictMsg = '⚠️ Não foi possível fazer a marcação: esse horário acabou de ser ocupado por outra pessoa! Escolha outro horário ou dia abaixo.';
       state.booking.scheduledAt = '';
+      toast('Horário já ocupado! Escolha outro horário disponível.');
       await loadSlotsAndRenderBooking();
+      const bodyEl = $('bookingModalBody');
+      if (bodyEl) bodyEl.scrollTop = 0;
       return;
     }
 

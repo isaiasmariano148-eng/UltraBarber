@@ -21,7 +21,7 @@ const {
 } = require('./license-guard.cjs');
 const os = require('node:os');
 
-const APP_VERSION = '6.6.9';
+const APP_VERSION = '6.6.10';
 const OWNER_FULL_MODE = process.env.UB_OWNER_FULL === '1';
 const SERVER_FINGERPRINT = crypto
   .createHash('sha256')
@@ -1017,15 +1017,18 @@ function computeCancelFeeCents(policy, priceCents) {
   return policy.feeCents;
 }
 
+const BARBER_BUFFER_MIN = 10; // 10 min breathing/sanitization buffer between appointments
+
 function hasBarberConflict(uid, barberId, startMs, endMs, excludeApptId = null) {
   const appts = db
     .prepare("SELECT id, scheduled_at, duration_min FROM appointments WHERE uid = ? AND barber_id = ? AND status IN ('agendado', 'confirmado', 'em_execucao')")
     .all(uid, barberId);
+  const reqEndWithBuf = endMs + BARBER_BUFFER_MIN * 60000;
   for (const a of appts) {
     if (excludeApptId && a.id === excludeApptId) continue;
     const aStart = parseIsoMs(a.scheduled_at);
-    const aEnd = aStart + a.duration_min * 60000;
-    if (Number.isFinite(aStart) && startMs < aEnd && aStart < endMs) {
+    const aEnd = aStart + (a.duration_min + BARBER_BUFFER_MIN) * 60000;
+    if (Number.isFinite(aStart) && startMs < aEnd && aStart < reqEndWithBuf) {
       return { conflict: true, type: 'appointment', id: a.id, at: a.scheduled_at };
     }
   }

@@ -2201,6 +2201,13 @@ body.is-twa-mode [data-open-support-only] {
   color: #fef08a;
   border: 1px solid #fbbf24;
 }
+.slot-chip.is-selected {
+  background: #047857 !important;
+  border-color: #10b981 !important;
+  color: #ffffff !important;
+  font-weight: 800;
+  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.35);
+}
 @media (max-width: 600px) {
   .day-svc-head { flex-direction: column; align-items: stretch; }
   .day-svc-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; width: 100%; }

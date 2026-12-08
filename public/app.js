@@ -1441,7 +1441,12 @@
         $('registerForm')?.classList.remove('hidden');
         if ($('regName') && qs.get('g_name')) $('regName').value = qs.get('g_name');
         if ($('regEmail')) $('regEmail').value = qs.get('g_email');
-        showToast('Conta Google verificada! Complete o nome da sua barbearia e crie sua senha para concluir.');
+        const gBanner = $('googleSignupBanner');
+        if (gBanner) {
+          gBanner.classList.remove('hidden');
+          $('btnCloseGoogleBanner')?.addEventListener('click', () => gBanner.classList.add('hidden'));
+          $('regShop')?.addEventListener('input', () => gBanner.classList.add('hidden'), { once: true });
+        }
       }
     }
   }
@@ -5231,27 +5236,41 @@
     const isToday = selDate === todayIso;
     const chosenBarberId = Number($('saleBarberSelect')?.value || 0);
     const allAppts = state.allAppointments || state.appointments || [];
-    const busySet = new Set(
-      allAppts
-        .filter((a) => String(a.scheduled_at || '').startsWith(selDate) && a.status !== 'cancelado' && a.status !== 'concluido' && (!chosenBarberId || Number(a.barber_id) === chosenBarberId))
-        .map((a) => String(a.scheduled_at).slice(11, 16))
-    );
+    const selServicesDur = (state.cart || []).filter((it) => it.item_type === 'service').reduce((acc, it) => {
+      const sv = (state.services || []).find((s) => Number(s.id) === Number(it.ref_id));
+      return acc + (Number(sv?.duration_min || 30) * Number(it.qty || 1));
+    }, 0) || 30;
+    const busyIntervals = allAppts
+      .filter((a) => String(a.scheduled_at || '').startsWith(selDate) && a.status !== 'cancelado' && a.status !== 'concluido' && (!chosenBarberId || Number(a.barber_id) === chosenBarberId))
+      .map((a) => {
+        const [ah, am] = String(a.scheduled_at).slice(11, 16).split(':').map((x) => parseInt(x, 10) || 0);
+        const sM = ah * 60 + am;
+        return { start: sM, end: sM + Number(a.duration_min || 30) + 10 };
+      });
     const slotsForDay = getDynamicWorkSlots();
     slotsEl.innerHTML = slotsForDay.map((hm) => {
       const [hh, mm] = hm.split(':').map((x) => parseInt(x, 10) || 0);
       const slotMin = hh * 60 + mm;
+      const slotEnd = slotMin + selServicesDur + 10;
       const tooSoonOrPast = isToday && slotMin < (nowMin + minAdvMin);
-      const busy = busySet.has(hm);
+      const busy = busyIntervals.some((iv) => slotMin < iv.end && iv.start < slotEnd);
       const disabled = busy || tooSoonOrPast;
       const fullIso = `${selDate}T${hm}`;
       const isSelected = _comandaSelectedSlot === fullIso && !disabled;
-      return `<button type="button" class="slot-chip ${disabled ? 'is-busy' : ''} ${isSelected ? 'btn-primary' : ''}" ${disabled ? 'disabled' : `data-comanda-slot="${fullIso}"`}>${hm}</button>`;
+      return `<button type="button" class="slot-chip ${disabled ? 'is-busy' : ''} ${isSelected ? 'is-selected' : ''}" ${disabled ? 'disabled' : `data-comanda-slot="${fullIso}"`}>${hm}</button>`;
     }).join('');
     slotsEl.querySelectorAll('[data-comanda-slot]').forEach((b) => {
       b.addEventListener('click', () => {
-        _comandaSelectedSlot = b.dataset.comandaSlot;
-        if ($('comandaSchedTimeDisplay')) $('comandaSchedTimeDisplay').value = _comandaSelectedSlot.replace('T', ' às ');
-        if ($('btnComandaConfirmSchedule')) $('btnComandaConfirmSchedule').disabled = false;
+        const picked = b.dataset.comandaSlot;
+        if (_comandaSelectedSlot === picked) {
+          _comandaSelectedSlot = '';
+          if ($('comandaSchedTimeDisplay')) $('comandaSchedTimeDisplay').value = '';
+          if ($('btnComandaConfirmSchedule')) $('btnComandaConfirmSchedule').disabled = true;
+        } else {
+          _comandaSelectedSlot = picked;
+          if ($('comandaSchedTimeDisplay')) $('comandaSchedTimeDisplay').value = _comandaSelectedSlot.replace('T', ' às ');
+          if ($('btnComandaConfirmSchedule')) $('btnComandaConfirmSchedule').disabled = false;
+        }
         renderComandaScheduleSlots();
       });
     });
@@ -5262,8 +5281,8 @@
     const clientId = Number($('saleClientSelect')?.value || 0) || undefined;
     const cliObj = clientId ? (state.clients || []).find((c) => Number(c.id) === clientId) : null;
     const rawLabel = ($('saleClientLabel')?.value || '').trim();
-    const clientLabel = cliObj ? cliObj.name : rawLabel;
-    const missingClient = !cliObj && rawLabel.length < 2;
+    const clientLabel = cliObj ? cliObj.name : (rawLabel || 'Não informado');
+    const missingClient = false;
     const clientPhone = cliObj ? (cliObj.phone || '') : '';
     const firstSvcInCart = (state.cart || []).find((it) => it.item_type === 'service' && it.ref_id > 0);
     const serviceId = firstSvcInCart ? Number(firstSvcInCart.ref_id) : Number(state.services?.[0]?.id || 0);

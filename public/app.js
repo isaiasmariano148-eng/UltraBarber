@@ -5848,7 +5848,10 @@
         box.innerHTML = '<div class="muted" style="font-size:0.82rem;">Nenhum sócio, subgerente ou operador de caixa cadastrado ainda.</div>';
         return;
       }
-      box.innerHTML = list.map((p) => {
+      const roleOrder = { socio_gerente: 1, socio: 2, subgerente_geral: 3, subgerente_local: 4, caixa: 5 };
+      const sortedList = [...list].sort((a, b) => (roleOrder[a.role] || 9) - (roleOrder[b.role] || 9));
+      window._partnersCacheV71 = sortedList;
+      box.innerHTML = sortedList.map((p) => {
         const roleLabels = {
           socio_gerente: 'Sócio-Gerente · Acesso Total',
           socio: 'Sócio',
@@ -5865,7 +5868,8 @@
               p.permissions?.caixa_saida ? `Saída Caixa (${p.permissions?.caixa_auth_mode === 'direta' ? 'Direta' : 'c/ Senha'})` : '',
               p.permissions?.estoque ? 'Estoque' : '',
               p.permissions?.cadastros ? 'Cadastros' : '',
-              p.permissions?.config ? 'Config' : ''
+              p.permissions?.config ? 'Config' : '',
+              p.permissions?.audit_log_view ? 'Ver Registro Geral' : ''
             ].filter(Boolean).join(', ') || 'Apenas Comanda/Agenda';
         const codeTag = p.partner_code ? `<span class="badge" style="font-family:monospace;">${esc(p.partner_code)}</span>` : '';
         return `<div class="list-item">
@@ -5874,10 +5878,26 @@
             <div class="item-meta">${esc(p.email)}${p.phone ? ` · ${esc(p.phone)}` : ''} · Permissões: ${esc(perms)}</div>
           </div>
           <div class="item-actions">
+            <button type="button" class="btn btn-sm" data-edit-partner="${p.id}">✏️ Editar / Reenviar Código</button>
             <button type="button" class="btn btn-sm btn-danger" data-del-partner="${p.id}">Revogar</button>
           </div>
         </div>`;
       }).join('');
+      box.querySelectorAll('[data-edit-partner]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const pid = Number(b.getAttribute('data-edit-partner'));
+          const p = (window._partnersCacheV71 || []).find((x) => Number(x.id) === pid);
+          if (!p) return;
+          if ($('editPartnerId')) $('editPartnerId').value = p.id;
+          if ($('editPartnerName')) $('editPartnerName').value = p.name || '';
+          if ($('editPartnerPhone')) $('editPartnerPhone').value = p.phone || '';
+          if ($('editPartnerRole')) $('editPartnerRole').value = p.role || 'socio';
+          if ($('editPartnerShare')) $('editPartnerShare').value = Number(p.share_pct || 0);
+          if ($('editPartnerAuditView')) $('editPartnerAuditView').checked = Boolean(p.permissions?.audit_log_view);
+          if ($('editPartnerPermCodeText')) $('editPartnerPermCodeText').textContent = `Código Permanente: ${p.partner_code || '—'}`;
+          $('editPartnerModal')?.classList.remove('hidden');
+        });
+      });
       box.querySelectorAll('[data-del-partner]').forEach((b) => {
         b.addEventListener('click', async () => {
           await api(`/api/partners/${b.getAttribute('data-del-partner')}`, { method: 'DELETE' });
@@ -6854,6 +6874,171 @@
         showToast('Coloque outra chave Pix — esta já está cadastrada como chave principal acima.', true);
       }
     });
+
+    // === v7.1.0: Daily Cash Closing Modal, Partner Edit/Resend Code & Permanent Categorized Audit Logs ===
+    let _lastCashCloseData = null;
+    async function loadCashCloseSummaryV71(dateStr) {
+      const body = $('cashCloseSummaryBody');
+      if (!body) return;
+      body.innerHTML = '<div class="muted">Calculando fechamento...</div>';
+      try {
+        const r = await api(`/api/cash/closing-summary?date=${encodeURIComponent(dateStr)}`);
+        const s = r.summary || {};
+        _lastCashCloseData = { date: r.date, summary: s };
+        $('unclosedYesterdayBadge')?.classList.toggle('hidden', !s.unclosed_yesterday);
+        const m = s.by_method || {};
+        const barberHtml = (s.by_barber || []).length
+          ? s.by_barber.map((b) => `<div>• ${esc(b.barber_name)}: ${b.count} venda(s) — <strong>${fmtMoney(b.total_cents)}</strong></div>`).join('')
+          : '<div class="muted">Nenhuma venda paga registrada nesta data.</div>';
+        const fiadoRecHtml = (s.fiado_received_items || []).length
+          ? s.fiado_received_items.map((f) => `<div>• ${esc(f.client_name)} (origem ${f.origin_date.split('-').reverse().join('/')}): <strong>${fmtMoney(f.amount_cents)}</strong> (${esc(f.method)})</div>`).join('')
+          : '<div class="muted">Nenhum recebimento de fiado anterior nesta data.</div>';
+        const unfinHtml = (s.unfinalized_items || []).length
+          ? s.unfinalized_items.map((u) => `<div>• ${esc(String(u.scheduled_at || '').slice(11, 16))} — ${esc(u.client_label || 'Cliente')} (${esc(u.service_name || 'Serviço')}): ${fmtMoney(u.price_cents || 0)}</div>`).join('')
+          : '<div class="muted">Nenhum serviço pendente de finalização nesta data.</div>';
+        body.innerHTML = `
+          ${s.already_closed ? `<div style="background:rgba(16,185,129,0.16);border:1px solid #10b981;border-radius:10px;padding:8px 10px;margin-bottom:10px;color:#6ee7b7;">✅ <strong>Caixa já fechado</strong> em ${esc(String(s.closed_at || '').slice(0, 16).replace('T', ' '))} por ${esc(s.closed_by || 'Gerente')}.</div>` : ''}
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin-bottom:10px;">
+            <div style="background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.35);border-radius:10px;padding:10px;"><div class="muted" style="font-size:0.74rem;">Total Entradas Pagas</div><strong style="font-size:1.1rem;color:#6ee7b7;">${fmtMoney(s.total_in_cents || 0)}</strong></div>
+            <div style="background:rgba(239,68,68,0.12);border:1px solid rgba(239,68,68,0.35);border-radius:10px;padding:10px;"><div class="muted" style="font-size:0.74rem;">Saídas + Comissões</div><strong style="font-size:1.1rem;color:#fca5a5;">${fmtMoney(s.total_out_cents || 0)}</strong></div>
+            <div style="background:rgba(250,204,21,0.14);border:1px solid rgba(250,204,21,0.45);border-radius:10px;padding:10px;"><div class="muted" style="font-size:0.74rem;">Saldo Líquido em Caixa</div><strong style="font-size:1.1rem;color:#fde68a;">${fmtMoney(s.net_cash_cents || 0)}</strong></div>
+          </div>
+          <div style="background:rgba(15,23,42,0.65);border:1px solid rgba(148,163,184,0.25);border-radius:10px;padding:10px;margin-bottom:8px;">
+            <strong>Por Forma de Pagamento (contabilizado no caixa):</strong><br>
+            Dinheiro: <strong>${fmtMoney(m.dinheiro || 0)}</strong> · Pix: <strong>${fmtMoney(m.pix || 0)}</strong> · Débito: <strong>${fmtMoney(m.cartao_debito || 0)}</strong> · Crédito: <strong>${fmtMoney(m.cartao_credito || 0)}</strong> · Outros: <strong>${fmtMoney(m.outros || 0)}</strong>
+          </div>
+          <div style="background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.3);border-radius:10px;padding:10px;margin-bottom:8px;">
+            <strong>Recebimentos de Fiados Anteriores (separados dos serviços do dia): ${fmtMoney(s.fiado_received_today_cents || 0)}</strong>
+            <div style="margin-top:4px;font-size:0.8rem;">${fiadoRecHtml}</div>
+          </div>
+          <div style="background:rgba(245,158,11,0.1);border:1px solid rgba(245,158,11,0.35);border-radius:10px;padding:10px;margin-bottom:8px;">
+            <strong>Fiado / A Receber do Dia (NÃO entra no dinheiro em caixa): ${fmtMoney(s.fiado_new_today_cents || 0)}</strong>
+          </div>
+          <div style="background:rgba(148,163,184,0.08);border:1px solid rgba(148,163,184,0.25);border-radius:10px;padding:10px;margin-bottom:8px;">
+            <strong>Serviços Concluídos / Pendentes Ainda Não Finalizados (à parte — não somam no caixa):</strong>
+            <div style="margin-top:4px;font-size:0.8rem;">${unfinHtml}</div>
+          </div>
+          <div style="background:rgba(15,23,42,0.55);border:1px solid rgba(148,163,184,0.2);border-radius:10px;padding:10px;">
+            <strong>Vendas por Barbeiro:</strong>
+            <div style="margin-top:4px;font-size:0.8rem;">${barberHtml}</div>
+          </div>`;
+      } catch (err) {
+        body.innerHTML = `<div style="color:#fca5a5;">${esc(err.message || 'Erro ao carregar fechamento.')}</div>`;
+      }
+    }
+    $('btnOpenCashCloseModal')?.addEventListener('click', () => {
+      const todayIso = getTodayLocalIso();
+      if ($('cashCloseDate')) $('cashCloseDate').value = todayIso;
+      $('cashCloseModal')?.classList.remove('hidden');
+      loadCashCloseSummaryV71(todayIso);
+    });
+    $('btnCloseCashModal')?.addEventListener('click', () => $('cashCloseModal')?.classList.add('hidden'));
+    $('cashCloseDate')?.addEventListener('change', () => loadCashCloseSummaryV71($('cashCloseDate').value));
+    $('btnConfirmCashClose')?.addEventListener('click', async () => {
+      if (!_lastCashCloseData) return;
+      try {
+        const r = await api('/api/cash/close', { method: 'POST', body: JSON.stringify(_lastCashCloseData) });
+        showToast(r.message || '✅ Fechamento de caixa salvo!');
+        loadCashCloseSummaryV71(_lastCashCloseData.date);
+      } catch (err) { showToast(err.message || 'Erro ao salvar fechamento.', true); }
+    });
+    const printCashCloseV71 = (detailed) => {
+      if (!_lastCashCloseData) return;
+      const s = _lastCashCloseData.summary || {};
+      const m = s.by_method || {};
+      const w = window.open('', '_blank', 'width=680,height=800');
+      if (!w) return;
+      w.document.write(`<html><head><title>Fechamento de Caixa ${_lastCashCloseData.date}</title><style>body{font-family:monospace;padding:18px;font-size:13px}h2{margin:0 0 8px}hr{border:0;border-top:1px dashed #333;margin:10px 0}</style></head><body>
+        <h2>FECHAMENTO DE CAIXA (${detailed ? 'DETALHADO' : 'RESUMIDO'})</h2>
+        <div>Data: ${_lastCashCloseData.date.split('-').reverse().join('/')}</div><hr>
+        <div>Dinheiro: ${fmtMoney(m.dinheiro || 0)}</div>
+        <div>Pix: ${fmtMoney(m.pix || 0)}</div>
+        <div>Debito: ${fmtMoney(m.cartao_debito || 0)}</div>
+        <div>Credito: ${fmtMoney(m.cartao_credito || 0)}</div>
+        <div>Outros: ${fmtMoney(m.outros || 0)}</div>
+        <div>Fiados Anteriores Recebidos: ${fmtMoney(s.fiado_received_today_cents || 0)}</div>
+        <div>Total Entradas: ${fmtMoney(s.total_in_cents || 0)}</div>
+        <div>Total Saidas + Comissoes: ${fmtMoney(s.total_out_cents || 0)}</div>
+        <div><strong>SALDO LIQUIDO EM CAIXA: ${fmtMoney(s.net_cash_cents || 0)}</strong></div><hr>
+        <div>Fiados Novos do Dia (a receber): ${fmtMoney(s.fiado_new_today_cents || 0)}</div>
+        ${detailed ? `<hr><div><strong>Por Barbeiro:</strong></div>${(s.by_barber || []).map((b) => `<div>- ${esc(b.barber_name)}: ${b.count} venda(s) = ${fmtMoney(b.total_cents)}</div>`).join('')}` : ''}
+      </body></html>`);
+      w.document.close();
+      w.print();
+    };
+    $('btnPrintCashCloseBrief')?.addEventListener('click', () => printCashCloseV71(false));
+    $('btnPrintCashCloseFull')?.addEventListener('click', () => printCashCloseV71(true));
+
+    // Edit Partner & Resend Permanent Code (Email / WhatsApp)
+    $('btnCancelEditPartner')?.addEventListener('click', () => $('editPartnerModal')?.classList.add('hidden'));
+    $('editPartnerForm')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const pid = $('editPartnerId')?.value;
+      if (!pid) return;
+      try {
+        const r = await api(`/api/partners/${pid}`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            name: $('editPartnerName')?.value.trim(),
+            phone: $('editPartnerPhone')?.value.trim(),
+            role: $('editPartnerRole')?.value,
+            share_pct: Number($('editPartnerShare')?.value || 0),
+            permissions: { audit_log_view: Boolean($('editPartnerAuditView')?.checked) }
+          })
+        });
+        $('editPartnerModal')?.classList.add('hidden');
+        showToast(r.message || '✅ Sócio/Subgerente atualizado!');
+        loadPartnersV29();
+      } catch (err) { showToast(err.message || 'Erro ao editar.', true); }
+    });
+    $('btnResendPartnerCodeEmail')?.addEventListener('click', async () => {
+      const pid = $('editPartnerId')?.value;
+      if (!pid) return;
+      try {
+        const r = await api(`/api/partners/${pid}/resend-code`, { method: 'POST', body: JSON.stringify({ via_email: true }) });
+        showToast(r.email_sent ? `📧 Código permanente ${r.permanent_code} reenviado para o e-mail cadastrado!` : `Código permanente: ${r.permanent_code} (use também o botão WhatsApp).`);
+      } catch (err) { showToast(err.message || 'Erro ao reenviar código.', true); }
+    });
+    $('btnResendPartnerCodeWa')?.addEventListener('click', async () => {
+      const pid = $('editPartnerId')?.value;
+      if (!pid) return;
+      try {
+        const r = await api(`/api/partners/${pid}/resend-code`, { method: 'POST', body: JSON.stringify({ via_email: false }) });
+        if (r.whatsapp_url) window.open(r.whatsapp_url, '_blank', 'noopener');
+        else showToast('Cadastre um número de WhatsApp para enviar por WhatsApp.', true);
+      } catch (err) { showToast(err.message || 'Erro ao abrir WhatsApp.', true); }
+    });
+
+    // Permanent Non-Deletable Categorized Audit Log
+    async function loadAuditLogsV71(cat = 'all') {
+      const box = $('auditLogsListBox');
+      if (!box) return;
+      try {
+        const r = await api(`/api/audit-logs?category=${encodeURIComponent(cat)}`);
+        const logs = r.logs || [];
+        box.innerHTML = logs.length
+          ? logs.map((l) => `<div class="list-item" style="padding:7px 9px;">
+              <div>
+                <div class="item-title" style="font-size:0.8rem;">${esc(l.action)} <span class="badge">${esc(l.category)}</span></div>
+                <div class="item-meta" style="font-size:0.75rem;">${esc(String(l.created_at || '').slice(0, 16).replace('T', ' '))} · <strong>${esc(l.actor || 'Sistema')}</strong> · ${esc(l.details || '')}</div>
+              </div>
+            </div>`).join('')
+          : '<div class="muted" style="font-size:0.8rem;">Nenhum registro nesta categoria ainda.</div>';
+      } catch {}
+    }
+    document.querySelectorAll('[data-audit-cat]').forEach((b) => {
+      b.addEventListener('click', () => {
+        document.querySelectorAll('[data-audit-cat]').forEach((x) => x.classList.remove('btn-primary'));
+        b.classList.add('btn-primary');
+        loadAuditLogsV71(b.getAttribute('data-audit-cat'));
+      });
+    });
+    if (state.user) {
+      loadAuditLogsV71('all');
+      api(`/api/cash/closing-summary?date=${encodeURIComponent(getTodayLocalIso())}`)
+        .then((r) => { if (r?.summary?.unclosed_yesterday) $('unclosedYesterdayBadge')?.classList.remove('hidden'); })
+        .catch(() => {});
+    }
 
     setInterval(async () => {
       try {

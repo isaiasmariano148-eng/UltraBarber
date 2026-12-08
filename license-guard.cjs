@@ -2,7 +2,7 @@
 
 const crypto = require('node:crypto');
 
-const TRIAL_DAYS = 15;
+const TRIAL_DAYS = 10;
 const OFFLINE_WARN_DAYS = 90;
 const OFFLINE_DEGRADE_DAYS = 120;
 const DAY_MS = 24 * 60 * 60 * 1000;

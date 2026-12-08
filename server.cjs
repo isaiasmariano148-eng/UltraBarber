@@ -21,7 +21,7 @@ const {
 } = require('./license-guard.cjs');
 const os = require('node:os');
 
-const APP_VERSION = '7.0.0';
+const APP_VERSION = '7.1.0';
 const OWNER_FULL_MODE = process.env.UB_OWNER_FULL === '1';
 const SERVER_FINGERPRINT = crypto
   .createHash('sha256')
@@ -316,6 +316,19 @@ CREATE TABLE IF NOT EXISTS password_reset_tokens (
   expires_at TEXT NOT NULL,
   used_at TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL,
+  FOREIGN KEY (uid) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS cash_closings (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  uid INTEGER NOT NULL,
+  closing_date TEXT NOT NULL,
+  summary_json TEXT NOT NULL DEFAULT '{}',
+  closed_by_name TEXT NOT NULL DEFAULT '',
+  closed_by_code TEXT NOT NULL DEFAULT '',
+  auto_closed INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  UNIQUE(uid, closing_date),
   FOREIGN KEY (uid) REFERENCES users(id) ON DELETE CASCADE
 );
 
@@ -740,6 +753,7 @@ ensureColumn('shop_settings', 'cancel_fee_cents', 'INTEGER NOT NULL DEFAULT 0');
 ensureColumn('shop_settings', 'cancel_fee_pct', 'INTEGER NOT NULL DEFAULT 0');
 ensureColumn('shop_settings', 'cancel_show_to_client', 'INTEGER NOT NULL DEFAULT 1');
 ensureColumn('shop_settings', 'allow_basic_booking', 'INTEGER NOT NULL DEFAULT 1');
+ensureColumn('shop_settings', 'auto_cash_close', 'INTEGER NOT NULL DEFAULT 0');
 ensureColumn('clients', 'allow_booking_without_prepay', 'INTEGER NOT NULL DEFAULT 0');
 
 db.exec(`
@@ -5081,6 +5095,192 @@ function expireStaleExclusiveAppointments(uid) {
         if (!uRow || !verifySecret(oldPwd, uRow.password_hash)) return sendJson(res, 401, { error: 'Senha atual incorreta.' });
         db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashSecret(newPwd), uid);
         return sendJson(res, 200, { ok: true, message: 'Senha do Gerente atualizada com sucesso!' });
+      }
+
+      // --- DAILY CASH CLOSING (Fechamento de Caixa Completo + Fiado Separado + Concluídos Não Finalizados) ---
+      if (pathname === '/api/cash/closing-summary' && method === 'GET') {
+        const targetDate = cleanStr(parsedUrl.searchParams.get('date') || localDateStr(), 12);
+        const paidSales = db.prepare(`
+          SELECT s.*, b.name AS barber_name, b.barber_code, c.name AS client_name
+          FROM sales s
+          LEFT JOIN barbers b ON b.id = s.barber_id
+          LEFT JOIN clients c ON c.id = s.client_id
+          WHERE s.uid = ? AND s.payment_status = 'pago' AND substr(COALESCE(s.paid_at, s.created_at), 1, 10) = ?
+          ORDER BY s.id DESC
+        `).all(uid, targetDate);
+
+        const byMethod = { dinheiro: 0, pix: 0, cartao_debito: 0, cartao_credito: 0, outros: 0 };
+        let dailyPaidSalesCents = 0;
+        let fiadoReceivedTodayCents = 0;
+        const fiadoReceivedItems = [];
+        const crossDayFinalizedItems = [];
+        const byBarberMap = {};
+
+        for (const s of paidSales) {
+          const amt = Number(s.total_cents || 0);
+          const m = VALID_PAY_METHODS.includes(s.payment_method) ? s.payment_method : 'outros';
+          byMethod[m] = (byMethod[m] || 0) + amt;
+          const createdDay = String(s.created_at || '').slice(0, 10);
+          if (createdDay && createdDay !== targetDate) {
+            fiadoReceivedTodayCents += amt;
+            fiadoReceivedItems.push({ id: s.id, client_name: s.client_name || s.client_label || 'Cliente', origin_date: createdDay, amount_cents: amt, method: m });
+            crossDayFinalizedItems.push({ id: s.id, client_name: s.client_name || s.client_label || 'Cliente', origin_date: createdDay, amount_cents: amt, method: m });
+          } else {
+            dailyPaidSalesCents += amt;
+          }
+          const bKey = s.barber_name || 'Barbearia';
+          if (!byBarberMap[bKey]) byBarberMap[bKey] = { barber_name: bKey, count: 0, total_cents: 0 };
+          byBarberMap[bKey].count += 1;
+          byBarberMap[bKey].total_cents += amt;
+        }
+
+        const fiadoNewRows = db.prepare(`
+          SELECT s.id, s.total_cents, s.client_label, c.name AS client_name, s.due_date, s.created_at
+          FROM sales s LEFT JOIN clients c ON c.id = s.client_id
+          WHERE s.uid = ? AND s.payment_status = 'pendente' AND substr(s.created_at, 1, 10) = ?
+          ORDER BY s.id DESC
+        `).all(uid, targetDate);
+        const fiadoNewTodayCents = fiadoNewRows.reduce((acc, r) => acc + Number(r.total_cents || 0), 0);
+
+        const cashRows = db.prepare('SELECT * FROM cash_entries WHERE uid = ? AND substr(created_at, 1, 10) = ?').all(uid, targetDate);
+        const manualInCents = cashRows.filter((e) => e.entry_type === 'entrada').reduce((a, b) => a + Number(b.amount_cents || 0), 0);
+        const manualOutCents = cashRows.filter((e) => e.entry_type === 'saida').reduce((a, b) => a + Number(b.amount_cents || 0), 0);
+
+        const payoutsRows = db.prepare('SELECT amount_cents FROM barber_payouts WHERE uid = ? AND substr(paid_at, 1, 10) = ?').all(uid, targetDate);
+        const payoutsCents = payoutsRows.reduce((a, b) => a + Number(b.amount_cents || 0), 0);
+
+        const unfinalizedRows = db.prepare(`
+          SELECT a.id, a.client_label, a.scheduled_at, a.price_cents, s.name AS service_name, b.name AS barber_name
+          FROM appointments a
+          LEFT JOIN services s ON s.id = a.service_id
+          LEFT JOIN barbers b ON b.id = a.barber_id
+          WHERE a.uid = ? AND a.status IN ('agendado','confirmado','em_execucao') AND substr(a.scheduled_at, 1, 10) = ?
+          ORDER BY a.scheduled_at ASC
+        `).all(uid, targetDate);
+
+        const totalInCents = dailyPaidSalesCents + fiadoReceivedTodayCents + manualInCents;
+        const totalOutCents = manualOutCents + payoutsCents;
+        const netCashCents = totalInCents - totalOutCents;
+
+        const existingClose = db.prepare('SELECT * FROM cash_closings WHERE uid = ? AND closing_date = ?').get(uid, targetDate);
+        const yDate = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+        const ySalesCnt = db.prepare("SELECT COUNT(*) AS c FROM sales WHERE uid = ? AND substr(created_at, 1, 10) = ?").get(uid, yDate).c;
+        const yClosed = db.prepare('SELECT id FROM cash_closings WHERE uid = ? AND closing_date = ?').get(uid, yDate);
+
+        return sendJson(res, 200, {
+          ok: true,
+          date: targetDate,
+          summary: {
+            sales_count: paidSales.length,
+            daily_paid_sales_cents: dailyPaidSalesCents,
+            fiado_received_today_cents: fiadoReceivedTodayCents,
+            fiado_received_items: fiadoReceivedItems,
+            fiado_new_today_cents: fiadoNewTodayCents,
+            fiado_new_items: fiadoNewRows,
+            manual_in_cents: manualInCents,
+            manual_out_cents: manualOutCents,
+            payouts_cents: payoutsCents,
+            total_in_cents: totalInCents,
+            total_out_cents: totalOutCents,
+            net_cash_cents: netCashCents,
+            by_method: byMethod,
+            by_barber: Object.values(byBarberMap),
+            unfinalized_items: unfinalizedRows,
+            cross_day_finalized_items: crossDayFinalizedItems,
+            already_closed: Boolean(existingClose),
+            closed_at: existingClose ? existingClose.created_at : null,
+            closed_by: existingClose ? `${existingClose.closed_by_name} (${existingClose.closed_by_code})` : null,
+            unclosed_yesterday: Boolean(ySalesCnt > 0 && !yClosed),
+            yesterday_date: yDate
+          }
+        });
+      }
+
+      if (pathname === '/api/cash/close' && method === 'POST') {
+        const body = await readJsonBody(req);
+        const targetDate = cleanStr(body.date || localDateStr(), 12);
+        const shopRow = db.prepare('SELECT shop_access_code FROM shop_settings WHERE uid = ?').get(uid) || {};
+        const actorCode = user.partner_id ? `EQP-${String(user.partner_id).padStart(4, '0')}` : (shopRow.shop_access_code || 'GERENTE');
+        const ts = nowIso();
+        db.prepare(`
+          INSERT INTO cash_closings (uid, closing_date, summary_json, closed_by_name, closed_by_code, auto_closed, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(uid, closing_date) DO UPDATE SET summary_json = EXCLUDED.summary_json, closed_by_name = EXCLUDED.closed_by_name, closed_by_code = EXCLUDED.closed_by_code, created_at = EXCLUDED.created_at
+        `).run(uid, targetDate, JSON.stringify(body.summary || {}).slice(0, 12000), user.name || 'Gerente', actorCode, body.auto_closed ? 1 : 0, ts);
+        logAudit(uid, `${user.name || user.email} [${actorCode}]`, 'CASH_CLOSE', 'cash', 0, `Fechamento de caixa do dia ${targetDate} confirmado (efetivado por sessão/senha)`);
+        await syncVaultToSupabase();
+        return sendJson(res, 200, { ok: true, message: `✅ Fechamento de caixa de ${targetDate.split('-').reverse().join('/')} salvo e registrado no histórico permanente!` });
+      }
+
+      // --- PERMANENT NON-DELETABLE AUDIT LOGS (Categorized + Self-Account Visibility) ---
+      if (pathname === '/api/audit-logs' && method === 'GET') {
+        const cat = cleanStr(parsedUrl.searchParams.get('category') || 'all', 20).toLowerCase();
+        const isOwner = !user.partner_id;
+        const canSeeAll = isOwner || Boolean(user.permissions && user.permissions.audit_log_view);
+        let rows = db.prepare('SELECT * FROM audit_logs WHERE uid = ? ORDER BY id DESC LIMIT 200').all(uid);
+        if (!canSeeAll) {
+          const myEmail = String(user.email || '').toLowerCase();
+          const myName = String(user.name || '').toLowerCase();
+          rows = rows.filter((r) => String(r.details || '').toLowerCase().includes(myEmail) || String(r.details || '').toLowerCase().includes(myName) || String(r.actor || '').toLowerCase().includes(myEmail));
+        }
+        const classify = (r) => {
+          const act = String(r.action || '').toUpperCase();
+          if (/CASH|PAYOUT|SALE|FINANC|REFUND|CLOSE/.test(act)) return 'finance';
+          if (/PIN|PASSWORD|PWD|RECOVER|RESET|LOGIN|REVOKE|EMAIL/.test(act)) return 'security';
+          return 'records';
+        };
+        const enriched = rows.map((r) => ({ ...r, category: classify(r) }));
+        const filtered = cat === 'all' ? enriched : enriched.filter((r) => r.category === cat);
+        return sendJson(res, 200, { ok: true, can_see_all: canSeeAll, logs: filtered });
+      }
+
+      const partnerEditMatch = pathname.match(/^\/api\/partners\/(\d+)$/);
+      if (partnerEditMatch && method === 'PUT') {
+        const pid = Number(partnerEditMatch[1]);
+        const curP = db.prepare('SELECT * FROM partners WHERE id = ? AND uid = ? AND active = 1').get(pid, uid);
+        if (!curP) return sendJson(res, 404, { error: 'Sócio/Subgerente não encontrado.' });
+        const body = await readJsonBody(req);
+        const name = cleanStr(body.name || curP.name, 80);
+        const phone = cleanStr(body.phone ?? curP.phone, 30);
+        const role = ['gerente', 'subgerente_local', 'subgerente_geral', 'socio', 'socio_gerente', 'caixa'].includes(body.role) ? body.role : curP.role;
+        const sharePct = body.share_pct !== undefined ? Math.max(0, Math.min(100, Number(body.share_pct) || 0)) : curP.share_pct;
+        let curPerms = {};
+        try { curPerms = JSON.parse(curP.permissions_json || '{}'); } catch {}
+        const nextPerms = {
+          ...curPerms,
+          ...(body.permissions || {}),
+          audit_log_view: Boolean(body.permissions?.audit_log_view ?? curPerms.audit_log_view)
+        };
+        db.prepare('UPDATE partners SET name = ?, phone = ?, role = ?, share_pct = ?, permissions_json = ? WHERE id = ? AND uid = ?')
+          .run(name, phone, role, sharePct, JSON.stringify(nextPerms), pid, uid);
+        const shopRow = db.prepare('SELECT shop_access_code FROM shop_settings WHERE uid = ?').get(uid) || {};
+        logAudit(uid, `${user.name || user.email} [${shopRow.shop_access_code || 'GERENTE'}]`, 'UPDATE_PARTNER', 'partner', pid, `Cadastro de ${name} (${curP.email}) editado (cargo: ${role}, efetivado por sessão/senha)`);
+        await syncVaultToSupabase();
+        return sendJson(res, 200, { ok: true, message: '✅ Dados do sócio/subgerente atualizados (código único mantido inalterado).' });
+      }
+
+      const partnerResendCodeMatch = pathname.match(/^\/api\/partners\/(\d+)\/resend-code$/);
+      if (partnerResendCodeMatch && method === 'POST') {
+        const pid = Number(partnerResendCodeMatch[1]);
+        const partner = db.prepare('SELECT * FROM partners WHERE id = ? AND uid = ? AND active = 1').get(pid, uid);
+        if (!partner) return sendJson(res, 404, { error: 'Sócio/Subgerente não encontrado.' });
+        const body = await readJsonBody(req);
+        const viaEmail = body.via_email !== false;
+        const prefix = String(partner.role || '').startsWith('subgerente') ? 'SUB' : (partner.role === 'caixa' ? 'CXA' : 'SOC');
+        const permanentCode = `${prefix}-${String(partner.id).padStart(4, '0')}`;
+        const shopRow = db.prepare('SELECT shop_name, shop_access_code FROM shop_settings WHERE uid = ?').get(uid) || {};
+        let emailSent = false;
+        if (viaEmail && partner.email) {
+          const proto = String(req.headers['x-forwarded-proto'] || (process.env.VERCEL === '1' ? 'https' : 'http')).split(',')[0].trim();
+          const hostHdr = String(req.headers['x-forwarded-host'] || req.headers.host || 'ultrabarber-oficial.vercel.app').split(',')[0].trim();
+          const mailRes = await sendWelcomeVerificationEmail(partner.email, partner.name, shopRow.shop_name || user.shop_name, permanentCode, `${proto}://${hostHdr}/`);
+          emailSent = Boolean(mailRes.ok);
+        }
+        const digits = String(partner.phone || '').replace(/\D/g, '');
+        const waMsg = `Olá ${partner.name}! Reenviando seu Código Único permanente de acesso na *${shopRow.shop_name || user.shop_name}*: *${permanentCode}* (use junto com seu e-mail ${partner.email} e sua senha pessoal).`;
+        const waUrl = digits.length >= 10 ? `https://wa.me/${digits.startsWith('55') ? digits : '55' + digits}?text=${encodeURIComponent(waMsg)}` : '';
+        logAudit(uid, `${user.name || user.email} [${shopRow.shop_access_code || 'GERENTE'}]`, 'RESEND_PARTNER_CODE', 'partner', pid, `Código permanente ${permanentCode} reenviado para ${partner.name} (${partner.email})`);
+        return sendJson(res, 200, { ok: true, permanent_code: permanentCode, email_sent: emailSent, whatsapp_url: waUrl, message: `Código permanente (${permanentCode}) pronto para envio!` });
       }
 
       if (pathname === '/api/partners' && method === 'GET') {

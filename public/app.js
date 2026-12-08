@@ -1735,49 +1735,18 @@
     }
   });
   document.querySelectorAll('[data-sso]').forEach((b) => {
-    b.addEventListener('click', () => {
-      if (!$('detailModalTitle') || !$('detailModalBody')) return;
-      $('detailModalTitle').textContent = 'Entrar / Cadastrar com Google / Gmail';
-      $('detailModalBody').innerHTML = `
-        <p class="muted" style="margin-top:0;font-size:0.82rem;">Informe seu e-mail do Google (Gmail) para entrar imediatamente na sua conta ou criar sua barbearia grátis com 15 dias completos.</p>
-        <label class="field" style="margin-bottom:10px;">Seu E-mail Google / Gmail *
-          <input id="ssoGmailInput" type="email" required placeholder="seuemail@gmail.com">
-        </label>
-        <label class="field" style="margin-bottom:10px;">Seu Nome (se for primeiro acesso)
-          <input id="ssoNameInput" type="text" placeholder="Ex: Isaías Mariano">
-        </label>
-        <label class="field" style="margin-bottom:12px;">Nome da Barbearia (se for primeiro acesso)
-          <input id="ssoShopInput" type="text" placeholder="Ex: Barbearia Império Real">
-        </label>
-        <div style="display:flex;gap:8px;">
-          <button id="btnConfirmSsoGmail" type="button" class="btn btn-primary" style="flex:1;">Continuar com Gmail</button>
-          <button type="button" class="btn" data-close="modalDetail">Cancelar</button>
-        </div>`;
-      $('btnConfirmSsoGmail')?.addEventListener('click', async () => {
-        const email = ($('ssoGmailInput')?.value || '').trim();
-        const name = ($('ssoNameInput')?.value || '').trim();
-        const shop_name = ($('ssoShopInput')?.value || '').trim();
-        if (!email || !email.includes('@')) return showToast('Informe um e-mail Gmail válido.', true);
-        const btn = $('btnConfirmSsoGmail');
-        if (btn) btn.disabled = true;
-        try {
-          const res = await api('/api/auth/google-quick', {
-            method: 'POST',
-            body: JSON.stringify({ email, name, shop_name })
-          });
-          closeModal('modalDetail');
-          await boot();
-          showToast(res.is_new
-            ? `Conta criada com Gmail! Código de Gerente: ${res.shop_access_code || 'OK'}`
-            : 'Conectado com seu Gmail!');
-        } catch (err) {
-          showToast(err.message || 'Erro ao entrar com Gmail.', true);
-        } finally {
-          if (btn) btn.disabled = false;
+    b.addEventListener('click', async () => {
+      try {
+        const res = await fetch('/api/auth/google/start', { redirect: 'manual' });
+        if (res.type === 'opaqueredirect' || res.status === 302 || res.status === 301) {
+          window.location.href = '/api/auth/google/start';
+          return;
         }
-      });
-      openModal('modalDetail');
-      setTimeout(() => $('ssoGmailInput')?.focus(), 80);
+        const data = await res.json().catch(() => ({}));
+        showToast(data.error || 'Login oficial Google OAuth aguardando credenciais GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET na Vercel.', true);
+      } catch {
+        window.location.href = '/api/auth/google/start';
+      }
     });
   });
 
@@ -4595,6 +4564,7 @@
   }
   function openFinishDayServiceModalV32(ap) {
     if (!$('detailModalTitle') || !$('detailModalBody')) return;
+    $('btnPrintDetail')?.classList.add('hidden');
     let extraItems = [];
     let finDiscountOn = false;
     let finDiscountType = 'percent';
@@ -5150,9 +5120,9 @@
         const res = await fetch(`/health?_t=${Date.now()}`, { cache: 'no-store' });
         if (!res.ok) return;
         const h = await res.json();
-        const ver = String(h.version || '6.6.6');
+        const ver = String(h.version || '6.6.8');
         const sig = `${ver}:${h.assets_hash || ''}`;
-        if (subEl) subEl.textContent = `UltraBarber v${ver} · ↻ Auto-Update`;
+        if (subEl) subEl.textContent = `v${ver} · ↻ Atualizar`;
         if (!_ubCurrentBuildSig) {
           _ubCurrentBuildSig = sig;
           if (manual) showToast(`✓ Você já está na versão mais recente (v${ver})!`);

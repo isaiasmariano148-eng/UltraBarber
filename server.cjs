@@ -21,7 +21,7 @@ const {
 } = require('./license-guard.cjs');
 const os = require('node:os');
 
-const APP_VERSION = '6.6.7';
+const APP_VERSION = '6.6.8';
 const OWNER_FULL_MODE = process.env.UB_OWNER_FULL === '1';
 const SERVER_FINGERPRINT = crypto
   .createHash('sha256')
@@ -2167,35 +2167,94 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, message: 'Solicitação enviada ao Gestor Principal! Assim que ele liberar sua nova senha exclusiva, a antiga será cancelada automaticamente.' });
     }
 
-    if (pathname === '/api/auth/google-quick' && method === 'POST') {
-      if (!checkAuthRateLimit(getClientIp(req))) return sendJson(res, 429, { error: 'RATE_LIMIT_EXCEEDED' });
-      const body = await readJsonBody(req);
-      const email = cleanStr(body.email, 120).toLowerCase();
-      const name = cleanStr(body.name || email.split('@')[0] || 'Gerente', 80);
-      const shopName = cleanStr(body.shop_name || `Barbearia ${name}`, 100);
-      if (!email || !email.includes('@')) return sendJson(res, 400, { error: 'Informe um endereço de e-mail Gmail válido.' });
+    if (pathname === '/api/auth/google/start' && method === 'GET') {
+      const clientId = String(process.env.GOOGLE_CLIENT_ID || '').trim();
+      const clientSecret = String(process.env.GOOGLE_CLIENT_SECRET || '').trim();
+      if (!clientId || !clientSecret) {
+        return sendJson(res, 503, {
+          ok: false,
+          code: 'GOOGLE_OAUTH_NOT_CONFIGURED',
+          error: 'O login oficial com Google requer GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET configurados na Vercel.'
+        });
+      }
+      const proto = req.headers['x-forwarded-proto'] || 'https';
+      const host = req.headers.host || 'ultrabarber-oficial.vercel.app';
+      const redirectUri = `${proto}://${host}/api/auth/google/callback`;
+      const stateTok = crypto.randomBytes(16).toString('hex');
+      const authUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+      authUrl.searchParams.set('client_id', clientId);
+      authUrl.searchParams.set('redirect_uri', redirectUri);
+      authUrl.searchParams.set('response_type', 'code');
+      authUrl.searchParams.set('scope', 'openid email profile');
+      authUrl.searchParams.set('prompt', 'select_account');
+      authUrl.searchParams.set('state', stateTok);
+      res.writeHead(302, {
+        Location: authUrl.toString(),
+        'Set-Cookie': `ub_oauth_state=${stateTok}; HttpOnly; SameSite=Lax; Path=/; Max-Age=600${proto === 'https' ? '; Secure' : ''}`
+      });
+      return res.end();
+    }
+
+    if (pathname === '/api/auth/google/callback' && method === 'GET') {
+      const clientId = String(process.env.GOOGLE_CLIENT_ID || '').trim();
+      const clientSecret = String(process.env.GOOGLE_CLIENT_SECRET || '').trim();
+      const code = cleanStr(parsedUrl.searchParams.get('code') || '', 500);
+      const stateParam = cleanStr(parsedUrl.searchParams.get('state') || '', 80);
+      const cookieState = parseCookies(req).ub_oauth_state || '';
+      if (!clientId || !clientSecret || !code || !stateParam || stateParam !== cookieState) {
+        res.writeHead(302, { Location: '/?twa=1&oauth_err=1' });
+        return res.end();
+      }
+      const proto = req.headers['x-forwarded-proto'] || 'https';
+      const host = req.headers.host || 'ultrabarber-oficial.vercel.app';
+      const redirectUri = `${proto}://${host}/api/auth/google/callback`;
+      const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          code,
+          client_id: clientId,
+          client_secret: clientSecret,
+          redirect_uri: redirectUri,
+          grant_type: 'authorization_code'
+        }).toString()
+      });
+      const tokenData = await tokenRes.json().catch(() => ({}));
+      if (!tokenRes.ok || !tokenData.access_token) {
+        res.writeHead(302, { Location: '/?twa=1&oauth_err=token' });
+        return res.end();
+      }
+      const uiRes = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
+        headers: { Authorization: `Bearer ${tokenData.access_token}` }
+      });
+      const profile = await uiRes.json().catch(() => ({}));
+      const email = cleanStr(profile.email || '', 120).toLowerCase();
+      if (!email || !profile.email_verified) {
+        res.writeHead(302, { Location: '/?twa=1&oauth_err=unverified' });
+        return res.end();
+      }
+      const name = cleanStr(profile.name || email.split('@')[0] || 'Gerente', 80);
+      const shopName = cleanStr(`Barbearia ${name}`, 100);
       let user = db.prepare('SELECT * FROM users WHERE lower(email) = ?').get(email);
-      let isNew = false;
       if (!user) {
         const ts = nowIso();
-        const randPwd = crypto.randomBytes(18).toString('hex');
         const info = db.prepare('INSERT INTO users (email, name, shop_name, password_hash, plan, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-          .run(email, name, shopName, hashSecret(randPwd), 'free', ts);
+          .run(email, name, shopName, hashSecret(crypto.randomBytes(20).toString('hex')), 'free', ts);
         const uid = Number(info.lastInsertRowid);
         ensureLicenseRow(uid, 'free');
         seedStarterData(uid, name, shopName, true);
         user = db.prepare('SELECT * FROM users WHERE id = ?').get(uid);
-        isNew = true;
       } else {
         ensureLicenseRow(user.id, user.plan);
       }
-      const shop = db.prepare('SELECT shop_access_code FROM shop_settings WHERE uid = ?').get(user.id);
-      return sendJson(res, 200, {
-        ok: true,
-        is_new: isNew,
-        shop_access_code: shop?.shop_access_code || '',
-        user: { id: user.id, email: user.email, name: user.name, shop_name: user.shop_name, plan: user.plan, role: 'dono', shop_access_code: shop?.shop_access_code || '' }
-      }, { 'Set-Cookie': createOwnerSession(user.id, req, null) });
+      res.writeHead(302, {
+        Location: '/?twa=1',
+        'Set-Cookie': [
+          createOwnerSession(user.id, req, null),
+          'ub_oauth_state=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0'
+        ]
+      });
+      return res.end();
     }
 
     if (pathname === '/api/auth/login' && method === 'POST') {

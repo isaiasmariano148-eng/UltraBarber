@@ -21,7 +21,7 @@ const {
 } = require('./license-guard.cjs');
 const os = require('node:os');
 
-const APP_VERSION = '6.7.2';
+const APP_VERSION = '6.7.3';
 const OWNER_FULL_MODE = process.env.UB_OWNER_FULL === '1';
 const SERVER_FINGERPRINT = crypto
   .createHash('sha256')
@@ -54,11 +54,109 @@ let db = new DatabaseSync(DB_PATH);
 db.exec('PRAGMA journal_mode = WAL;');
 db.exec('PRAGMA foreign_keys = ON;');
 
-// --- Cloud Persistence Vault (Supabase São Paulo sa-east-1 — 24/7 independent of local PC) ---
-const UB_SUPABASE_URL = String(process.env.UB_SUPABASE_URL || '').replace(/\/+$/, '');
-const UB_SUPABASE_ANON_KEY = String(process.env.UB_SUPABASE_ANON_KEY || '');
+// --- Cloud Persistence Vault & Real Auth Email OTP (Supabase São Paulo sa-east-1 — 24/7 independent of local PC) ---
+const UB_SUPABASE_URL = String(process.env.UB_SUPABASE_URL || 'https://yymkuohsaeliijtowdxh.supabase.co').replace(/\/+$/, '');
+const UB_SUPABASE_ANON_KEY = String(process.env.UB_SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inl5bWt1b2hzYWVsaWlqdG93ZHhoIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTI0NDkyOTAsImV4cCI6MjEwODAyNTI5MH0.Fvn2afnuuLKVEGDCMsRWDZy3VGYVSkNKErdsvQwYWBU');
 const UB_VAULT_SECRET = String(process.env.UB_VAULT_SECRET || '');
 const UB_CLOUD_VAULT_ENABLED = Boolean(UB_SUPABASE_URL && UB_SUPABASE_ANON_KEY && UB_VAULT_SECRET);
+const RESEND_API_KEY = String(process.env.RESEND_API_KEY || '');
+const RESEND_FROM_EMAIL = String(process.env.RESEND_FROM_EMAIL || 'UltraBarber <onboarding@resend.dev>');
+
+async function sendRealRecoveryEmail(email, shopName) {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  // 1) Primary branded transactional email via Resend (if configured)
+  if (RESEND_API_KEY) {
+    const code = String(crypto.randomInt(100000, 999999));
+    try {
+      const r = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${RESEND_API_KEY}`
+        },
+        body: JSON.stringify({
+          from: RESEND_FROM_EMAIL,
+          to: [cleanEmail],
+          subject: `UltraBarber — Código de recuperação de senha: ${code}`,
+          html: `<div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:20px;background:#0f172a;color:#f8fafc;border-radius:12px;">
+            <h2 style="color:#facc15;margin-top:0;">✂️ UltraBarber — Recuperação de Senha</h2>
+            <p>Você solicitou a redefinição de senha da conta de gerente (${shopName || 'Sua Barbearia'}).</p>
+            <div style="font-size:32px;font-weight:800;letter-spacing:6px;text-align:center;background:#1e293b;padding:16px;border-radius:10px;color:#34d399;margin:18px 0;">${code}</div>
+            <p style="font-size:13px;color:#94a3b8;">Este código expira em 15 minutos. Se não foi você, ignore este e-mail.</p>
+          </div>`
+        }),
+        signal: AbortSignal.timeout(8000)
+      });
+      if (r.ok) return { ok: true, provider: 'resend', code };
+    } catch {}
+  }
+
+  // 2) Built-in Live Cloud Email OTP via Supabase Auth (/auth/v1/otp)
+  if (UB_SUPABASE_URL && UB_SUPABASE_ANON_KEY) {
+    try {
+      const r = await fetch(`${UB_SUPABASE_URL}/auth/v1/otp`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          apikey: UB_SUPABASE_ANON_KEY,
+          Authorization: `Bearer ${UB_SUPABASE_ANON_KEY}`
+        },
+        body: JSON.stringify({ email: cleanEmail, create_user: true }),
+        signal: AbortSignal.timeout(10000)
+      });
+      if (r.ok) {
+        return { ok: true, provider: 'supabase_otp', code: '' };
+      }
+      const errJson = await r.json().catch(() => ({}));
+      const errMsg = String(errJson?.msg || errJson?.error_description || errJson?.message || '');
+      if (r.status === 429 || /rate limit|too many|after \d+ seconds/i.test(errMsg)) {
+        return {
+          ok: false,
+          status: 429,
+          error: 'Um e-mail já foi solicitado recentemente para esta conta. Aguarde cerca de 1 a 2 minutos (verifique sua Caixa de Entrada e Spam) antes de pedir outro, ou clique em "Solicitar ajuda".'
+        };
+      }
+      return {
+        ok: false,
+        status: 503,
+        error: `Não foi possível enviar o e-mail de recuperação agora (${errMsg || 'serviço de e-mail indisponível'}). Tente novamente em instantes ou clique em "Solicitar ajuda".`
+      };
+    } catch {
+      return {
+        ok: false,
+        status: 503,
+        error: 'Falha de conexão com o servidor de e-mail. Verifique sua internet e tente novamente ou clique em "Solicitar ajuda".'
+      };
+    }
+  }
+
+  return {
+    ok: false,
+    status: 503,
+    error: 'Serviço de envio de e-mail não configurado no servidor. Clique em "Solicitar ajuda" abaixo.'
+  };
+}
+
+async function verifySupabaseEmailOtp(email, code) {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const cleanCode = String(code || '').trim();
+  for (const otpType of ['email', 'magiclink', 'signup']) {
+    try {
+      const r = await fetch(`${UB_SUPABASE_URL}/auth/v1/verify`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          apikey: UB_SUPABASE_ANON_KEY,
+          Authorization: `Bearer ${UB_SUPABASE_ANON_KEY}`
+        },
+        body: JSON.stringify({ email: cleanEmail, token: cleanCode, type: otpType }),
+        signal: AbortSignal.timeout(8000)
+      });
+      if (r.ok) return true;
+    } catch {}
+  }
+  return false;
+}
 let _cloudVaultRestored = false;
 let _lastVaultSyncMs = 0;
 
@@ -131,6 +229,19 @@ CREATE TABLE IF NOT EXISTS users (
   password_hash TEXT NOT NULL,
   plan TEXT NOT NULL DEFAULT 'free',
   created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS password_reset_tokens (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  uid INTEGER NOT NULL,
+  email TEXT NOT NULL,
+  provider TEXT NOT NULL DEFAULT 'supabase_otp',
+  code_hash TEXT NOT NULL DEFAULT '',
+  attempts INTEGER NOT NULL DEFAULT 0,
+  expires_at TEXT NOT NULL,
+  used_at TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  FOREIGN KEY (uid) REFERENCES users(id) ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
@@ -1466,7 +1577,7 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
-    // Password / Access Code recovery endpoint (strict email/phone validation + clear feedback + staff bell routing)
+    // Password / Access Code recovery endpoint (REAL email OTP delivery + strict role bridge + staff bell routing)
     if (pathname === '/api/auth/recover' && method === 'POST') {
       if (!checkAuthRateLimit(getClientIp(req))) return sendJson(res, 429, { error: 'Muitas tentativas. Aguarde alguns instantes.' });
       const body = await readJsonBody(req);
@@ -1484,13 +1595,15 @@ const server = http.createServer(async (req, res) => {
       const low = rawIdf.toLowerCase();
       const last9 = phoneDigits.slice(-9);
 
-      // 1. Check Owner (Gerente Principal)
+      // 1. Check Owner (Gerente Principal) FIRST — never looks up clients table!
+      // Even if this same email is also subgerente/barbeiro in another barbershop, their Gerente account takes priority here.
       let owner = isEmail
-        ? db.prepare('SELECT id, email, name, password_hash FROM users WHERE lower(email) = ?').get(low)
-        : db.prepare("SELECT u.id, u.email, u.name, u.password_hash FROM shop_settings s JOIN users u ON u.id = s.uid WHERE replace(replace(replace(replace(s.owner_whatsapp,'(',''),')',''),'-',''),' ','') LIKE ? OR replace(replace(replace(replace(s.phone,'(',''),')',''),'-',''),' ','') LIKE ?").get(`%${last9}`, `%${last9}`);
+        ? db.prepare('SELECT id, email, name, shop_name, password_hash FROM users WHERE lower(email) = ?').get(low)
+        : db.prepare("SELECT u.id, u.email, u.name, u.shop_name, u.password_hash FROM shop_settings s JOIN users u ON u.id = s.uid WHERE replace(replace(replace(replace(s.owner_whatsapp,'(',''),')',''),'-',''),' ','') LIKE ? OR replace(replace(replace(replace(s.phone,'(',''),')',''),'-',''),' ','') LIKE ?").get(`%${last9}`, `%${last9}`);
 
       if (owner) {
-        const shop = db.prepare('SELECT shop_access_code FROM shop_settings WHERE uid = ?').get(owner.id);
+        const shop = db.prepare('SELECT shop_name, shop_access_code FROM shop_settings WHERE uid = ?').get(owner.id);
+        const shopLabel = shop?.shop_name || owner.shop_name || 'Sua Barbearia';
         if (mode === 'code') {
           if (!secValue || !verifySecret(secValue, owner.password_hash)) {
             return sendJson(res, 401, { error: 'Para visualizar/recuperar seu Código de Acesso, confirme sua senha atual corretamente.' });
@@ -1498,23 +1611,49 @@ const server = http.createServer(async (req, res) => {
           return sendJson(res, 200, {
             ok: true,
             sent: true,
-            message: `✅ Enviado e verificado! Seu Código de Acesso de Gerente é: ${shop?.shop_access_code || 'Não definido'}.`
+            needs_code_confirm: false,
+            routed_to_bell: false,
+            message: `✅ Verificado! Seu Código de Acesso de Gerente (${shopLabel}) é: ${shop?.shop_access_code || 'Não definido'}.`
           });
         }
-        const code = String(Math.floor(100000 + Math.random() * 900000));
-        const isLocal = process.env.ULTRABARBER_OWNER_DESKTOP === '1';
+        // Send REAL verification email (Resend or Supabase Auth OTP) — NEVER fake delivery!
+        const delivery = await sendRealRecoveryEmail(owner.email, shopLabel);
+        if (!delivery.ok) {
+          return sendJson(res, delivery.status || 503, { error: delivery.error });
+        }
+        const ts = nowIso();
+        const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+        db.prepare('DELETE FROM password_reset_tokens WHERE uid = ? AND used_at = \'\'').run(owner.id);
+        db.prepare('INSERT INTO password_reset_tokens (uid, email, provider, code_hash, attempts, expires_at, used_at, created_at) VALUES (?, ?, ?, ?, 0, ?, \'\', ?)')
+          .run(owner.id, owner.email.toLowerCase(), delivery.provider, delivery.code ? hashSecret(delivery.code) : '', expiresAt, ts);
+        await syncVaultToSupabase();
+
+        // Check if this same Gerente email also holds a staff role in another barbershop (informational bridge)
+        const otherStaff = db.prepare(`
+          SELECT s.shop_name, p.role FROM partners p
+          LEFT JOIN shop_settings s ON s.uid = p.uid
+          WHERE lower(p.email) = ? AND p.uid != ? AND p.active = 1
+          LIMIT 1
+        `).get(owner.email.toLowerCase(), owner.id);
+        const extraNote = otherStaff
+          ? ` (Obs.: você também possui vínculo como ${otherStaff.role === 'socio_gerente' ? 'Sócio-Gerente' : 'Subgerente/Sócio'} em "${otherStaff.shop_name || 'outra loja'}"; para recuperar aquela senha interna, fale com o gerente de lá.)`
+          : '';
+
         return sendJson(res, 200, {
           ok: true,
           sent: true,
-          message: `E-mail enviado para a conta de gerente (${owner.email}). Verifique também a caixa de Spam / Lixo Eletrônico.`,
-          local_preview_code: isLocal ? code : undefined
+          needs_code_confirm: true,
+          routed_to_bell: false,
+          recovery_email: owner.email,
+          provider: delivery.provider,
+          message: `Enviamos um código de verificação para o e-mail de gerente (${owner.email}). Digite o código recebido abaixo para criar sua nova senha.${extraNote}`
         });
       }
 
       // 2. Check Subgerente / Sócio -> route directly to Owner's notification bell!
       const partner = isEmail
-        ? db.prepare('SELECT * FROM partners WHERE lower(email) = ? ORDER BY active DESC, id DESC LIMIT 1').get(low)
-        : db.prepare("SELECT * FROM partners WHERE replace(replace(replace(replace(phone,'(',''),')',''),'-',''),' ','') LIKE ? ORDER BY active DESC, id DESC LIMIT 1").get(`%${last9}`);
+        ? db.prepare('SELECT p.*, s.shop_name FROM partners p LEFT JOIN shop_settings s ON s.uid = p.uid WHERE lower(p.email) = ? ORDER BY p.active DESC, p.id DESC LIMIT 1').get(low)
+        : db.prepare("SELECT p.*, s.shop_name FROM partners p LEFT JOIN shop_settings s ON s.uid = p.uid WHERE replace(replace(replace(replace(p.phone,'(',''),')',''),'-',''),' ','') LIKE ? ORDER BY p.active DESC, p.id DESC LIMIT 1").get(`%${last9}`);
       if (partner) {
         if (!partner.active) {
           return sendJson(res, 403, { error: 'Acesso bloqueado pelo gerente principal. Solicite reativação diretamente ao dono da barbearia.' });
@@ -1523,30 +1662,83 @@ const server = http.createServer(async (req, res) => {
         db.prepare('UPDATE partners SET pwd_reset_requested_at = ? WHERE id = ?').run(ts, partner.id);
         db.prepare("INSERT INTO owner_alerts (uid, kind, title, details, read_flag, created_at) VALUES (?, 'security', ?, ?, 0, ?)")
           .run(partner.uid, `🔑 Recuperação solicitada: ${partner.name}`, `O subgerente/sócio ${partner.name} (${partner.email}) solicitou recuperação de acesso em ${ts}.`, ts);
+        await syncVaultToSupabase();
         return sendJson(res, 200, {
           ok: true,
           sent: true,
-          message: '✅ Enviado! Sua solicitação foi encaminhada diretamente para o sininho de notificações do Gerente Principal dentro do aplicativo.'
+          needs_code_confirm: false,
+          routed_to_bell: true,
+          message: `🔔 Solicitação enviada! Seu acesso de Subgerente/Sócio na barbearia "${partner.shop_name || 'cadastrada'}" foi encaminhado diretamente para o sininho de notificações do Gerente Principal dentro do aplicativo.`
         });
       }
 
       // 3. Check Barber -> route directly to Owner's notification bell!
       const barber = isEmail
-        ? db.prepare('SELECT * FROM barbers WHERE lower(email) = ? ORDER BY active DESC, id DESC LIMIT 1').get(low)
-        : db.prepare("SELECT * FROM barbers WHERE replace(replace(replace(replace(phone,'(',''),')',''),'-',''),' ','') LIKE ? ORDER BY active DESC, id DESC LIMIT 1").get(`%${last9}`);
+        ? db.prepare('SELECT b.*, s.shop_name FROM barbers b LEFT JOIN shop_settings s ON s.uid = b.uid WHERE lower(b.email) = ? ORDER BY b.active DESC, b.id DESC LIMIT 1').get(low)
+        : db.prepare("SELECT b.*, s.shop_name FROM barbers b LEFT JOIN shop_settings s ON s.uid = b.uid WHERE replace(replace(replace(replace(b.phone,'(',''),')',''),'-',''),' ','') LIKE ? ORDER BY b.active DESC, b.id DESC LIMIT 1").get(`%${last9}`);
       if (barber) {
         const ts = nowIso();
         db.prepare("INSERT INTO owner_alerts (uid, kind, title, details, barber_id, read_flag, created_at) VALUES (?, 'barber_pwd_reset', ?, ?, ?, 0, ?)")
           .run(barber.uid, `🔑 Barbeiro solicitou recuperação: ${barber.name}`, `O barbeiro ${barber.name} (${barber.barber_code}) solicitou recuperação de acesso em ${ts}.`, barber.id, ts);
+        await syncVaultToSupabase();
         return sendJson(res, 200, {
           ok: true,
           sent: true,
-          message: '✅ Enviado! Sua solicitação foi encaminhada diretamente para o sininho de notificações do Gerente Principal dentro do aplicativo.'
+          needs_code_confirm: false,
+          routed_to_bell: true,
+          message: `🔔 Solicitação enviada! Seu acesso de Barbeiro na barbearia "${barber.shop_name || 'cadastrada'}" foi encaminhado diretamente para o sininho de notificações do Gerente Principal dentro do aplicativo.`
         });
       }
 
       return sendJson(res, 404, {
         error: 'Esta conta não está cadastrada. Verifique o e-mail ou o número de telefone se está correto e tente novamente.'
+      });
+    }
+
+    // Confirm 6-digit recovery code and set new password
+    if (pathname === '/api/auth/recover/confirm' && method === 'POST') {
+      if (!checkAuthRateLimit(getClientIp(req))) return sendJson(res, 429, { error: 'Muitas tentativas. Aguarde alguns instantes.' });
+      const body = await readJsonBody(req);
+      const email = cleanStr(body.email || '', 120).trim().toLowerCase();
+      const code = cleanStr(body.code || '', 20).replace(/\s+/g, '');
+      const newPassword = String(body.new_password || '');
+      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+        return sendJson(res, 400, { error: 'E-mail de recuperação inválido.' });
+      }
+      if (!/^\d{6,8}$/.test(code)) {
+        return sendJson(res, 400, { error: 'Digite o código numérico (6 a 8 dígitos) recebido no seu e-mail.' });
+      }
+      if (newPassword.length < 6) {
+        return sendJson(res, 400, { error: 'A nova senha deve ter pelo menos 6 caracteres.' });
+      }
+      const tokenRow = db.prepare("SELECT * FROM password_reset_tokens WHERE lower(email) = ? AND used_at = '' ORDER BY id DESC LIMIT 1").get(email);
+      if (!tokenRow) {
+        return sendJson(res, 400, { error: 'Nenhuma solicitação de recuperação ativa encontrada para este e-mail. Solicite um novo código.' });
+      }
+      if (new Date(tokenRow.expires_at).getTime() < Date.now()) {
+        return sendJson(res, 400, { error: 'Este código expirou (validade de 15 minutos). Solicite um novo código.' });
+      }
+      if (Number(tokenRow.attempts || 0) >= 5) {
+        return sendJson(res, 429, { error: 'Limite de tentativas excedido para este código. Solicite um novo código.' });
+      }
+      let verified = false;
+      if (tokenRow.provider === 'resend' && tokenRow.code_hash) {
+        verified = verifySecret(code, tokenRow.code_hash);
+      } else {
+        verified = await verifySupabaseEmailOtp(email, code);
+      }
+      if (!verified) {
+        db.prepare('UPDATE password_reset_tokens SET attempts = attempts + 1 WHERE id = ?').run(tokenRow.id);
+        return sendJson(res, 401, { error: 'Código incorreto ou expirado. Confira o código no seu e-mail (e na caixa de Spam) e tente novamente.' });
+      }
+      const ts = nowIso();
+      db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashSecret(newPassword), tokenRow.uid);
+      db.prepare('UPDATE password_reset_tokens SET used_at = ? WHERE id = ?').run(ts, tokenRow.id);
+      db.prepare('DELETE FROM sessions WHERE uid = ? AND partner_id IS NULL').run(tokenRow.uid);
+      await syncVaultToSupabase();
+      return sendJson(res, 200, {
+        ok: true,
+        message: '✅ Senha redefinida com sucesso! Agora você já pode entrar com sua nova senha.'
       });
     }
 
@@ -4294,6 +4486,9 @@ function expireStaleExclusiveAppointments(uid) {
         const password = generatedPwd ? `UB${crypto.randomInt(100000, 999999)}` : String(body.password);
         if (!name || !email || !email.includes('@')) {
           return sendJson(res, 400, { error: 'Informe nome e e-mail válido para o sócio/subgerente.' });
+        }
+        if (email === String(user.email || '').toLowerCase() && String(role).startsWith('subgerente')) {
+          return sendJson(res, 400, { error: 'Você já é o Gerente Principal desta barbearia (cargo máximo). Para atuar como barbeiro, cadastre-se na aba Barbeiros; para indicar sociedade, escolha Sócio-Gerente.' });
         }
         const existsSameShop = db.prepare('SELECT id FROM partners WHERE uid = ? AND lower(email) = ? AND active = 1').get(uid, email);
         if (existsSameShop) return sendJson(res, 409, { error: 'Este e-mail já está ativo como sócio/subgerente/caixa nesta barbearia.' });

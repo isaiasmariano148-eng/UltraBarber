@@ -155,7 +155,7 @@
       <form id="recoverForm" class="hidden">
         <div id="recoverStepInput">
           <div style="background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.3);border-radius:10px;padding:9px 10px;font-size:0.78rem;margin-bottom:10px;">
-            <strong>🔐 Recuperação Segura:</strong> para recuperar sua <strong>Senha</strong> informe seu Código de Acesso; para recuperar seu <strong>Código</strong>, confirme sua Senha. Se perdeu ambos, clique em <strong>Solicitar ajuda</strong> abaixo.
+            <strong>🔐 Recuperação Segura:</strong> <strong>Gerente</strong> recebe um <strong>código real no e-mail</strong> para redefinir a senha; <strong>Subgerente/Sócio ou Barbeiro</strong> envia o pedido direto para o sininho do Gerente Principal.
           </div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:10px;">
             <button type="button" id="btnRecModePwd" class="btn btn-sm btn-primary">Recuperar Senha</button>
@@ -164,8 +164,8 @@
           <label class="field" style="margin-bottom:10px;">E-mail ou Telefone cadastrado (com DDD/DDI)
             <input id="recoverIdentifier" type="text" required placeholder="dono@barbearia.com ou +55 32 99999-8888">
           </label>
-          <label class="field" id="recoverSecFieldWrap" style="margin-bottom:12px;"><span id="recoverSecFieldLabel">Seu Código de Acesso Pessoal</span>
-            <input id="recoverSecValue" type="text" placeholder="Ex: UB-7959E9">
+          <label class="field hidden" id="recoverSecFieldWrap" style="margin-bottom:12px;"><span id="recoverSecFieldLabel">Confirme sua Senha Atual</span>
+            <input id="recoverSecValue" type="password" placeholder="Digite sua senha atual">
           </label>
           <div id="recoverErrorBox" class="hidden" style="background:rgba(239,68,68,0.18);border:1px solid #ef4444;color:#fca5a5;border-radius:10px;padding:10px 12px;font-size:0.84rem;font-weight:600;margin-bottom:10px;"></div>
           <div style="display:flex;gap:8px;">
@@ -174,10 +174,23 @@
           </div>
         </div>
         <div id="recoverStepSent" class="hidden" style="background:rgba(16,185,129,0.14);border:1px solid #10b981;border-radius:12px;padding:14px;margin-bottom:10px;text-align:center;">
-          <div style="font-size:1.25rem;font-weight:800;color:#6ee7b7;margin-bottom:6px;">📧 E-mail enviado</div>
+          <div id="recoverSentTitle" style="font-size:1.25rem;font-weight:800;color:#6ee7b7;margin-bottom:6px;">📧 E-mail enviado</div>
           <div id="recoverResult" style="font-size:0.85rem;line-height:1.45;margin-bottom:10px;color:#e2e8f0;"></div>
-          <div style="font-size:0.78rem;color:#fde68a;background:rgba(245,158,11,0.14);border:1px solid rgba(245,158,11,0.35);border-radius:8px;padding:7px 9px;margin-bottom:10px;">
+          <div id="recoverSpamTip" style="font-size:0.78rem;color:#fde68a;background:rgba(245,158,11,0.14);border:1px solid rgba(245,158,11,0.35);border-radius:8px;padding:7px 9px;margin-bottom:10px;">
             💡 <strong>Importante:</strong> Verifique também a sua caixa de <strong>Spam / Lixo Eletrônico</strong> caso não encontre na caixa principal.
+          </div>
+          <div id="recoverConfirmWrap" class="hidden" style="text-align:left;background:rgba(15,23,42,0.55);border:1px solid rgba(148,163,184,0.3);border-radius:10px;padding:10px;margin-bottom:10px;">
+            <label class="field" style="margin-bottom:8px;">Código recebido no e-mail (6 a 8 dígitos)
+              <input id="recoverOtpCode" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="Ex: 123456">
+            </label>
+            <label class="field" style="margin-bottom:8px;">Nova Senha (mín. 6 caracteres)
+              <div class="pwd-wrap">
+                <input id="recoverNewPwd" type="password" minlength="6" autocomplete="new-password" placeholder="Crie sua nova senha">
+                <button type="button" class="pwd-eye-btn" data-toggle-pwd="recoverNewPwd" aria-label="Visualizar senha" title="Mostrar/Ocultar senha"></button>
+              </div>
+            </label>
+            <div id="recoverConfirmErr" class="hidden" style="background:rgba(239,68,68,0.18);border:1px solid #ef4444;color:#fca5a5;border-radius:8px;padding:8px 10px;font-size:0.8rem;font-weight:600;margin-bottom:8px;"></div>
+            <button type="button" id="btnConfirmRecoverPwd" class="btn btn-primary" style="width:100%;">✅ Confirmar nova senha</button>
           </div>
           <div style="display:flex;gap:8px;justify-content:center;">
             <button type="button" id="btnRecoverAnother" class="btn btn-sm">Tentar outro e-mail</button>

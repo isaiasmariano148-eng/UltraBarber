@@ -171,14 +171,14 @@
   $('btnRecModePwd')?.addEventListener('click', () => {
     $('btnRecModePwd')?.classList.add('btn-primary');
     $('btnRecModeCode')?.classList.remove('btn-primary');
-    if ($('recoverSecFieldLabel')) $('recoverSecFieldLabel').textContent = 'Seu Código de Acesso Pessoal';
-    if ($('recoverSecValue')) { $('recoverSecValue').type = 'text'; $('recoverSecValue').placeholder = 'Ex: UB-7959E9'; }
+    $('recoverSecFieldWrap')?.classList.add('hidden');
   });
   $('btnRecModeCode')?.addEventListener('click', () => {
     $('btnRecModeCode')?.classList.add('btn-primary');
     $('btnRecModePwd')?.classList.remove('btn-primary');
+    $('recoverSecFieldWrap')?.classList.remove('hidden');
     if ($('recoverSecFieldLabel')) $('recoverSecFieldLabel').textContent = 'Confirme sua Senha Atual';
-    if ($('recoverSecValue')) { $('recoverSecValue').type = 'password'; $('recoverSecValue').placeholder = 'Digite sua senha'; }
+    if ($('recoverSecValue')) { $('recoverSecValue').type = 'password'; $('recoverSecValue').placeholder = 'Digite sua senha atual'; }
   });
   $('loginForm').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -1785,6 +1785,7 @@
       if (b) { b.disabled = false; b.textContent = 'Enviar solicitação de ajuda'; }
     }
   });
+  let lastRecoveryEmail = '';
   $('recoverForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const idf = ($('recoverIdentifier')?.value || '').trim();
@@ -1808,22 +1809,75 @@
     }
     const mode = $('btnRecModeCode')?.classList.contains('btn-primary') ? 'code' : 'password';
     const secVal = ($('recoverSecValue')?.value || '').trim();
-    if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Verificando...'; }
+    if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Verificando e enviando...'; }
     try {
       const r = await api('/api/auth/recover', {
         method: 'POST',
         body: JSON.stringify({ identifier: idf, mode, sec_value: secVal })
       });
+      lastRecoveryEmail = r.recovery_email || (isEmail ? idf.toLowerCase() : '');
       $('recoverStepInput')?.classList.add('hidden');
       $('recoverStepSent')?.classList.remove('hidden');
-      if (resEl) {
-        resEl.textContent = r.message + (r.local_preview_code ? ` (Código local: ${r.local_preview_code})` : '');
+      if ($('recoverSentTitle')) {
+        $('recoverSentTitle').textContent = r.routed_to_bell
+          ? '🔔 Solicitação enviada ao Gerente'
+          : (r.needs_code_confirm ? '📧 E-mail enviado' : '✅ Código verificado');
       }
-      showToast('📧 E-mail enviado!');
+      if ($('recoverSpamTip')) {
+        $('recoverSpamTip').classList.toggle('hidden', !r.needs_code_confirm);
+      }
+      if ($('recoverConfirmWrap')) {
+        $('recoverConfirmWrap').classList.toggle('hidden', !r.needs_code_confirm);
+      }
+      $('recoverConfirmErr')?.classList.add('hidden');
+      if ($('recoverOtpCode')) $('recoverOtpCode').value = '';
+      if ($('recoverNewPwd')) $('recoverNewPwd').value = '';
+      if (resEl) {
+        resEl.textContent = r.message || '';
+      }
+      if (r.needs_code_confirm) {
+        showToast('📧 E-mail enviado! Confira sua caixa de entrada e spam.');
+        $('recoverOtpCode')?.focus();
+      } else {
+        showToast(r.routed_to_bell ? '🔔 Solicitação enviada ao Gerente!' : '✅ Verificado!');
+      }
       if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Enviar Recuperação'; }
     } catch (err) {
       showRecError(err.message || 'Esta conta não está cadastrada. Verifique o e-mail ou o número de telefone se está correto e tente novamente.');
       if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Enviar Recuperação'; }
+    }
+  });
+  $('btnConfirmRecoverPwd')?.addEventListener('click', async () => {
+    const code = ($('recoverOtpCode')?.value || '').trim();
+    const newPassword = $('recoverNewPwd')?.value || '';
+    const errEl = $('recoverConfirmErr');
+    const showCErr = (m) => { if (errEl) { errEl.textContent = m; errEl.classList.remove('hidden'); } };
+    errEl?.classList.add('hidden');
+    if (!/^\d{6,8}$/.test(code)) {
+      showCErr('Digite o código numérico (6 a 8 dígitos) recebido no seu e-mail.');
+      $('recoverOtpCode')?.focus();
+      return;
+    }
+    if (newPassword.length < 6) {
+      showCErr('A nova senha deve ter pelo menos 6 caracteres.');
+      $('recoverNewPwd')?.focus();
+      return;
+    }
+    const btn = $('btnConfirmRecoverPwd');
+    if (btn) { btn.disabled = true; btn.textContent = 'Validando código...'; }
+    try {
+      const r = await api('/api/auth/recover/confirm', {
+        method: 'POST',
+        body: JSON.stringify({ email: lastRecoveryEmail, code, new_password: newPassword })
+      });
+      showToast(r.message || '✅ Senha redefinida com sucesso!');
+      if ($('loginEmail') && lastRecoveryEmail) $('loginEmail').value = lastRecoveryEmail;
+      closeRecoverToLogin();
+      $('loginPassword')?.focus();
+    } catch (err) {
+      showCErr(err.message || 'Código inválido ou expirado.');
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = '✅ Confirmar nova senha'; }
     }
   });
   document.querySelectorAll('[data-sso]').forEach((b) => {

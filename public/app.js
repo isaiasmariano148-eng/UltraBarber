@@ -388,7 +388,7 @@
   function renderCart() {
     const el = $('cartItemsList');
     if (!state.cart.length) {
-      el.innerHTML = '<div class="muted">Clique nos serviços ou produtos ao lado para montar a comanda.</div>';
+      el.innerHTML = '<div style="color:#fde68a;background:rgba(16,185,129,0.16);border:1px solid rgba(16,185,129,0.5);border-radius:10px;padding:8px 11px;font-size:0.82rem;font-weight:700;">✨ Escolha os serviços ou produtos acima para incluir no atendimento e o dia e horário abaixo.</div>';
       $('cartTotalDisplay').textContent = 'R$ 0,00';
       return;
     }
@@ -5620,22 +5620,22 @@
     $('btnComandaStartExclusive')?.addEventListener('click', async () => {
       const info = resolveComandaSelection();
       if (info.missingClient) {
-        showToast('Informe quem será atendido: selecione um cliente cadastrado ou digite o nome do cliente.', true);
+        showToast('Inclua ao menos o nome do cliente (e o serviço, se desejar) para confirmar o atendimento.', true);
         if ($('saleClientLabel') && !$('saleClientLabel').disabled) $('saleClientLabel').focus();
         else $('saleClientSearch')?.focus();
         return;
       }
-      if (!info.barberId || !info.serviceId) return showToast('Selecione um barbeiro e pelo menos um serviço primeiro.', true);
       try {
         await api('/api/appointments', {
           method: 'POST',
           body: JSON.stringify({
-            barber_id: info.barberId,
-            service_id: info.serviceId,
+            barber_id: info.barberId || undefined,
+            service_id: info.serviceId || undefined,
+            allow_custom_service: !info.serviceId,
             client_id: info.clientId,
             client_label: info.clientLabel,
             client_phone: info.clientPhone,
-            notes: info.notes ? `[Exclusivo] ${info.notes}` : 'Atendimento Exclusivo Imediato',
+            notes: info.notes ? `[Exclusivo] ${info.notes}` : (info.serviceId ? 'Atendimento Exclusivo Imediato' : 'Atendimento Exclusivo Avulso / Personalizado'),
             is_exclusive: true,
             immediate: true
           })
@@ -5654,24 +5654,24 @@
     $('btnComandaConfirmSchedule')?.addEventListener('click', async () => {
       const info = resolveComandaSelection();
       if (info.missingClient) {
-        showToast('Informe quem será atendido: selecione um cliente cadastrado ou digite o nome do cliente.', true);
+        showToast('Inclua ao menos o nome do cliente (e o serviço, se desejar) para confirmar a marcação.', true);
         if ($('saleClientLabel') && !$('saleClientLabel').disabled) $('saleClientLabel').focus();
         else $('saleClientSearch')?.focus();
         return;
       }
-      if (!_comandaSelectedSlot) return showToast('Escolha um horário disponível primeiro.', true);
-      if (!info.barberId || !info.serviceId) return showToast('Selecione um barbeiro e pelo menos um serviço primeiro.', true);
+      if (!_comandaSelectedSlot) return showToast('Escolha o dia e o horário disponível abaixo primeiro.', true);
       try {
         await api('/api/appointments', {
           method: 'POST',
           body: JSON.stringify({
-            barber_id: info.barberId,
-            service_id: info.serviceId,
+            barber_id: info.barberId || undefined,
+            service_id: info.serviceId || undefined,
+            allow_custom_service: !info.serviceId,
             client_id: info.clientId,
             client_label: info.clientLabel,
             client_phone: info.clientPhone,
             scheduled_at: _comandaSelectedSlot,
-            notes: info.notes
+            notes: info.notes || (!info.serviceId ? 'Atendimento Avulso / Personalizado' : '')
           })
         });
         const bookedDate = _comandaSelectedSlot.slice(0, 10);

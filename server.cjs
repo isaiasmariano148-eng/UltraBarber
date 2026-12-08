@@ -21,7 +21,7 @@ const {
 } = require('./license-guard.cjs');
 const os = require('node:os');
 
-const APP_VERSION = '6.8.1';
+const APP_VERSION = '6.8.2';
 const OWNER_FULL_MODE = process.env.UB_OWNER_FULL === '1';
 const SERVER_FINGERPRINT = crypto
   .createHash('sha256')
@@ -4173,9 +4173,17 @@ function expireStaleExclusiveAppointments(uid) {
         const isExclusive = Boolean(body.is_exclusive);
         const isImmediate = Boolean(body.immediate) || (isExclusive && !cleanStr(body.scheduled_at, 25));
         const scheduledAt = isImmediate ? localDateTimeStr() : cleanStr(body.scheduled_at, 25);
-        const barber = db.prepare('SELECT * FROM barbers WHERE id = ? AND uid = ? AND active = 1').get(barberId, uid);
-        const service = db.prepare('SELECT * FROM services WHERE id = ? AND uid = ?').get(serviceId, uid);
-        if (!barber || !service) return sendJson(res, 404, { error: 'Barbeiro ativo ou serviço não encontrado.' });
+        let barber = barberId ? db.prepare('SELECT * FROM barbers WHERE id = ? AND uid = ? AND active = 1').get(barberId, uid) : null;
+        if (!barber) barber = db.prepare('SELECT * FROM barbers WHERE uid = ? AND active = 1 ORDER BY id ASC LIMIT 1').get(uid);
+        let service = serviceId ? db.prepare('SELECT * FROM services WHERE id = ? AND uid = ?').get(serviceId, uid) : null;
+        if (!service && body.allow_custom_service) {
+          service = db.prepare("SELECT * FROM services WHERE uid = ? AND lower(name) = 'serviço avulso / personalizado' LIMIT 1").get(uid);
+          if (!service) {
+            const insSvc = db.prepare("INSERT INTO services (uid, name, price_cents, duration_min, active, created_at) VALUES (?, 'Serviço Avulso / Personalizado', 0, 30, 1, ?)").run(uid, nowIso());
+            service = db.prepare('SELECT * FROM services WHERE id = ?').get(Number(insSvc.lastInsertRowid));
+          }
+        }
+        if (!barber || !service) return sendJson(res, 404, { error: 'Cadastre ao menos um barbeiro ativo antes de incluir marcações.' });
 
         let clientId = null;
         let clientLabel = cleanStr(body.client_label || 'Cliente 01', 80);

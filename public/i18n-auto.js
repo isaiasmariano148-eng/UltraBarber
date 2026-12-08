@@ -126,5 +126,28 @@
     setTxt('.tabs [data-tab="equipe"]', t.tabTeam);
     setTxt('.tabs [data-tab="estoque"]', t.tabStock);
     setTxt('.tabs [data-tab="config"]', t.tabConfig);
+    // Real-time Geo-Currency lock (independent of UI language!) + Anti-VPN warning banner
+    fetch('/api/geo/billing-status', {
+      cache: 'no-store',
+      headers: { 'X-Client-TZ': tz, 'X-Client-Locale': locale }
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((geo) => {
+        if (!geo) return;
+        window.UB_GEO_BILLING = {
+          country: geo.country || 'BR',
+          currency: geo.currency || 'BRL',
+          vpn_suspected: Boolean(geo.vpn_suspected)
+        };
+        if (geo.vpn_suspected && !document.getElementById('ubVpnWarningBar')) {
+          const bar = document.createElement('div');
+          bar.id = 'ubVpnWarningBar';
+          bar.setAttribute('role', 'alert');
+          bar.style.cssText = 'position:sticky;top:0;z-index:9999;background:#7f1d1d;color:#fecaca;border-bottom:2px solid #ef4444;padding:10px 14px;text-align:center;font-size:0.84rem;font-weight:700;';
+          bar.textContent = '⚠️ ' + (geo.warning_message || 'Você está usando VPN, isso não é permitido. Volte ao uso normal da rede para continuar utilizando o aplicativo de forma plena.');
+          document.body.prepend(bar);
+        }
+      })
+      .catch(() => {});
   });
 })();

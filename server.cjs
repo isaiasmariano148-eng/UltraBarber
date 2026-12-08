@@ -21,7 +21,7 @@ const {
 } = require('./license-guard.cjs');
 const os = require('node:os');
 
-const APP_VERSION = '6.8.0';
+const APP_VERSION = '6.8.1';
 const OWNER_FULL_MODE = process.env.UB_OWNER_FULL === '1';
 const SERVER_FINGERPRINT = crypto
   .createHash('sha256')
@@ -1678,6 +1678,48 @@ const server = http.createServer(async (req, res) => {
         plans: PLANS_CATALOG,
         boosters: BOOSTER_PACKAGES,
         support_pix: { key: OFFICIAL_NEXUS_PIX.key, key_type: OFFICIAL_NEXUS_PIX.key_type, merchant_name: OFFICIAL_NEXUS_PIX.merchant_name, merchant_city: OFFICIAL_NEXUS_PIX.merchant_city }
+      });
+    }
+
+    function detectGeoAndVpn(request) {
+      const country = String(request.headers['x-vercel-ip-country'] || request.headers['cf-ipcountry'] || 'BR').trim().toUpperCase().slice(0, 2) || 'BR';
+      const tz = String(request.headers['x-client-tz'] || '').trim();
+      const CURRENCY_BY_COUNTRY = {
+        BR: 'BRL', US: 'USD', CA: 'CAD', GB: 'GBP', MX: 'MXN', AR: 'ARS', CL: 'CLP', CO: 'COP',
+        AU: 'AUD', JP: 'JPY', CH: 'CHF',
+        PT: 'EUR', ES: 'EUR', FR: 'EUR', DE: 'EUR', IT: 'EUR', NL: 'EUR', BE: 'EUR', IE: 'EUR', AT: 'EUR', FI: 'EUR', GR: 'EUR'
+      };
+      const currency = CURRENCY_BY_COUNTRY[country] || 'USD';
+      let vpnSuspected = false;
+      let reason = '';
+      if (tz && process.env.VERCEL === '1') {
+        const isBrazilTz = /^America\/(Sao_Paulo|Fortaleza|Recife|Bahia|Belem|Manaus|Cuiaba|Campo_Grande|Porto_Velho|Boa_Vista|Rio_Branco|Araguaina|Maceio|Santarem|Noronha)/i.test(tz);
+        const isEuropeTz = /^Europe\//i.test(tz);
+        const isAsiaTz = /^Asia\//i.test(tz);
+        const isUsTz = /^America\/(New_York|Chicago|Denver|Los_Angeles|Phoenix|Anchorage|Detroit|Indianapolis)/i.test(tz);
+        if (isBrazilTz && country !== 'BR') { vpnSuspected = true; reason = 'TZ_COUNTRY_MISMATCH'; }
+        else if (country === 'BR' && (isEuropeTz || isAsiaTz || isUsTz)) { vpnSuspected = true; reason = 'TZ_COUNTRY_MISMATCH'; }
+        else if (isEuropeTz && !['PT','ES','FR','DE','IT','NL','BE','IE','AT','FI','GR','GB','CH','PL','SE','NO','DK','CZ','RO','HU','UA','TR','RU'].includes(country)) {
+          vpnSuspected = true; reason = 'TZ_COUNTRY_MISMATCH';
+        }
+      }
+      if (request.headers['x-vpn-detected'] === '1') { vpnSuspected = true; reason = 'PROXY_HEADER'; }
+      return { country, currency, vpn_suspected: vpnSuspected, reason };
+    }
+
+    if (pathname === '/api/geo/billing-status' && method === 'GET') {
+      const geo = detectGeoAndVpn(req);
+      return sendJson(res, 200, {
+        ok: true,
+        country: geo.country,
+        currency: geo.currency,
+        vpn_suspected: geo.vpn_suspected,
+        warning_message: geo.vpn_suspected
+          ? 'Você está usando VPN, isso não é permitido. Volte ao uso normal da rede para que você possa continuar a utilizar o aplicativo de forma completa e plena.'
+          : '',
+        checkout_blocked_message: geo.vpn_suspected
+          ? 'Desligue o VPN para você conseguir concluir a compra.'
+          : ''
       });
     }
 
@@ -4475,6 +4517,15 @@ function expireStaleExclusiveAppointments(uid) {
 
       // --- Tracked Plan / Booster Pix Checkout (generates unique TXID + QR Code + tracks confirmation) ---
       if (pathname === '/api/plans/checkout' && method === 'POST') {
+        const geoCheck = detectGeoAndVpn(req);
+        if (geoCheck.vpn_suspected) {
+          return sendJson(res, 403, {
+            error: 'Desligue o VPN para você conseguir concluir a compra.',
+            vpn_blocked: true,
+            country: geoCheck.country,
+            currency: geoCheck.currency
+          });
+        }
         const body = await readJsonBody(req);
         const itemType = body.item_type === 'booster' ? 'booster' : 'plan';
         const itemId = cleanStr(body.item_id, 40);

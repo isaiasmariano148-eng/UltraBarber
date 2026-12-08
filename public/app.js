@@ -5682,7 +5682,8 @@
         _daySvcDateStr = bookedDate;
         if ($('daySvcDate')) $('daySvcDate').value = bookedDate;
         await refreshAll();
-        showToast(`📅 Horário marcado para ${info.clientLabel} em ${bookedDate.split('-').reverse().join('/')} às ${bookedHm}!`);
+        const avulsoNote = !info.serviceId ? ' Será reservado automaticamente 30 minutos para esse atendimento.' : '';
+        showToast(`📅 Horário marcado para ${info.clientLabel} em ${bookedDate.split('-').reverse().join('/')} às ${bookedHm}!${avulsoNote}`);
       } catch (err) {
         showToast(err.message || 'Erro ao confirmar marcação.', true);
       }

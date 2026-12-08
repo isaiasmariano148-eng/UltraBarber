@@ -147,6 +147,7 @@
     if ($('cpCancelDeadlineUnit')) $('cpCancelDeadlineUnit').value = cUnit;
     if ($('cpCancelHoursVal') && cUnit === 'hours') $('cpCancelHoursVal').value = String(Math.max(1, Math.min(10, cVal)));
     if ($('cpCancelDaysVal') && cUnit === 'days') $('cpCancelDaysVal').value = String(Math.max(1, Math.min(3, cVal)));
+    if ($('cpCancelShowToClient')) $('cpCancelShowToClient').checked = cpState.settings.cancel_show_to_client !== 0;
     if ($('cpCancelFeeEnabled')) $('cpCancelFeeEnabled').checked = cpState.settings.cancel_fee_enabled === 1;
     const fType = cpState.settings.cancel_fee_type === 'percent' ? 'percent' : 'fixed';
     if ($('cpCancelFeeType')) $('cpCancelFeeType').value = fType;
@@ -204,9 +205,23 @@
     const feeOn = Boolean($('cpCancelFeeEnabled')?.checked);
     $('cpCancelFeeBox')?.classList.toggle('hidden', !feeOn);
     const fType = $('cpCancelFeeType')?.value || 'fixed';
-    if ($('cpCancelFeeValLabel')) $('cpCancelFeeValLabel').textContent = fType === 'percent' ? 'Porcentagem da Taxa (%)' : 'Valor da Taxa (R$)';
+    const fixedBtn = $('btnCpFeeFixedToggle');
+    if (fixedBtn) {
+      const isFixed = fType === 'fixed';
+      fixedBtn.style.background = isFixed ? '#065f46' : 'rgba(255,255,255,0.06)';
+      fixedBtn.style.borderColor = isFixed ? '#10b981' : 'rgba(148,163,184,0.35)';
+      fixedBtn.style.color = isFixed ? '#ffffff' : '#cbd5e1';
+      fixedBtn.textContent = isFixed ? '✓ Valor Fixo (R$)' : 'Porcentagem (%) · Clique p/ Valor Fixo';
+    }
+    if ($('cpCancelFeeValLabel')) $('cpCancelFeeValLabel').textContent = fType === 'percent' ? 'Porcentagem sobre o serviço (%)' : 'Valor Fixo da Taxa (R$)';
     if ($('cpCancelFeeValue')) $('cpCancelFeeValue').placeholder = fType === 'percent' ? 'Ex: 20' : 'Ex: 15,00';
   }
+  $('btnCpFeeFixedToggle')?.addEventListener('click', () => {
+    const sel = $('cpCancelFeeType');
+    if (!sel) return;
+    sel.value = sel.value === 'fixed' ? 'percent' : 'fixed';
+    syncBookingPolicyUI();
+  });
 
   function computeMinAdvanceFromUI() {
     const preset = $('cpMinAdvancePreset')?.value || '30';
@@ -255,6 +270,7 @@
         cancel_deadline_value: cancelVal,
         cancel_notice_hours: cancelUnit === 'days' ? cancelVal * 24 : (cancelUnit === 'minutes' ? 1 : cancelVal),
         cancel_fee_enabled: feeOn,
+        cancel_show_to_client: $('cpCancelShowToClient')?.checked !== false,
         cancel_fee_type: feeType,
         cancel_fee_cents: feeCents,
         cancel_fee_pct: feePct,

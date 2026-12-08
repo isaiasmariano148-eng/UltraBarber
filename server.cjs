@@ -21,7 +21,7 @@ const {
 } = require('./license-guard.cjs');
 const os = require('node:os');
 
-const APP_VERSION = '6.8.2';
+const APP_VERSION = '6.8.3';
 const OWNER_FULL_MODE = process.env.UB_OWNER_FULL === '1';
 const SERVER_FINGERPRINT = crypto
   .createHash('sha256')
@@ -731,6 +731,7 @@ ensureColumn('shop_settings', 'cancel_fee_enabled', 'INTEGER NOT NULL DEFAULT 0'
 ensureColumn('shop_settings', 'cancel_fee_type', "TEXT NOT NULL DEFAULT 'fixed'");
 ensureColumn('shop_settings', 'cancel_fee_cents', 'INTEGER NOT NULL DEFAULT 0');
 ensureColumn('shop_settings', 'cancel_fee_pct', 'INTEGER NOT NULL DEFAULT 0');
+ensureColumn('shop_settings', 'cancel_show_to_client', 'INTEGER NOT NULL DEFAULT 1');
 ensureColumn('clients', 'allow_booking_without_prepay', 'INTEGER NOT NULL DEFAULT 0');
 
 db.exec(`
@@ -2063,6 +2064,7 @@ const server = http.createServer(async (req, res) => {
           cancel_fee_type: s.cancel_fee_type === 'percent' ? 'percent' : 'fixed',
           cancel_fee_cents: Math.max(0, toInt(s.cancel_fee_cents, 0)),
           cancel_fee_pct: Math.max(0, Math.min(100, toInt(s.cancel_fee_pct, 0))),
+          cancel_show_to_client: s.cancel_show_to_client !== 0,
           daily_booking_limit: getPlanDailyBookingCap(ownerRow.plan).maxPerDay,
           third_booking_requires_prepay: getPlanDailyBookingCap(ownerRow.plan).thirdRequiresPrepay,
           amenities
@@ -3397,10 +3399,11 @@ const server = http.createServer(async (req, res) => {
         const cancelFeeType = body.cancel_fee_type === 'percent' ? 'percent' : (body.cancel_fee_type === 'fixed' ? 'fixed' : ((cur && cur.cancel_fee_type) || 'fixed'));
         const cancelFeeCents = body.cancel_fee_cents !== undefined ? Math.max(0, toInt(body.cancel_fee_cents, 0)) : Math.max(0, toInt(cur && cur.cancel_fee_cents, 0));
         const cancelFeePct = body.cancel_fee_pct !== undefined ? Math.max(0, Math.min(100, toInt(body.cancel_fee_pct, 0))) : Math.max(0, Math.min(100, toInt(cur && cur.cancel_fee_pct, 0)));
+        const cancelShowToClient = body.cancel_show_to_client !== undefined ? (body.cancel_show_to_client ? 1 : 0) : ((cur && cur.cancel_show_to_client === 0) ? 0 : 1);
         const ts = nowIso();
         db.prepare(
-          `UPDATE shop_settings SET shop_name=?, phone=?, address=?, pix_key=?, pix_merchant_name=?, pix_city=?, loyalty_target=?, theme=?, open_hour=?, close_hour=?, logo_data_url=?, brand_highlight_color=?, owner_whatsapp=?, whatsapp_webhook_url=?, public_slug=?, amenities_json=?, show_unavailable_amenities=?, client_show_prices=?, client_prepay_enabled=?, client_prepay_required=?, cancel_notice_hours=?, min_advance_min=?, prepay_rule_mode=?, client_can_cancel=?, cancel_deadline_unit=?, cancel_deadline_value=?, cancel_fee_enabled=?, cancel_fee_type=?, cancel_fee_cents=?, cancel_fee_pct=?, client_can_pick_barber=?, card_gateway_provider=?, card_checkout_url=?, owner_is_barber=?, whatsapp_greeting_msg=?, profit_calc_basis=?, profit_deduct_commissions=?, updated_at=? WHERE uid=?`
-        ).run(shopName, phone, address, pixKey, pixMerchant, pixCity, loyaltyTarget, theme, openHour, closeHour, logoData, brandColor, ownerWa, waWebhook, publicSlug, amenitiesJson, showUnavailAm, clientShowPrices, clientPrepay, prepayRuleMode !== 'nenhum' ? 1 : 0, cancelNoticeHours, minAdvanceMin, prepayRuleMode, clientCanCancel, cancelDeadlineUnit, cancelDeadlineValue, cancelFeeEnabled, cancelFeeType, cancelFeeCents, cancelFeePct, clientCanPickBarber, cardProvider, cardUrl, ownerIsBarber, waGreeting, profitBasis, profitDeductComm, ts, uid);
+          `UPDATE shop_settings SET shop_name=?, phone=?, address=?, pix_key=?, pix_merchant_name=?, pix_city=?, loyalty_target=?, theme=?, open_hour=?, close_hour=?, logo_data_url=?, brand_highlight_color=?, owner_whatsapp=?, whatsapp_webhook_url=?, public_slug=?, amenities_json=?, show_unavailable_amenities=?, client_show_prices=?, client_prepay_enabled=?, client_prepay_required=?, cancel_notice_hours=?, min_advance_min=?, prepay_rule_mode=?, client_can_cancel=?, cancel_deadline_unit=?, cancel_deadline_value=?, cancel_fee_enabled=?, cancel_fee_type=?, cancel_fee_cents=?, cancel_fee_pct=?, cancel_show_to_client=?, client_can_pick_barber=?, card_gateway_provider=?, card_checkout_url=?, owner_is_barber=?, whatsapp_greeting_msg=?, profit_calc_basis=?, profit_deduct_commissions=?, updated_at=? WHERE uid=?`
+        ).run(shopName, phone, address, pixKey, pixMerchant, pixCity, loyaltyTarget, theme, openHour, closeHour, logoData, brandColor, ownerWa, waWebhook, publicSlug, amenitiesJson, showUnavailAm, clientShowPrices, clientPrepay, prepayRuleMode !== 'nenhum' ? 1 : 0, cancelNoticeHours, minAdvanceMin, prepayRuleMode, clientCanCancel, cancelDeadlineUnit, cancelDeadlineValue, cancelFeeEnabled, cancelFeeType, cancelFeeCents, cancelFeePct, cancelShowToClient, clientCanPickBarber, cardProvider, cardUrl, ownerIsBarber, waGreeting, profitBasis, profitDeductComm, ts, uid);
         db.prepare('UPDATE users SET shop_name = ? WHERE id = ?').run(shopName, uid);
         if (ownerIsBarber) {
           const hasOwnerBarber = db.prepare('SELECT id FROM barbers WHERE uid = ? AND lower(name) = lower(?) AND active = 1').get(uid, user.name);

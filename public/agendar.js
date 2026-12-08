@@ -124,6 +124,17 @@
     $('footerPayPills').innerHTML = (s.accepted_pay_methods || ['pix', 'dinheiro'])
       .map((m) => `<span class="pay-pill">${esc(payLabels[m] || m)}</span>`).join('');
 
+    const cancelWrap = $('footerCancelPolicyWrap');
+    const cancelTxtEl = $('footerCancelPolicyText');
+    if (cancelWrap && cancelTxtEl) {
+      if (s.cancel_show_to_client !== false) {
+        cancelTxtEl.textContent = buildCancelPolicyText();
+        cancelWrap.style.display = 'block';
+      } else {
+        cancelWrap.style.display = 'none';
+      }
+    }
+
     const units = state.units || [];
     if (units.length) {
       $('footerUnitsWrap').style.display = 'block';
@@ -363,14 +374,17 @@
     }
     const unit = s.cancel_deadline_unit || 'hours';
     const val = Number(s.cancel_deadline_value || s.cancel_notice_hours || 2);
-    const deadlineTxt = unit === 'days' ? `${val} dia(s)` : (unit === 'minutes' ? `${val} minutos` : `${val} hora(s)`);
+    const deadlineTxt = unit === 'days'
+      ? (val === 1 ? '1 dia' : `${val} dias`)
+      : (unit === 'minutes' ? `${val} minutos` : (val === 1 ? '1 hora' : `${val} horas`));
+    const baseMsg = `Cancelamentos deverão ser feitos com no máximo ${deadlineTxt} de antecedência.`;
     if (!s.cancel_fee_enabled) {
-      return `Você pode cancelar em até ${deadlineTxt} antes do horário de forma totalmente gratuita, sem pagar nenhuma taxa.`;
+      return `${baseMsg} Não há cobrança de taxa de cancelamento.`;
     }
-    const feeTxt = s.cancel_fee_type === 'percent'
-      ? `${Number(s.cancel_fee_pct || 0)}% do valor do serviço`
-      : brl(s.cancel_fee_cents || 0);
-    return `Cancelamento gratuito até ${deadlineTxt} antes do horário. Após esse prazo, incide taxa de ${feeTxt} (se não houver pagamento antecipado, a taxa fica vinculada ao seu nome e celular como débito na barbearia).`;
+    if (s.cancel_fee_type === 'percent') {
+      return `${baseMsg} Após isso, será cobrada uma taxa no valor de ${Number(s.cancel_fee_pct || 0)}% sobre o valor do serviço contratado.`;
+    }
+    return `${baseMsg} Após isso, será cobrada uma taxa fixa no valor de ${brl(s.cancel_fee_cents || 0)}.`;
   }
 
   async function refreshPrepayStatusForBooking() {

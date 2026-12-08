@@ -1270,18 +1270,25 @@
                     <input id="cpCancelNoticeHours" type="hidden" value="2">
                   </div>
                   <label class="split-check-label" style="display:inline-flex;align-items:center;gap:8px;font-size:0.82rem;cursor:pointer;margin:4px 0 6px;">
+                    <input id="cpCancelShowToClient" type="checkbox" checked>
+                    <span class="split-dot"></span>
+                    <span><strong>Informar ao cliente</strong> a política de cancelamento no rodapé da página de agendamento</span>
+                  </label>
+                  <label class="split-check-label" style="display:inline-flex;align-items:center;gap:8px;font-size:0.82rem;cursor:pointer;margin:4px 0 6px;">
                     <input id="cpCancelFeeEnabled" type="checkbox">
                     <span class="split-dot"></span>
                     <span><strong>Cobrar taxa de cancelamento</strong> se cancelar fora do prazo? (desmarcado = gratuito)</span>
                   </label>
-                  <div id="cpCancelFeeBox" class="form-row hidden" style="margin-bottom:4px;">
-                    <label class="field">Tipo da Taxa
-                      <select id="cpCancelFeeType">
+                  <div id="cpCancelFeeBox" class="form-row hidden" style="margin-bottom:4px;align-items:flex-end;">
+                    <div class="field" style="flex:0 0 auto;">
+                      <span style="font-size:0.78rem;margin-bottom:4px;">Modo da Taxa</span>
+                      <button type="button" id="btnCpFeeFixedToggle" class="btn btn-sm" style="min-width:140px;font-weight:800;">Valor Fixo (R$)</button>
+                      <select id="cpCancelFeeType" class="hidden">
                         <option value="fixed">Valor fixo (R$)</option>
                         <option value="percent">Porcentagem (%) sobre o serviço</option>
                       </select>
-                    </label>
-                    <label class="field"><span id="cpCancelFeeValLabel">Valor da Taxa (R$)</span>
+                    </div>
+                    <label class="field"><span id="cpCancelFeeValLabel">Valor Fixo da Taxa (R$)</span>
                       <input id="cpCancelFeeValue" type="text" inputmode="decimal" placeholder="Ex: 15,00" value="0,00">
                     </label>
                   </div>

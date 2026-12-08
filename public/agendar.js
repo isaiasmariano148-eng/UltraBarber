@@ -35,6 +35,8 @@
   };
 
   const urlParams = new URLSearchParams(window.location.search);
+  const waPrefillPhone = (urlParams.get('wa') || urlParams.get('phone') || urlParams.get('tel') || '').trim();
+  if (waPrefillPhone) state.booking.clientPhone = waPrefillPhone;
   const pathParts = window.location.pathname.split('/').filter(Boolean);
   const slugFromPath = pathParts[0] === 'agendar' && pathParts[1] ? decodeURIComponent(pathParts[1]) : '';
   const shopSlug = urlParams.get('slug') || urlParams.get('s') || slugFromPath || '';

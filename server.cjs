@@ -21,7 +21,7 @@ const {
 } = require('./license-guard.cjs');
 const os = require('node:os');
 
-const APP_VERSION = '6.9.0';
+const APP_VERSION = '6.9.1';
 const OWNER_FULL_MODE = process.env.UB_OWNER_FULL === '1';
 const SERVER_FINGERPRINT = crypto
   .createHash('sha256')
@@ -732,6 +732,7 @@ ensureColumn('shop_settings', 'cancel_fee_type', "TEXT NOT NULL DEFAULT 'fixed'"
 ensureColumn('shop_settings', 'cancel_fee_cents', 'INTEGER NOT NULL DEFAULT 0');
 ensureColumn('shop_settings', 'cancel_fee_pct', 'INTEGER NOT NULL DEFAULT 0');
 ensureColumn('shop_settings', 'cancel_show_to_client', 'INTEGER NOT NULL DEFAULT 1');
+ensureColumn('shop_settings', 'allow_basic_booking', 'INTEGER NOT NULL DEFAULT 1');
 ensureColumn('clients', 'allow_booking_without_prepay', 'INTEGER NOT NULL DEFAULT 0');
 
 db.exec(`
@@ -2065,6 +2066,7 @@ const server = http.createServer(async (req, res) => {
           cancel_fee_cents: Math.max(0, toInt(s.cancel_fee_cents, 0)),
           cancel_fee_pct: Math.max(0, Math.min(100, toInt(s.cancel_fee_pct, 0))),
           cancel_show_to_client: s.cancel_show_to_client !== 0,
+          allow_basic_booking: s.allow_basic_booking !== 0,
           daily_booking_limit: getPlanDailyBookingCap(ownerRow.plan).maxPerDay,
           third_booking_requires_prepay: getPlanDailyBookingCap(ownerRow.plan).thirdRequiresPrepay,
           amenities
@@ -3400,10 +3402,11 @@ const server = http.createServer(async (req, res) => {
         const cancelFeeCents = body.cancel_fee_cents !== undefined ? Math.max(0, toInt(body.cancel_fee_cents, 0)) : Math.max(0, toInt(cur && cur.cancel_fee_cents, 0));
         const cancelFeePct = body.cancel_fee_pct !== undefined ? Math.max(0, Math.min(100, toInt(body.cancel_fee_pct, 0))) : Math.max(0, Math.min(100, toInt(cur && cur.cancel_fee_pct, 0)));
         const cancelShowToClient = body.cancel_show_to_client !== undefined ? (body.cancel_show_to_client ? 1 : 0) : ((cur && cur.cancel_show_to_client === 0) ? 0 : 1);
+        const allowBasicBooking = body.allow_basic_booking !== undefined ? (body.allow_basic_booking ? 1 : 0) : ((cur && cur.allow_basic_booking === 0) ? 0 : 1);
         const ts = nowIso();
         db.prepare(
-          `UPDATE shop_settings SET shop_name=?, phone=?, address=?, pix_key=?, pix_merchant_name=?, pix_city=?, loyalty_target=?, theme=?, open_hour=?, close_hour=?, logo_data_url=?, brand_highlight_color=?, owner_whatsapp=?, whatsapp_webhook_url=?, public_slug=?, amenities_json=?, show_unavailable_amenities=?, client_show_prices=?, client_prepay_enabled=?, client_prepay_required=?, cancel_notice_hours=?, min_advance_min=?, prepay_rule_mode=?, client_can_cancel=?, cancel_deadline_unit=?, cancel_deadline_value=?, cancel_fee_enabled=?, cancel_fee_type=?, cancel_fee_cents=?, cancel_fee_pct=?, cancel_show_to_client=?, client_can_pick_barber=?, card_gateway_provider=?, card_checkout_url=?, owner_is_barber=?, whatsapp_greeting_msg=?, profit_calc_basis=?, profit_deduct_commissions=?, updated_at=? WHERE uid=?`
-        ).run(shopName, phone, address, pixKey, pixMerchant, pixCity, loyaltyTarget, theme, openHour, closeHour, logoData, brandColor, ownerWa, waWebhook, publicSlug, amenitiesJson, showUnavailAm, clientShowPrices, clientPrepay, prepayRuleMode !== 'nenhum' ? 1 : 0, cancelNoticeHours, minAdvanceMin, prepayRuleMode, clientCanCancel, cancelDeadlineUnit, cancelDeadlineValue, cancelFeeEnabled, cancelFeeType, cancelFeeCents, cancelFeePct, cancelShowToClient, clientCanPickBarber, cardProvider, cardUrl, ownerIsBarber, waGreeting, profitBasis, profitDeductComm, ts, uid);
+          `UPDATE shop_settings SET shop_name=?, phone=?, address=?, pix_key=?, pix_merchant_name=?, pix_city=?, loyalty_target=?, theme=?, open_hour=?, close_hour=?, logo_data_url=?, brand_highlight_color=?, owner_whatsapp=?, whatsapp_webhook_url=?, public_slug=?, amenities_json=?, show_unavailable_amenities=?, client_show_prices=?, client_prepay_enabled=?, client_prepay_required=?, cancel_notice_hours=?, min_advance_min=?, prepay_rule_mode=?, client_can_cancel=?, cancel_deadline_unit=?, cancel_deadline_value=?, cancel_fee_enabled=?, cancel_fee_type=?, cancel_fee_cents=?, cancel_fee_pct=?, cancel_show_to_client=?, allow_basic_booking=?, client_can_pick_barber=?, card_gateway_provider=?, card_checkout_url=?, owner_is_barber=?, whatsapp_greeting_msg=?, profit_calc_basis=?, profit_deduct_commissions=?, updated_at=? WHERE uid=?`
+        ).run(shopName, phone, address, pixKey, pixMerchant, pixCity, loyaltyTarget, theme, openHour, closeHour, logoData, brandColor, ownerWa, waWebhook, publicSlug, amenitiesJson, showUnavailAm, clientShowPrices, clientPrepay, prepayRuleMode !== 'nenhum' ? 1 : 0, cancelNoticeHours, minAdvanceMin, prepayRuleMode, clientCanCancel, cancelDeadlineUnit, cancelDeadlineValue, cancelFeeEnabled, cancelFeeType, cancelFeeCents, cancelFeePct, cancelShowToClient, allowBasicBooking, clientCanPickBarber, cardProvider, cardUrl, ownerIsBarber, waGreeting, profitBasis, profitDeductComm, ts, uid);
         db.prepare('UPDATE users SET shop_name = ? WHERE id = ?').run(shopName, uid);
         if (ownerIsBarber) {
           const hasOwnerBarber = db.prepare('SELECT id FROM barbers WHERE uid = ? AND lower(name) = lower(?) AND active = 1').get(uid, user.name);
@@ -4233,10 +4236,12 @@ function expireStaleExclusiveAppointments(uid) {
           }
         }
 
-        const durationMin = Math.max(5, toInt(body.duration_min, service.duration_min));
-        const priceCents = body.price_cents !== undefined ? Math.max(0, toInt(body.price_cents, service.price_cents)) : service.price_cents;
+        const resolvedBarberId = Number(barber.id);
+        const resolvedServiceId = Number(service.id);
+        const durationMin = Math.max(5, toInt(body.duration_min, service.duration_min || 30));
+        const priceCents = body.price_cents !== undefined ? Math.max(0, toInt(body.price_cents, service.price_cents || 0)) : (Number(service.price_cents) || 0);
         if (!isExclusive) {
-          const conflict = hasBarberConflict(uid, barberId, startMs, startMs + durationMin * 60000);
+          const conflict = hasBarberConflict(uid, resolvedBarberId, startMs, startMs + durationMin * 60000);
           if (conflict.conflict) {
             return sendJson(res, 409, {
               error: conflict.type === 'block' ? `Horário bloqueado para ${barber.name}: ${conflict.reason}.` : `Conflito de horário: ${barber.name} já tem atendimento nesse intervalo.`,
@@ -4251,7 +4256,7 @@ function expireStaleExclusiveAppointments(uid) {
             `INSERT INTO appointments (uid, barber_id, client_id, client_label, client_phone, service_id, scheduled_at, duration_min, price_cents, commission_pct, status, is_exclusive, booked_via, notes, created_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
           )
-          .run(uid, barberId, clientId, clientLabel, clientPhone, serviceId, scheduledAt, durationMin, priceCents, barber.commission_pct, initialStatus, isExclusive ? 1 : 0, bookedVia, cleanStr(body.notes, 200), nowIso());
+          .run(uid, resolvedBarberId, clientId, clientLabel || 'Cliente Avulso', clientPhone || '', resolvedServiceId, scheduledAt, durationMin, priceCents, Number(barber.commission_pct ?? 50), initialStatus, isExclusive ? 1 : 0, bookedVia, cleanStr(body.notes || '', 200), nowIso());
         dispatchOptionalWhatsappWebhook(uid, 'appointment_created', { barber: barber.name, client: clientLabel, service: service.name, scheduled_at: scheduledAt, is_exclusive: isExclusive });
         return sendJson(res, 201, { ok: true, appointment: db.prepare('SELECT * FROM appointments WHERE id = ?').get(Number(info.lastInsertRowid)) });
       }
@@ -5095,7 +5100,13 @@ function expireStaleExclusiveAppointments(uid) {
     return sendJson(res, 405, { error: 'METHOD_NOT_ALLOWED' });
   } catch (err) {
     const status = err && err.status ? err.status : 500;
-    return sendJson(res, status, { error: err.message || 'INTERNAL_SERVER_ERROR' });
+    const rawMsg = String((err && err.message) || 'INTERNAL_SERVER_ERROR');
+    if (/NOT NULL constraint failed|FOREIGN KEY constraint failed|SQLITE_CONSTRAINT/i.test(rawMsg)) {
+      return sendJson(res, 400, {
+        error: 'Faltam dados obrigatórios para concluir esta ação. Verifique se o nome do cliente, o profissional e o horário estão preenchidos corretamente e tente novamente.'
+      });
+    }
+    return sendJson(res, status, { error: rawMsg });
   }
 });
 

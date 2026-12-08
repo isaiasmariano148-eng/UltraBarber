@@ -172,6 +172,7 @@
         : formatCentsInput(cpState.settings.cancel_fee_cents || 0);
     }
     syncBookingPolicyUI();
+    if ($('cpAllowBasicBooking')) $('cpAllowBasicBooking').checked = cpState.settings.allow_basic_booking !== 0;
     if ($('cpClientCanPickBarber')) $('cpClientCanPickBarber').checked = cpState.settings.client_can_pick_barber !== 0;
     if ($('cpCardProvider')) $('cpCardProvider').value = cpState.settings.card_gateway_provider || '';
     if ($('cpCardCheckoutUrl')) $('cpCardCheckoutUrl').value = cpState.settings.card_checkout_url || '';
@@ -286,6 +287,7 @@
         cancel_notice_hours: cancelUnit === 'days' ? cancelVal * 24 : (cancelUnit === 'minutes' ? 1 : cancelVal),
         cancel_fee_enabled: feeOn,
         cancel_show_to_client: $('cpCancelShowToClient')?.checked !== false,
+        allow_basic_booking: $('cpAllowBasicBooking')?.checked !== false,
         cancel_fee_type: feeType,
         cancel_fee_cents: feeCents,
         cancel_fee_pct: feePct,

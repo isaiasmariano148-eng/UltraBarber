@@ -3244,8 +3244,18 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, { ok: true, redeemed_points: target, client: db.prepare('SELECT * FROM clients WHERE id = ?').get(cid) });
       }
 
+const EXCLUSIVE_TTL_MS = 3 * 24 * 60 * 60 * 1000; // 3 days validity for active exclusive service
+
+function expireStaleExclusiveAppointments(uid) {
+  const cutoffIso = new Date(Date.now() - EXCLUSIVE_TTL_MS).toISOString();
+  db.prepare(
+    "UPDATE appointments SET status = 'cancelado', cancel_reason = 'Expirado automaticamente após 3 dias (sem entrada em caixa)', canceled_at = ? WHERE uid = ? AND is_exclusive = 1 AND status = 'em_execucao' AND created_at < ?"
+  ).run(nowIso(), uid, cutoffIso);
+}
+
       // --- APPOINTMENTS (supports registered OR walk-in/avulso client!) ---
       if (pathname === '/api/appointments' && method === 'GET') {
+        expireStaleExclusiveAppointments(uid);
         const dateFilter = cleanStr(parsedUrl.searchParams.get('date') || '', 10);
         const barberFilter = toInt(parsedUrl.searchParams.get('barber_id'), 0);
         let sql = `
@@ -3271,8 +3281,11 @@ const server = http.createServer(async (req, res) => {
         const enriched = rows.map((r) => {
           const dtHuman = r.scheduled_at.replace('T', ' às ');
           const msg = `Olá ${r.client_name}! Confirmando seu horário de ${r.service_name} com ${r.barber_name} na ${shopLabel} em ${dtHuman}. Te esperamos!`;
+          const exCreatedMs = r.is_exclusive ? Date.parse(r.created_at || '') : NaN;
+          const exclusiveExpiresAt = Number.isFinite(exCreatedMs) ? new Date(exCreatedMs + EXCLUSIVE_TTL_MS).toISOString() : null;
           return {
             ...r,
+            exclusive_expires_at: exclusiveExpiresAt,
             client_phone: r.resolved_phone,
             whatsapp_url: formatWaLink(r.resolved_phone, msg),
             owner_alert_url: settings && settings.owner_whatsapp
@@ -3323,6 +3336,7 @@ const server = http.createServer(async (req, res) => {
             });
           }
         } else {
+          expireStaleExclusiveAppointments(uid);
           // Strict 1-at-a-time exclusive rule
           const activeExclusive = db
             .prepare("SELECT id, client_label FROM appointments WHERE uid = ? AND is_exclusive = 1 AND status = 'em_execucao' LIMIT 1")

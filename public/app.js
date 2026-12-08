@@ -198,6 +198,8 @@
   });
   $('registerForm').addEventListener('submit', async (e) => {
     e.preventDefault();
+    const submitBtn = $('registerForm').querySelector('button[type="submit"]');
+    if (submitBtn) submitBtn.disabled = true;
     try {
       const res = await api('/api/auth/register', {
         method: 'POST',
@@ -209,10 +211,19 @@
           owner_is_barber: $('regOwnerIsBarber')?.checked !== false
         })
       });
+      $('registerForm').reset();
+      $('registerForm').classList.add('hidden');
+      $('authView').classList.add('hidden');
+      $('appView').classList.remove('hidden');
+      $('btnLogout').classList.remove('hidden');
       await boot();
-      const codeMsg = res?.shop_access_code ? ` Seu Código de Gerente: ${res.shop_access_code}` : '';
-      showToast('Conta de Gerente criada com 15 dias grátis completos!' + codeMsg);
-    } catch (err) { showToast(err.message); }
+      const codeMsg = res?.shop_access_code ? ` Seu Código Único de Gerente: ${res.shop_access_code}` : '';
+      showToast('Conta de Gerente criada com sucesso! 15 dias grátis completos.' + codeMsg);
+    } catch (err) {
+      showToast(err.message);
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
+    }
   });
   $('btnLogout').addEventListener('click', async () => {
     await api('/api/auth/logout', { method: 'POST' }).catch(() => {});
@@ -464,7 +475,22 @@
         }).join('')
       : `<div class="muted">Nenhum registro encontrado em "${esc(filterVal)}".</div>`;
   }
-  $('lastServicesFilter')?.addEventListener('change', renderSales);
+  $('lastServicesFilter')?.addEventListener('change', () => {
+    renderSales();
+    const listEl = $('salesList');
+    if (listEl && listEl.classList.contains('hidden')) {
+      listEl.classList.remove('hidden');
+      $('btnToggleLastServicesEye')?.setAttribute('aria-pressed', 'true');
+    }
+  });
+  $('btnToggleLastServicesEye')?.addEventListener('click', () => {
+    const listEl = $('salesList');
+    const btn = $('btnToggleLastServicesEye');
+    if (!listEl) return;
+    const willShow = listEl.classList.contains('hidden');
+    listEl.classList.toggle('hidden', !willShow);
+    if (btn) btn.setAttribute('aria-pressed', willShow ? 'true' : 'false');
+  });
 
   function renderAppointments() {
     const sorted = [...(state.appointments || [])].sort(
@@ -1373,30 +1399,41 @@
 
   // --- Boot ---
   async function boot() {
+    let me;
     try {
-      const me = await api('/api/auth/me');
-      if (me.authenticated && me.user) {
-        state.user = me.user;
-        state.settings = me.settings;
-        state.license = me.license;
-        state.update = me.update;
-        $('authView').classList.add('hidden');
-        $('appView').classList.remove('hidden');
-        $('btnLogout').classList.remove('hidden');
+      me = await api('/api/auth/me');
+    } catch {
+      $('authView').classList.remove('hidden');
+      $('appView').classList.add('hidden');
+      $('btnLogout').classList.add('hidden');
+      return;
+    }
+    if (me && me.authenticated && me.user) {
+      state.user = me.user;
+      state.settings = me.settings;
+      state.license = me.license;
+      state.update = me.update;
+      $('authView').classList.add('hidden');
+      $('registerForm')?.classList.add('hidden');
+      $('appView').classList.remove('hidden');
+      $('btnLogout').classList.remove('hidden');
+      try {
         const now = new Date();
         const pad = (n) => String(n).padStart(2, '0');
-        if (!$('apptDateTime').value) $('apptDateTime').value = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(Math.min(20, now.getHours() + 1))}:00`;
+        if ($('apptDateTime') && !$('apptDateTime').value) {
+          $('apptDateTime').value = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(Math.min(20, now.getHours() + 1))}:00`;
+        }
         applyBrandHeader();
         fillSettingsForm();
         await refreshAll();
         updateModularQuote();
-      } else {
-        $('authView').classList.remove('hidden');
-        $('appView').classList.add('hidden');
-        $('btnLogout').classList.add('hidden');
+      } catch (err) {
+        console.error('Post-login refresh error:', err);
       }
-    } catch {
+    } else {
       $('authView').classList.remove('hidden');
+      $('appView').classList.add('hidden');
+      $('btnLogout').classList.add('hidden');
     }
   }
 
@@ -4490,9 +4527,22 @@
   function openFinishDayServiceModalV32(ap) {
     if (!$('detailModalTitle') || !$('detailModalBody')) return;
     let extraItems = [];
-    const baseCents = Number(ap.service_price_cents || 4500);
+    let finDiscountOn = false;
+    let finDiscountType = 'percent';
+    let finDiscountRaw = '';
+    const baseCents = Number(ap.price_cents || ap.service_price_cents || 4500);
+    function computeFinishTotals() {
+      const subtotal = baseCents + extraItems.reduce((s, x) => s + x.price_cents, 0);
+      let disc = 0;
+      if (finDiscountOn) {
+        const num = Number(String(finDiscountRaw || '0').replace(',', '.')) || 0;
+        if (finDiscountType === 'percent') disc = Math.round(subtotal * Math.max(0, Math.min(100, num)) / 100);
+        else disc = Math.min(subtotal, Math.max(0, Math.round(num * 100)));
+      }
+      return { subtotal, disc, totalCents: Math.max(0, subtotal - disc) };
+    }
     function renderFinishBody() {
-      const totalCents = baseCents + extraItems.reduce((s, x) => s + x.price_cents, 0);
+      const { subtotal, disc, totalCents } = computeFinishTotals();
       const svcOpts = (state.services || []).map((s) => `<option value="svc:${s.id}:${s.price_cents}:${esc(s.name)}">Serviço: ${esc(s.name)} (${fmtMoney(s.price_cents)})</option>`).join('');
       const prodOpts = (state.stock || []).map((p) => `<option value="prod:${p.id}:${p.sale_cents}:${esc(p.name)}">Produto: ${esc(p.name)} (${fmtMoney(p.sale_cents)})</option>`).join('');
       $('detailModalTitle').textContent = `✅ Finalizar Atendimento — ${ap.client_name}`;
@@ -4501,7 +4551,8 @@
           <div><strong>Cliente:</strong> ${esc(ap.client_name)} · <strong>Barbeiro:</strong> ${esc(ap.barber_name || 'Barbeiro')}</div>
           <div><strong>Serviço previsto:</strong> ${esc(ap.service_name || 'Atendimento')} (${fmtMoney(baseCents)})</div>
           ${extraItems.length ? `<div style="margin-top:6px;"><strong>Extras adicionados:</strong> ${extraItems.map((x, idx) => `<span class="badge">${esc(x.name)} (${fmtMoney(x.price_cents)}) <button type="button" data-rm-extra="${idx}" style="background:none;border:0;color:#fca5a5;cursor:pointer;">✕</button></span>`).join(' ')}</div>` : ''}
-          <div style="font-size:1.18rem;font-weight:900;color:#fde047;margin-top:8px;">Total a Receber: ${fmtMoney(totalCents)}</div>
+          ${disc > 0 ? `<div style="color:#6ee7b7;font-size:0.8rem;margin-top:4px;">Subtotal: ${fmtMoney(subtotal)} · Desconto: -${fmtMoney(disc)}</div>` : ''}
+          <div style="font-size:1.18rem;font-weight:900;color:#fde047;margin-top:6px;">Total a Receber: ${fmtMoney(totalCents)}</div>
         </div>
         <div style="padding:10px;border-radius:10px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1);margin-bottom:10px;">
           <div style="font-size:0.8rem;font-weight:700;margin-bottom:6px;">Adicionar mais serviços ou produtos?</div>
@@ -4509,6 +4560,26 @@
             <select id="finExtraSelect" style="flex:1;"><option value="">Selecione um serviço ou produto extra...</option>${svcOpts}${prodOpts}</select>
             <button id="btnAddFinExtra" type="button" class="btn btn-sm btn-primary">+ Adicionar</button>
           </div>
+        </div>
+        <div style="padding:9px 10px;border-radius:10px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.09);margin-bottom:10px;">
+          <label class="split-check-label" style="display:inline-flex;align-items:center;gap:8px;font-size:0.82rem;cursor:pointer;">
+            <input id="finDiscountToggle" type="checkbox" ${finDiscountOn ? 'checked' : ''}>
+            <span class="split-dot"></span>
+            <span><strong>Aplicar desconto?</strong> (opcional)</span>
+          </label>
+          ${finDiscountOn ? `
+            <div class="form-row" style="margin-top:8px;margin-bottom:0;">
+              <label class="field">Tipo
+                <select id="finDiscountTypeSel">
+                  <option value="percent" ${finDiscountType === 'percent' ? 'selected' : ''}>Porcentagem (%)</option>
+                  <option value="fixed" ${finDiscountType === 'fixed' ? 'selected' : ''}>Valor fixo (R$)</option>
+                </select>
+              </label>
+              <label class="field">${finDiscountType === 'percent' ? 'Desconto (%)' : 'Desconto (R$)'}
+                <input id="finDiscountValInp" type="text" inputmode="decimal" placeholder="${finDiscountType === 'percent' ? 'Ex: 10' : 'Ex: 5,00'}" value="${esc(finDiscountRaw)}">
+              </label>
+            </div>
+          ` : ''}
         </div>
         <label class="field" style="margin-bottom:12px;">Forma de Pagamento / Recebimento
           <select id="finPayMethod">
@@ -4523,6 +4594,10 @@
           <button id="btnConfirmFinishSvc" type="button" class="btn btn-primary" style="flex:1;">✓ Concluir Serviço e Receber</button>
           <button type="button" class="btn" data-close="modalDetail">Voltar / Editar</button>
         </div>`;
+      $('finDiscountToggle')?.addEventListener('change', (ev) => { finDiscountOn = ev.target.checked; renderFinishBody(); });
+      $('finDiscountTypeSel')?.addEventListener('change', (ev) => { finDiscountType = ev.target.value; renderFinishBody(); });
+      $('finDiscountValInp')?.addEventListener('input', (ev) => { finDiscountRaw = ev.target.value; });
+      $('finDiscountValInp')?.addEventListener('blur', renderFinishBody);
       $('btnAddFinExtra')?.addEventListener('click', () => {
         const val = $('finExtraSelect')?.value || '';
         if (!val) return;
@@ -4534,18 +4609,19 @@
         b.addEventListener('click', () => { extraItems.splice(Number(b.dataset.rmExtra), 1); renderFinishBody(); });
       });
       $('btnConfirmFinishSvc')?.addEventListener('click', async () => {
+        const { disc: finalDisc, totalCents: finalTotal } = computeFinishTotals();
         const payVal = $('finPayMethod')?.value || 'pix';
         const isFiado = payVal === 'fiado';
         const confirmed = await showUbMiniDialog({
           title: `Confirmar — ${ap.client_name}`,
-          message: `Deseja concluir o atendimento de ${ap.client_name} no valor de ${fmtMoney(totalCents)} (${isFiado ? 'Fiado / Pendente' : payVal.toUpperCase()})?`,
+          message: `Deseja concluir o atendimento de ${ap.client_name} no valor de ${fmtMoney(finalTotal)}${finalDisc > 0 ? ` (desconto ${fmtMoney(finalDisc)})` : ''} (${isFiado ? 'Fiado / Pendente' : payVal.toUpperCase()})?`,
           confirmText: '✓ Confirmar',
           cancelText: 'Voltar e Editar'
         });
         if (!confirmed) return;
         try {
           if (!ap._demo && ap.id > 0) {
-            const items = [{ item_type: 'service', ref_id: ap.service_id || 0, name: ap.service_name || 'Serviço', qty: 1, unit_cents: baseCents }];
+            const items = [{ item_type: 'service', ref_id: ap.service_id || 0, name: ap.service_name || 'Serviço', qty: 1, unit_cents: Math.max(0, baseCents - finalDisc) }];
             extraItems.forEach((x) => items.push({ item_type: x.kind === 'prod' ? 'product' : 'service', ref_id: x.id || 0, name: x.name, qty: 1, unit_cents: x.price_cents }));
             await api('/api/sales', {
               method: 'POST',
@@ -4555,6 +4631,7 @@
                 client_label: ap.client_name,
                 payment_method: isFiado ? 'pix' : payVal,
                 payment_status: isFiado ? 'pendente' : 'pago',
+                notes: finalDisc > 0 ? `Desconto aplicado: ${fmtMoney(finalDisc)}` : '',
                 items
               })
             });
@@ -4736,7 +4813,10 @@
       const st = String(a.status || 'agendado').toLowerCase();
       return st !== 'concluido' && st !== 'cancelado';
     });
-    const realDay = allAppts.filter((a) => String(a.scheduled_at || '').startsWith(_daySvcDateStr));
+    const realDay = allAppts.filter((a) => {
+      const isActiveExclusive = Number(a.is_exclusive) === 1 && String(a.status || '').toLowerCase() === 'em_execucao';
+      return isActiveExclusive || String(a.scheduled_at || '').startsWith(_daySvcDateStr);
+    });
     const realDayActive = realDay.filter((a) => { const st = String(a.status || 'agendado').toLowerCase(); return st !== 'concluido' && st !== 'cancelado'; });
     if (v21OwnerDesktopBypass && !realOpenAll.length && !_demoQueueCache) _demoQueueCache = getDemoDayQueueV32();
     const demoDay = (_demoQueueCache || []).filter((a) => String(a.scheduled_at || '').startsWith(_daySvcDateStr));
@@ -4760,7 +4840,13 @@
       return st !== 'concluido' && st !== 'cancelado';
     });
     if (q) filtered = filtered.filter((a) => `${a.client_name} ${a.barber_name} ${a.service_name} ${a.cancel_reason || ''}`.toLowerCase().includes(q));
-    filtered.sort((a, b) => String(a.scheduled_at || '').localeCompare(String(b.scheduled_at || '')) || (Number(a.id) - Number(b.id)));
+    // Exclusive active appointment ALWAYS comes 1st; remaining follow strict chronological order!
+    filtered.sort((a, b) => {
+      const aEx = (Number(a.is_exclusive) === 1 && String(a.status || '').toLowerCase() === 'em_execucao') ? 0 : 1;
+      const bEx = (Number(b.is_exclusive) === 1 && String(b.status || '').toLowerCase() === 'em_execucao') ? 0 : 1;
+      if (aEx !== bEx) return aEx - bEx;
+      return String(a.scheduled_at || '').localeCompare(String(b.scheduled_at || '')) || (Number(a.id) - Number(b.id));
+    });
 
     const now = new Date();
     const pad2 = (n) => String(n).padStart(2, '0');
@@ -4812,11 +4898,23 @@
         pill = '<span class="nx-status-pill queued">● Em Espera</span>';
       }
       const ins = getClientInsignia(a.client_total_visits || 0);
+      const isExclActive = Number(a.is_exclusive) === 1 && st === 'em_execucao';
+      let exclCountdownHtml = '';
+      if (isExclActive) {
+        const expMs = a.exclusive_expires_at ? Date.parse(a.exclusive_expires_at) : (Date.parse(a.created_at || '') + 3 * 86400000);
+        const remMs = Number.isFinite(expMs) ? Math.max(0, expMs - Date.now()) : (3 * 86400000);
+        const remD = Math.floor(remMs / 86400000);
+        const remH = Math.floor((remMs % 86400000) / 3600000);
+        const remM = Math.floor((remMs % 3600000) / 60000);
+        exclCountdownHtml = `<div style="font-size:0.72rem;color:#fde68a;margin-top:3px;">⏳ Válido por <strong>${remD}d ${remH}h ${remM}m</strong> (expira em 3 dias sem entrar em caixa)</div>`;
+      }
+      const timeLabelHtml = isExclActive ? '★ Sem horário fixo (1º Lugar)' : `📅 ${esc(slot.dateBr)} · ${esc(slot.hm)}–${esc(slot.endHm)}`;
       return `<div class="nx-svc-card ${cardCls}">
-        <div class="nx-svc-top">${pill}<span class="nx-svc-time">📅 ${esc(slot.dateBr)} · ${esc(slot.hm)}–${esc(slot.endHm)}</span></div>
+        <div class="nx-svc-top">${pill}<span class="nx-svc-time">${timeLabelHtml}</span></div>
         <div class="nx-svc-client">${esc(a.client_name || 'Cliente')} <span class="client-insignia ${ins.cls}">${ins.label}</span></div>
         <div class="nx-svc-meta">
           <div>✂ <strong>${esc(a.service_name || 'Serviço a definir')}</strong> · ${esc(a.barber_name || 'Barbeiro')}</div>
+          ${exclCountdownHtml}
           ${st === 'cancelado' && a.cancel_reason ? `<div style="color:#fca5a5;margin-top:3px;">Motivo: <strong>${esc(a.cancel_reason)}</strong></div>` : ''}
         </div>
         ${listPrefix === 'over' || _daySvcTab === 'active' ? `<div class="nx-svc-actions">

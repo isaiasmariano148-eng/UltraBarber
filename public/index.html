@@ -60,7 +60,7 @@
       <div class="ub-wordmark-wrap">
         <div class="ub-brand-row">
           <span class="ub-barber-title" id="ubBarberWordmark">
-            <span class="ub-b-wrap"><span class="ub-santa-hat hidden" id="ubSantaHat" aria-hidden="true"></span>B</span>arber
+            <span class="ub-b-wrap"><span class="ub-santa-hat hidden" id="ubSantaHat" aria-hidden="true"></span>U</span>ltraBarber
             <canvas id="ubSnowCanvas" class="ub-snow-canvas hidden" width="150" height="46" aria-hidden="true"></canvas>
           </span>
           <span id="ubPlanBadge" class="ub-plan-badge is-free">FREE</span>
@@ -268,256 +268,14 @@
       </div>
     </nav>
 
-    <!-- TAB: VENDA / COMANDA RAPIDA (MULTI-ITEM) -->
+    <!-- TAB: SERVIÇOS & ATENDIMENTOS (1º Atendimentos do Dia -> 2º Concluídos -> 3º Novo Serviço -> 4º Últimos Serviços) -->
     <section id="panel-comanda" class="tab-panel">
-      <div class="grid-2">
-        <div class="card">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
-            <h2 style="margin:0;">Novo Serviço / Atendimento</h2>
-            <button id="btnDemoSeed" class="btn btn-sm" type="button">Popular Demo</button>
-          </div>
-          <!-- 1. Profissional (Barbeiro) — Combobox escuro próprio sem balão branco -->
-          <div class="form-row">
-            <label class="field">Profissional (Barbeiro)
-              <div class="ub-combo" data-combo="barber">
-                <input id="saleBarberSearch" type="text" autocomplete="off" placeholder="Clique ou digite nº / iniciais...">
-                <button type="button" class="ub-combo-arrow" data-combo-toggle="barber" aria-label="Abrir lista de barbeiros">▾</button>
-                <div class="ub-combo-menu hidden" id="comboMenuBarber"></div>
-              </div>
-              <select id="saleBarberSelect" class="hidden"></select>
-            </label>
-            <label class="field">Barbeiro Avulso (só em "Outros")
-              <input id="saleBarberCode" type="text" placeholder="Destrava ao escolher Outros" disabled>
-            </label>
-          </div>
-          <!-- 2. Cliente — Combobox escuro próprio -->
-          <div class="form-row">
-            <label class="field">Cliente
-              <div class="ub-combo" data-combo="client">
-                <input id="saleClientSearch" type="text" autocomplete="off" placeholder="Pesquisar cliente ou Avulso...">
-                <button type="button" class="ub-combo-arrow" data-combo-toggle="client" aria-label="Abrir lista de clientes">▾</button>
-                <div class="ub-combo-menu hidden" id="comboMenuClient"></div>
-              </div>
-              <select id="saleClientSelect" class="hidden"><option value="">Cliente Avulso</option></select>
-            </label>
-            <label class="field">Nome do Cliente Avulso (opcional)
-              <input id="saleClientLabel" type="text" placeholder="Destrava em Cliente Avulso" disabled>
-            </label>
-          </div>
-
-          <!-- 3. Serviços e Produtos (Comboboxes escuros próprios) -->
-          <div class="comanda-split-lists">
-            <div>
-              <div class="comanda-list-title">Serviços</div>
-              <div class="comanda-quick-pick">
-                <div class="ub-combo" data-combo="service" style="flex:1;">
-                  <input id="serviceComboInput" type="text" autocomplete="off" placeholder="Pesquisar serviço ou Outros...">
-                  <button type="button" class="ub-combo-arrow" data-combo-toggle="service" aria-label="Abrir serviços">▾</button>
-                  <div class="ub-combo-menu hidden" id="comboMenuService"></div>
-                </div>
-              </div>
-              <div id="customServiceRow" class="custom-item-row hidden">
-                <input id="customSvcName" type="text" placeholder="Serviço personalizado">
-                <input id="customSvcPrice" type="text" inputmode="decimal" placeholder="Valor R$" style="width:92px;">
-                <button id="btnConfirmCustomSvc" class="btn btn-sm btn-primary" type="button">OK</button>
-              </div>
-            </div>
-
-            <div>
-              <div class="comanda-list-title">Produtos</div>
-              <div class="comanda-quick-pick">
-                <div class="ub-combo" data-combo="product" style="flex:1;">
-                  <input id="productComboInput" type="text" autocomplete="off" placeholder="Pesquisar produto ou Outros...">
-                  <button type="button" class="ub-combo-arrow" data-combo-toggle="product" aria-label="Abrir produtos">▾</button>
-                  <div class="ub-combo-menu hidden" id="comboMenuProduct"></div>
-                </div>
-              </div>
-              <div id="customProductRow" class="custom-item-row hidden">
-                <input id="customProdName" type="text" placeholder="Produto personalizado">
-                <input id="customProdPrice" type="text" inputmode="decimal" placeholder="Valor R$" style="width:92px;">
-                <button id="btnConfirmCustomProd" class="btn btn-sm btn-primary" type="button">OK</button>
-              </div>
-            </div>
-          </div>
-          <div id="quickServicesChips" class="hidden"></div>
-          <div id="quickProductsChips" class="hidden"></div>
-
-          <!-- 4. Modo de Execução: Atendimento Exclusivo (Agora) ou Marcar Horário -->
-          <div style="margin-top:12px;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.1);">
-            <label class="field" style="margin-bottom:8px;">Tipo de Atendimento
-              <select id="comandaModeSelect">
-                <option value="exclusivo">⚡ Atendimento Exclusivo (Agora — Em Execução)</option>
-                <option value="agendar">📅 Marcar Horário (Calendário e Horários Disponíveis)</option>
-              </select>
-            </label>
-
-            <div id="comandaExclusiveBox">
-              <div class="muted" style="font-size:0.74rem;margin-bottom:8px;">Inicia o atendimento imediatamente em execução usando o barbeiro, cliente e serviço selecionados acima (1 exclusivo ativo por vez, sem tempo mínimo de antecedência).</div>
-              <button id="btnComandaStartExclusive" type="button" class="btn btn-primary" style="width:100%;">⚡ Iniciar Atendimento Exclusivo Agora</button>
-            </div>
-
-            <div id="comandaScheduleBox" class="hidden">
-              <div class="muted" style="font-size:0.74rem;margin-bottom:6px;">Escolha o dia e o horário livre (datas e horários passados bloqueados, respeitando a antecedência mínima):</div>
-              <div id="comandaDayPills" style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:8px;"></div>
-              <div class="form-row" style="margin-bottom:8px;">
-                <label class="field">Data
-                  <input id="comandaSchedDate" type="date">
-                </label>
-                <label class="field">Horário Selecionado
-                  <input id="comandaSchedTimeDisplay" type="text" readonly placeholder="Clique em um horário abaixo">
-                </label>
-              </div>
-              <div id="comandaSlotsGrid" class="cal-slots-grid" style="margin-bottom:8px;"></div>
-              <button id="btnComandaConfirmSchedule" type="button" class="btn btn-primary" style="width:100%;" disabled>📅 Confirmar Marcação no Horário</button>
-            </div>
-          </div>
-        </div>
-
-        <div class="card">
-          <h2>Itens do Serviço &amp; Pagamento</h2>
-          <div id="cartItemsList" class="list" style="margin-bottom:10px;">
-            <div class="muted">Escolha serviços ou produtos ao lado para adicionar diretamente ao atendimento.</div>
-          </div>
-
-          <!-- Desconto (oculta o campo quando Sem desconto; trava % em 0-100 e R$ no total) -->
-          <div class="discount-box">
-            <div class="discount-head">
-              <strong>Desconto</strong>
-              <select id="discountScope" class="hidden" style="width:auto;padding:4px 8px;font-size:0.78rem;">
-                <option value="total">No serviço inteiro</option>
-              </select>
-            </div>
-            <div class="form-row" style="margin-bottom:0;">
-              <label class="field">Aplicação
-                <select id="discountType">
-                  <option value="none">Sem desconto</option>
-                  <option value="percent">Porcentagem (0% a 100%)</option>
-                  <option value="fixed">Valor fixo (R$)</option>
-                </select>
-              </label>
-              <label id="discountValWrap" class="field hidden">Valor do Desconto
-                <div style="display:flex;gap:6px;">
-                  <input id="discountValue" type="text" inputmode="decimal" value="" placeholder="Ex: 10" style="flex:1;min-width:0;">
-                  <button id="btnConfirmDiscount" class="btn btn-sm btn-primary" type="button">✓ Aplicar</button>
-                </div>
-              </label>
-            </div>
-          </div>
-
-          <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:10px;background:var(--surface-2);border:1px solid var(--gold);margin:10px 0;">
-            <div>
-              <strong>TOTAL DO SERVIÇO:</strong>
-              <div id="cartDiscountLine" class="muted" style="font-size:0.75rem;"></div>
-            </div>
-            <span id="cartTotalDisplay" style="font-size:1.38rem;font-weight:900;color:var(--gold);">R$ 0,00</span>
-          </div>
-
-          <div class="form-row">
-            <label class="field">Situação do Pagamento
-              <select id="salePayStatus">
-                <option value="pago">✓ Pago Agora</option>
-                <option value="pendente">⏳ Pendente (Fiado / Saldo Devedor)</option>
-              </select>
-            </label>
-            <label class="field">Forma de Pagamento
-              <select id="salePayMethod">
-                <option value="pix">Pix</option>
-                <option value="dinheiro">Dinheiro</option>
-                <option value="cartao_debito">Cartão Débito</option>
-                <option value="cartao_credito">Cartão Crédito</option>
-                <option value="outros">Outros</option>
-              </select>
-            </label>
-          </div>
-
-          <!-- Cobrança Automática via WhatsApp para Venda Pendente -->
-          <div id="fiadoBillingBox" class="fiado-box hidden">
-            <div class="form-row" style="margin-bottom:6px;">
-              <label class="field">Cobrança Automática (enviar mensagem no WhatsApp)?
-                <select id="fiadoAutoRemind">
-                  <option value="no">Não (vence em 30 dias automaticamente)</option>
-                  <option value="yes">Sim — enviar mensagem na data e horário escolhidos</option>
-                </select>
-              </label>
-              <label id="fiadoChannelWrap" class="field hidden">Canal da Mensagem
-                <select id="fiadoChannel">
-                  <option value="whatsapp">WhatsApp (enviar mensagem)</option>
-                  <option value="email">E-mail</option>
-                  <option value="sms">Mensagem SMS</option>
-                </select>
-              </label>
-            </div>
-            <div id="fiadoScheduleWrap" class="form-row hidden" style="margin-bottom:0;">
-              <label class="field">Data e Horário do Envio
-                <input id="fiadoRemindAt" type="datetime-local" min="2020-01-01T00:00" max="2099-12-31T23:59">
-              </label>
-              <label id="fiadoPhoneWrap" class="field hidden">WhatsApp do Cliente (não cadastrado)
-                <input id="fiadoExtraPhone" type="tel" placeholder="DDD + Número (ex: 11999998888)">
-              </label>
-            </div>
-          </div>
-
-          <!-- Checkbox limpa com bolinha verde para 2ª Forma de Pagamento + X para fechar -->
-          <div class="split-toggle-row">
-            <label class="split-check-label">
-              <input id="chkSplitPay" type="checkbox">
-              <span class="split-dot"></span>
-              <span>Dividir em 2 formas de pagamento</span>
-            </label>
-          </div>
-          <div id="splitPayRow" class="split-pay-panel hidden">
-            <div class="split-pay-head">
-              <strong>Pagamento Dividido (2 Formas)</strong>
-              <button id="btnCloseSplitPay" class="btn-x-close" type="button" title="Fechar pagamento dividido">✕</button>
-            </div>
-            <div class="form-row" style="margin-bottom:6px;">
-              <label class="field"><span id="splitPay1Label">Valor em Pix (1ª forma · R$)</span>
-                <input id="splitPay1Amt" type="text" inputmode="decimal" placeholder="Ex: 20 ou 25,50">
-              </label>
-              <label class="field">2ª Forma de Pagamento
-                <select id="splitPay2Method">
-                  <option value="dinheiro">Dinheiro</option>
-                  <option value="cartao_credito">Cartão Crédito</option>
-                  <option value="cartao_debito">Cartão Débito</option>
-                  <option value="pix">Pix</option>
-                  <option value="outros">Outros</option>
-                </select>
-              </label>
-            </div>
-            <div id="splitPayRemainderBadge" class="split-rem-pill">Restante na 2ª forma: R$ 0,00</div>
-          </div>
-
-          <div class="form-row">
-            <label class="field">Detalhe Pagamento / Outros (opcional)
-              <input id="salePayNotes" type="text" placeholder="Ex: Vale, permuta...">
-            </label>
-            <label class="field">Observações do Corte
-              <input id="saleNotes" type="text" placeholder="Ex: Degradê navalhado">
-            </label>
-          </div>
-          <div style="display:flex;flex-wrap:wrap;gap:8px;">
-            <button id="btnFinishSale" class="btn btn-primary" type="button" style="flex:1;">✓ Concluir Pagamento</button>
-            <button id="btnCartPix" class="btn" type="button">Gerar Pix do Serviço</button>
-          </div>
-          <div id="cartPixBox" class="qr-wrap hidden">
-            <div style="font-weight:700;color:#fde047;">⏳ Aguardando Pagamento Pix (Saldo Devedor)</div>
-            <div class="muted" style="font-size:0.74rem;">Fica salvo como pendente com data até confirmação do recebimento.</div>
-            <div id="cartPixQr" class="qr-svg-holder"></div>
-            <div id="cartPixCode" class="mono" style="font-size:0.74rem;"></div>
-            <div style="display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-top:6px;">
-              <button id="btnCopyCartPix" class="btn btn-sm btn-primary" type="button">Copiar Pix</button>
-              <button id="btnPrintCartPix" class="btn btn-sm" type="button">Imprimir</button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- SERVIÇOS DO DIA (Fila ativa: Em Execução / Próximo / Em Espera) -->
+      <!-- 1. SERVIÇOS DO DIA (Exclusivo em 1º lugar + Em Execução / Próximo / Aguardando) -->
       <div class="card" id="dayServicesCard">
         <div class="day-svc-head">
           <div>
             <h2 style="margin:0;">📋 Serviços &amp; Atendimentos</h2>
-            <p class="muted" style="font-size:0.8rem;margin:2px 0 0;">Fila do dia em ordem cronológica: em execução atual, próximo e aguardando.</p>
+            <p class="muted" style="font-size:0.8rem;margin:2px 0 0;">Fila do dia em ordem cronológica: exclusivo em 1º lugar, em execução atual, próximo e aguardando.</p>
           </div>
         </div>
         <div class="day-svc-toolbar">
@@ -536,7 +294,7 @@
         <div class="day-svc-rule-note">ℹ️ <strong>Ordem Correta da Fila:</strong> Finalize ou cancele os serviços anteriores já concluídos na ordem correta (do mais antigo para o mais recente) antes de finalizar os próximos.</div>
       </div>
 
-      <!-- SERVIÇOS ENCERRADOS AGUARDANDO FINALIZAR / CANCELAR (SEMPRE VISÍVEL ABAIXO DE SERVIÇOS E ANTES DE ÚLTIMOS SERVIÇOS) -->
+      <!-- 2. SERVIÇOS ENCERRADOS AGUARDANDO FINALIZAR / CANCELAR -->
       <div class="card" id="overdueServicesCard" style="border-color:rgba(245,158,11,0.55);">
         <div class="day-svc-head" style="margin-bottom:8px;">
           <div>
@@ -551,9 +309,141 @@
         </div>
       </div>
 
+      <!-- 3. NOVO SERVIÇO / INCLUSÃO DE ATENDIMENTO (Card único — pagamento e desconto ficam no Finalizar Serviço!) -->
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+          <h2 style="margin:0;">Novo Serviço / Atendimento</h2>
+          <button id="btnDemoSeed" class="btn btn-sm" type="button">Popular Demo</button>
+        </div>
+        <!-- 1. Profissional (Barbeiro) -->
+        <div class="form-row">
+          <label class="field">Profissional (Barbeiro)
+            <div class="ub-combo" data-combo="barber">
+              <input id="saleBarberSearch" type="text" autocomplete="off" placeholder="Clique ou digite nº / iniciais...">
+              <button type="button" class="ub-combo-arrow" data-combo-toggle="barber" aria-label="Abrir lista de barbeiros">▾</button>
+              <div class="ub-combo-menu hidden" id="comboMenuBarber"></div>
+            </div>
+            <select id="saleBarberSelect" class="hidden"></select>
+          </label>
+          <label class="field">Barbeiro Avulso (só em "Outros")
+            <input id="saleBarberCode" type="text" placeholder="Destrava ao escolher Outros" disabled>
+          </label>
+        </div>
+        <!-- 2. Cliente -->
+        <div class="form-row">
+          <label class="field">Cliente
+            <div class="ub-combo" data-combo="client">
+              <input id="saleClientSearch" type="text" autocomplete="off" placeholder="Pesquisar cliente ou Avulso...">
+              <button type="button" class="ub-combo-arrow" data-combo-toggle="client" aria-label="Abrir lista de clientes">▾</button>
+              <div class="ub-combo-menu hidden" id="comboMenuClient"></div>
+            </div>
+            <select id="saleClientSelect" class="hidden"><option value="">Cliente Avulso</option></select>
+          </label>
+          <label class="field">Nome do Cliente Avulso (opcional)
+            <input id="saleClientLabel" type="text" placeholder="Destrava em Cliente Avulso" disabled>
+          </label>
+        </div>
+        <!-- 3. Serviços e Produtos -->
+        <div class="comanda-split-lists">
+          <div>
+            <div class="comanda-list-title">Serviços</div>
+            <div class="comanda-quick-pick">
+              <div class="ub-combo" data-combo="service" style="flex:1;">
+                <input id="serviceComboInput" type="text" autocomplete="off" placeholder="Pesquisar serviço ou Outros...">
+                <button type="button" class="ub-combo-arrow" data-combo-toggle="service" aria-label="Abrir serviços">▾</button>
+                <div class="ub-combo-menu hidden" id="comboMenuService"></div>
+              </div>
+            </div>
+            <div id="customServiceRow" class="custom-item-row hidden">
+              <input id="customSvcName" type="text" placeholder="Serviço personalizado">
+              <input id="customSvcPrice" type="text" inputmode="decimal" placeholder="Valor R$" style="width:92px;">
+              <button id="btnConfirmCustomSvc" class="btn btn-sm btn-primary" type="button">OK</button>
+            </div>
+          </div>
+
+          <div>
+            <div class="comanda-list-title">Produtos</div>
+            <div class="comanda-quick-pick">
+              <div class="ub-combo" data-combo="product" style="flex:1;">
+                <input id="productComboInput" type="text" autocomplete="off" placeholder="Pesquisar produto ou Outros...">
+                <button type="button" class="ub-combo-arrow" data-combo-toggle="product" aria-label="Abrir produtos">▾</button>
+                <div class="ub-combo-menu hidden" id="comboMenuProduct"></div>
+              </div>
+            </div>
+            <div id="customProductRow" class="custom-item-row hidden">
+              <input id="customProdName" type="text" placeholder="Produto personalizado">
+              <input id="customProdPrice" type="text" inputmode="decimal" placeholder="Valor R$" style="width:92px;">
+              <button id="btnConfirmCustomProd" class="btn btn-sm btn-primary" type="button">OK</button>
+            </div>
+          </div>
+        </div>
+        <div id="cartItemsList" class="list" style="margin:8px 0;">
+          <div class="muted">Escolha os serviços ou produtos acima para incluir no atendimento.</div>
+        </div>
+        <div id="quickServicesChips" class="hidden"></div>
+        <div id="quickProductsChips" class="hidden"></div>
+
+        <!-- 4. Tipo de Atendimento: Exclusivo (1º lugar, válido 3 dias) ou Marcar Horário -->
+        <div style="margin-top:10px;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.1);">
+          <label class="field" style="margin-bottom:8px;">Tipo de Atendimento
+            <select id="comandaModeSelect">
+              <option value="exclusivo">⚡ Atendimento Exclusivo (1º lugar · válido por 3 dias)</option>
+              <option value="agendar">📅 Marcar Horário (Calendário e Horários Disponíveis)</option>
+            </select>
+          </label>
+
+          <div id="comandaExclusiveBox">
+            <div class="muted" style="font-size:0.74rem;margin-bottom:8px;">Fica em <strong>1º lugar</strong> na fila de atendimentos (sem horário fixo, 1 exclusivo por vez, válido por 3 dias). Desconto e pagamento são definidos na hora de <strong>Finalizar Serviço</strong>.</div>
+            <button id="btnComandaStartExclusive" type="button" class="btn btn-primary" style="width:100%;">⚡ Incluir Atendimento Exclusivo</button>
+          </div>
+
+          <div id="comandaScheduleBox" class="hidden">
+            <div class="muted" style="font-size:0.74rem;margin-bottom:6px;">Escolha o dia e o horário livre (datas e horários passados bloqueados, respeitando a antecedência mínima):</div>
+            <div id="comandaDayPills" style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:8px;"></div>
+            <div class="form-row" style="margin-bottom:8px;">
+              <label class="field">Data
+                <input id="comandaSchedDate" type="date">
+              </label>
+              <label class="field">Horário Selecionado
+                <input id="comandaSchedTimeDisplay" type="text" readonly placeholder="Clique em um horário abaixo">
+              </label>
+            </div>
+            <div id="comandaSlotsGrid" class="cal-slots-grid" style="margin-bottom:8px;"></div>
+            <button id="btnComandaConfirmSchedule" type="button" class="btn btn-primary" style="width:100%;" disabled>📅 Incluir Marcação no Horário</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Caixa legada de pagamento direto mantida oculta para compatibilidade de seletores (pagamento agora acontece ao Finalizar Serviço!) -->
+      <div class="card hidden" aria-hidden="true">
+        <select id="discountScope"><option value="total">total</option></select>
+        <select id="discountType"><option value="none">none</option><option value="percent">percent</option><option value="fixed">fixed</option></select>
+        <div id="discountValWrap" class="hidden"><input id="discountValue" type="text"><button id="btnConfirmDiscount" type="button">OK</button></div>
+        <div id="cartDiscountLine"></div>
+        <span id="cartTotalDisplay">R$ 0,00</span>
+        <select id="salePayStatus"><option value="pago">pago</option><option value="pendente">pendente</option></select>
+        <select id="salePayMethod"><option value="pix">pix</option><option value="dinheiro">dinheiro</option><option value="cartao_debito">cartao_debito</option><option value="cartao_credito">cartao_credito</option><option value="outros">outros</option></select>
+        <div id="fiadoBillingBox" class="hidden">
+          <select id="fiadoAutoRemind"><option value="no">no</option><option value="yes">yes</option></select>
+          <div id="fiadoChannelWrap" class="hidden"><select id="fiadoChannel"><option value="whatsapp">whatsapp</option></select></div>
+          <div id="fiadoScheduleWrap" class="hidden"><input id="fiadoRemindAt" type="datetime-local"><div id="fiadoPhoneWrap" class="hidden"><input id="fiadoExtraPhone" type="tel"></div></div>
+        </div>
+        <input id="chkSplitPay" type="checkbox">
+        <div id="splitPayRow" class="hidden"><button id="btnCloseSplitPay" type="button">x</button><span id="splitPay1Label"></span><input id="splitPay1Amt" type="text"><select id="splitPay2Method"><option value="dinheiro">dinheiro</option></select><div id="splitPayRemainderBadge"></div></div>
+        <input id="salePayNotes" type="text">
+        <input id="saleNotes" type="text">
+        <button id="btnFinishSale" type="button">Concluir</button>
+        <button id="btnCartPix" type="button">Pix</button>
+        <div id="cartPixBox" class="hidden"><div id="cartPixQr"></div><div id="cartPixCode"></div><button id="btnCopyCartPix" type="button">Copiar</button><button id="btnPrintCartPix" type="button">Imprimir</button></div>
+      </div>
+
+      <!-- 4. ÚLTIMOS SERVIÇOS (Com olhinho para ocultar/exibir + dropdown Todos/Finalizados/Pendentes/Cancelados) -->
       <div class="card">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
-          <h2 style="margin:0;">Últimos Serviços <small class="muted" style="font-weight:400;font-size:0.75rem;">(finalizados, pendentes e cancelados)</small></h2>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <h2 style="margin:0;">Últimos Serviços</h2>
+            <button id="btnToggleLastServicesEye" class="btn-eye" type="button" title="Mostrar ou ocultar lista de Últimos Serviços" aria-pressed="false">👁</button>
+          </div>
           <select id="lastServicesFilter" style="width:auto;min-width:170px;font-size:0.82rem;">
             <option value="todos">Todos (Geral)</option>
             <option value="finalizados">✅ Finalizados (Pagos)</option>
@@ -561,7 +451,7 @@
             <option value="cancelados">❌ Cancelados</option>
           </select>
         </div>
-        <div id="salesList" class="list"></div>
+        <div id="salesList" class="list hidden"></div>
       </div>
 
       <!-- Faixa de Avaliações Verificadas (4★ e 5★ — rolagem suave direita → esquerda) -->

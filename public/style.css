@@ -6725,3 +6725,35 @@ body.ub-logged-out #birthdayWidget {
     max-width: 88% !important;
   }
 }
+
+/* === v7.0.0: Pulsing Glowing Days with Bookings + Clickable Occupied Slots === */
+@keyframes ubDayBookingGlow {
+  0%, 100% {
+    box-shadow: 0 0 8px rgba(250, 204, 21, 0.45), inset 0 0 8px rgba(245, 158, 11, 0.22);
+    border-color: rgba(250, 204, 21, 0.85);
+  }
+  50% {
+    box-shadow: 0 0 18px rgba(250, 204, 21, 0.85), inset 0 0 14px rgba(245, 158, 11, 0.42);
+    border-color: #fde047;
+  }
+}
+.cal-leg.is-booked-glow {
+  color: #fde047;
+  font-weight: 800;
+}
+.cal-day.has-bookings {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.22), rgba(245, 158, 11, 0.26)) !important;
+  border: 1.5px solid rgba(250, 204, 21, 0.85) !important;
+  animation: ubDayBookingGlow 2.2s ease-in-out infinite;
+}
+.slot-chip.is-occupied {
+  background: rgba(239, 68, 68, 0.16) !important;
+  border: 1px solid rgba(248, 113, 113, 0.65) !important;
+  color: #fecaca !important;
+  cursor: pointer !important;
+  opacity: 1 !important;
+}
+.slot-chip.is-occupied:hover {
+  background: rgba(239, 68, 68, 0.28) !important;
+  border-color: #f87171 !important;
+}

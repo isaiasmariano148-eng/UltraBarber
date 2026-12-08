@@ -1250,6 +1250,133 @@
     }
   }
 
+    // v7.0.0: Client Cancel-Request Notification (beep + vibrate + Sim/Não + refund proof) & Post-Service Star Rating
+    const _v70NotifiedCancelIds = new Set();
+    function playV70Ping() {
+      try { if (navigator.vibrate) navigator.vibrate([220, 100, 220]); } catch {}
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = 880;
+        gain.gain.value = 0.14;
+        osc.connect(gain); gain.connect(ctx.destination);
+        osc.start();
+        setTimeout(() => { osc.stop(); ctx.close().catch(() => {}); }, 260);
+      } catch {}
+    }
+    function renderV70ClientActions() {
+      const list = state.history || [];
+      if (!list.length) return;
+      let host = document.getElementById('v70ClientActionsHost');
+      if (!host) {
+        host = document.createElement('section');
+        host.id = 'v70ClientActionsHost';
+        host.style.cssText = 'margin:10px 0;';
+        const shell = document.querySelector('.app-shell');
+        const footer = document.getElementById('shopFooterCard');
+        if (shell && footer) shell.insertBefore(host, footer);
+        else if (shell) shell.appendChild(host);
+      }
+      const pendingCancelReqs = list.filter((a) => a.cancel_requested_at && !a.client_declined_cancel && a.status !== 'cancelado' && a.status !== 'concluido');
+      const completedItems = list.filter((a) => a.status === 'concluido').slice(0, 5);
+      let html = '';
+      for (const a of pendingCancelReqs) {
+        if (!_v70NotifiedCancelIds.has(a.id)) {
+          _v70NotifiedCancelIds.add(a.id);
+          playV70Ping();
+        }
+        const shopPhone = (state.shop && (state.shop.owner_whatsapp || state.shop.phone)) || '';
+        const isPrepaid = String(a.prepay_status || '').toLowerCase() === 'pago' || String(a.prepay_status || '').toLowerCase() === 'pix';
+        html += `<div style="background:rgba(245,158,11,0.16);border:1.5px solid #f59e0b;border-radius:14px;padding:13px;margin-bottom:10px;">
+          <div style="font-weight:800;color:#fde68a;margin-bottom:5px;">📢 Solicitação da Barbearia (${esc(String(a.scheduled_at || '').replace('T', ' às '))})</div>
+          <div style="font-size:13px;line-height:1.45;color:#f8fafc;margin-bottom:8px;">${esc(a.cancel_request_reason || 'A barbearia solicitou o cancelamento deste horário por motivo de força maior.')}</div>
+          ${isPrepaid ? `<div style="font-size:12px;color:#6ee7b7;background:rgba(16,185,129,0.14);border-radius:8px;padding:7px 9px;margin-bottom:8px;">💳 <strong>Pagamento antecipado:</strong> guarde seu comprovante como garantia de estorno. Contato da barbearia: <strong>${esc(shopPhone || 'veja no rodapé')}</strong>.</div>` : ''}
+          <div style="font-weight:700;font-size:13px;margin-bottom:7px;">Deseja cancelar o serviço?</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="icon-action-btn" data-v70-resp-cancel="${a.id}" data-v70-accept="1" style="background:#065f46;border-color:#10b981;color:#fff;font-weight:800;">✓ Sim, cancelar sem taxa</button>
+            <button type="button" class="icon-action-btn" data-v70-resp-cancel="${a.id}" data-v70-accept="0">✕ Não, manter marcação</button>
+          </div>
+        </div>`;
+      }
+      for (const a of completedItems) {
+        if (a.client_rating) {
+          html += `<div style="background:rgba(16,185,129,0.1);border:1px solid rgba(16,185,129,0.35);border-radius:12px;padding:11px;margin-bottom:8px;">
+            <div style="font-weight:700;font-size:13px;color:#6ee7b7;">✅ Sua avaliação · ${esc(a.service_name || 'Serviço')} (${esc(String(a.scheduled_at || '').slice(0, 10))})</div>
+            <div style="font-size:15px;margin:4px 0;">${'⭐'.repeat(Number(a.client_rating))} <small style="color:#cbd5e1;">(${a.client_confirmed_executed === 0 ? 'Não executado' : 'Serviço executado'})</small></div>
+            ${a.client_review_comment ? `<div style="font-size:12.5px;color:#e2e8f0;font-style:italic;">"${esc(a.client_review_comment)}"</div>` : ''}
+          </div>`;
+        } else {
+          html += `<div style="background:rgba(15,23,42,0.75);border:1px solid rgba(250,204,21,0.4);border-radius:12px;padding:12px;margin-bottom:8px;" data-v70-rate-card="${a.id}">
+            <div style="font-weight:800;font-size:13.5px;color:#fde68a;margin-bottom:6px;">⭐ Avalie seu atendimento · ${esc(a.service_name || 'Serviço')}</div>
+            <div style="font-size:12.5px;margin-bottom:6px;">O serviço foi executado?
+              <label style="margin-left:8px;"><input type="radio" name="v70Exec_${a.id}" value="1" checked> Sim</label>
+              <label style="margin-left:10px;"><input type="radio" name="v70Exec_${a.id}" value="0"> Não</label>
+            </div>
+            <div style="display:flex;gap:6px;margin-bottom:7px;align-items:center;">
+              <span style="font-size:12px;">Nota:</span>
+              ${[1,2,3,4,5].map((st) => `<button type="button" class="icon-action-btn" data-v70-star="${st}" data-v70-appt="${a.id}" style="padding:4px 8px;${st <= 5 ? 'border-color:#facc15;color:#fde047;' : ''}">${st}★</button>`).join('')}
+              <input type="hidden" id="v70RatingVal_${a.id}" value="5">
+            </div>
+            <textarea id="v70Comment_${a.id}" rows="2" placeholder="Deixe seu comentário sobre o atendimento..." style="width:100%;border-radius:8px;padding:7px;background:rgba(0,0,0,0.3);color:#fff;border:1px solid rgba(255,255,255,0.16);margin-bottom:7px;"></textarea>
+            <button type="button" class="icon-action-btn" data-v70-submit-rate="${a.id}" style="background:#065f46;border-color:#10b981;color:#fff;font-weight:800;width:100%;">Enviar Avaliação</button>
+          </div>`;
+        }
+      }
+      host.innerHTML = html;
+      host.querySelectorAll('[data-v70-resp-cancel]').forEach((btn) => {
+        btn.onclick = async () => {
+          const aid = Number(btn.dataset.v70RespCancel);
+          const accept = btn.dataset.v70Accept === '1';
+          const r = await api('/api/public/appointment/respond-cancel', { method: 'POST', body: JSON.stringify({ appointment_id: aid, accept }) });
+          if (r.ok) {
+            toast(r.data.message || (accept ? 'Serviço cancelado!' : 'Marcação mantida!'));
+            const item = (state.history || []).find((x) => Number(x.id) === aid);
+            if (item) {
+              if (accept) item.status = 'cancelado';
+              else item.client_declined_cancel = 1;
+            }
+            renderV70ClientActions();
+          } else toast(r.data?.error || 'Erro ao responder.');
+        };
+      });
+      host.querySelectorAll('[data-v70-star]').forEach((b) => {
+        b.onclick = () => {
+          const aid = b.dataset.v70Appt;
+          const val = Number(b.dataset.v70Star);
+          const inp = document.getElementById(`v70RatingVal_${aid}`);
+          if (inp) inp.value = String(val);
+          host.querySelectorAll(`[data-v70-appt="${aid}"]`).forEach((sb) => {
+            const on = Number(sb.dataset.v70Star) <= val;
+            sb.style.borderColor = on ? '#facc15' : 'rgba(255,255,255,0.15)';
+            sb.style.color = on ? '#fde047' : '#94a3b8';
+          });
+        };
+      });
+      host.querySelectorAll('[data-v70-submit-rate]').forEach((b) => {
+        b.onclick = async () => {
+          const aid = Number(b.dataset.v70SubmitRate);
+          const execEl = host.querySelector(`input[name="v70Exec_${aid}"]:checked`);
+          const executed = !execEl || execEl.value === '1';
+          const rating = Number(document.getElementById(`v70RatingVal_${aid}`)?.value || 5);
+          const comment = (document.getElementById(`v70Comment_${aid}`)?.value || '').trim();
+          const r = await api('/api/public/appointment/rate', { method: 'POST', body: JSON.stringify({ appointment_id: aid, executed, rating, comment }) });
+          if (r.ok) {
+            toast('✅ Comentário e avaliação enviados!');
+            const item = (state.history || []).find((x) => Number(x.id) === aid);
+            if (item) {
+              item.client_confirmed_executed = executed ? 1 : 0;
+              item.client_rating = rating;
+              item.client_review_comment = comment;
+            }
+            renderV70ClientActions();
+          } else toast(r.data?.error || 'Erro ao enviar avaliação.');
+        };
+      });
+    }
+    if (!isPreview) setInterval(renderV70ClientActions, 6000);
+
     initSeasonality();
     init();
   function initSeasonality() {

@@ -617,7 +617,7 @@
         <div class="cal-head">
           <div>
             <h2 style="margin:0;">Calendário Mensal &amp; Horários Disponíveis</h2>
-            <small class="muted"><span class="cal-leg is-free">● Livre</span> <span class="cal-leg is-full">● Lotado / Fechado</span> <span class="cal-leg is-off">● Folga</span></small>
+            <small class="muted"><span class="cal-leg is-free">● Livre</span> <span class="cal-leg is-booked-glow">🔥 Livre com Marcações</span> <span class="cal-leg is-full">● Fechado</span></small>
           </div>
           <div style="display:flex;align-items:center;gap:6px;">
             <button id="btnCalPrev" class="btn btn-sm" type="button">‹</button>
@@ -632,16 +632,22 @@
             <button id="btnToggleDayClosed" class="btn btn-sm" type="button">Fechar / Liberar Agenda do Dia</button>
           </div>
           <div id="calSlotsGrid" class="cal-slots-grid"></div>
+          <div id="calSlotInfoBox" class="hidden" style="margin-top:10px;padding:11px 13px;border-radius:12px;background:rgba(15,23,42,0.85);border:1px solid rgba(250,204,21,0.45);"></div>
           <div id="calDayEventsList" class="cal-day-events"></div>
         </div>
       </div>
 
       <div class="card">
         <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
-          <h2 style="margin:0;">Agenda de Atendimentos</h2>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <h2 style="margin:0;">Agenda de Atendimentos</h2>
+            <button id="btnAgendaModeUpcoming" class="btn btn-sm btn-primary" type="button">📅 Próximos</button>
+            <button id="btnAgendaModeHistory" class="btn btn-sm" type="button">📜 Histórico (Finalizados)</button>
+          </div>
           <div style="display:flex;flex-wrap:wrap;gap:7px;align-items:center;">
+            <button id="btnOpenMassCancelModal" class="btn btn-sm" type="button" style="border-color:rgba(245,158,11,0.55);color:#fde68a;">📢 Solicitar Cancelamento aos Clientes</button>
             <select id="agendaShopFilter" class="hidden" style="width:auto;"></select>
-            <input id="filterDate" type="date" min="2020-01-01" max="2099-12-31" style="width:auto;" title="Agenda exibe apenas hoje e datas futuras. Datas passadas ficam no Relatório de Atendimentos.">
+            <input id="filterDate" type="date" min="2020-01-01" max="2099-12-31" style="width:auto;" title="Filtrar data">
             <select id="filterBarber" style="width:auto;"><option value="">Todos barbeiros</option></select>
             <button id="btnClearFilter" class="btn btn-sm" type="button">Todos</button>
           </div>
@@ -2178,6 +2184,38 @@
           <button type="button" id="btnProfFinalSave" class="btn btn-primary">✅ Confirmar e Salvar</button>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- MASS CANCEL REQUEST MODAL (Manager Password + Unique Code -> Notifies Clients without auto-canceling!) -->
+  <div id="massCancelRequestModal" class="modal-backdrop ub-blur-backdrop hidden" role="dialog" aria-modal="true" aria-label="Solicitar Cancelamento aos Clientes">
+    <div class="modal" style="max-width:490px;">
+      <h2 style="margin-top:0;color:#fde68a;">📢 Solicitar Cancelamento aos Clientes</h2>
+      <p class="muted" style="font-size:0.82rem;margin-top:0;">Esta ação <strong>NÃO cancela</strong> os serviços automaticamente: ela envia um alerta com som/vibração no link de cada cliente para que ele escolha <strong>Sim (cancelar sem taxa)</strong> ou <strong>Não (manter marcação)</strong>, ficando tudo registrado como prova.</p>
+      <form id="massCancelRequestForm">
+        <label class="field" style="margin-bottom:8px;">Quais serviços notificar?
+          <select id="massCancelScope">
+            <option value="today">Somente serviços marcados de Hoje</option>
+            <option value="all">Todos os serviços futuros marcados</option>
+          </select>
+        </label>
+        <label class="field" style="margin-bottom:8px;">Justificativa / Mensagem aos clientes
+          <textarea id="massCancelReason" rows="3" required>Motivo de força maior: peço gentilmente que considere o cancelamento do horário. Quem efetuou pagamento antecipado terá o estorno garantido mediante comprovante. Conto com a colaboração!</textarea>
+        </label>
+        <div class="form-row" style="margin-bottom:10px;">
+          <label class="field">Seu Código Único de Gerente *
+            <input id="massCancelAccessCode" type="text" required placeholder="Ex: UB-4829" style="text-transform:uppercase;font-family:monospace;">
+          </label>
+          <label class="field">Sua Senha de Gerente *
+            <input id="massCancelPassword" type="password" required placeholder="••••••">
+          </label>
+        </div>
+        <div id="massCancelErr" class="hidden" style="background:rgba(239,68,68,0.18);border:1px solid #ef4444;color:#fca5a5;border-radius:8px;padding:8px 10px;font-size:0.8rem;font-weight:600;margin-bottom:10px;"></div>
+        <div style="display:flex;gap:8px;justify-content:flex-end;">
+          <button type="button" id="btnCloseMassCancel" class="btn">Cancelar</button>
+          <button type="submit" class="btn btn-primary">📢 Enviar Solicitação aos Clientes</button>
+        </div>
+      </form>
     </div>
   </div>
 

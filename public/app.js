@@ -589,32 +589,85 @@
     if (btn) btn.setAttribute('aria-pressed', willShow ? 'true' : 'false');
   });
 
+  let agendaViewMode = 'upcoming';
   function renderAppointments() {
-    const sorted = [...(state.appointments || [])].sort(
-      (a, b) => String(a.scheduled_at || '').localeCompare(String(b.scheduled_at || '')) || (Number(a.id) - Number(b.id))
+    const todayIso = getTodayLocalIso();
+    const raw = [...(state.appointments || [])];
+    const filtered = raw.filter((a) => {
+      if (agendaViewMode === 'history') {
+        return a.status === 'concluido';
+      }
+      return (a.status === 'agendado' || a.status === 'confirmado' || a.status === 'em_execucao') && String(a.scheduled_at || '').slice(0, 10) >= todayIso;
+    });
+    const sorted = filtered.sort((a, b) =>
+      agendaViewMode === 'history'
+        ? String(b.scheduled_at || '').localeCompare(String(a.scheduled_at || ''))
+        : String(a.scheduled_at || '').localeCompare(String(b.scheduled_at || '')) || (Number(a.id) - Number(b.id))
     );
     $('appointmentsList').innerHTML = sorted.length
       ? sorted.map((a) => {
-          const isOpen = (a.status === 'agendado' || a.status === 'confirmado' || a.status === 'em_execucao');
           const exBadge = a.is_exclusive ? '<span class="badge badge-gold" style="margin-right:6px;">★ EXCLUSIVO</span>' : '';
-          const statusTag = a.status === 'em_execucao' ? '<span class="badge badge-ok" style="margin-right:6px;">⚡ EM EXECUÇÃO</span>' : '';
-          const actions = isOpen
-            ? `<button class="btn btn-sm btn-ok" data-complete="${a.id}" type="button">✓ Concluir</button>
-               ${a.whatsapp_url ? `<a class="btn btn-sm" href="${esc(a.whatsapp_url)}" target="_blank" rel="noopener">WhatsApp Cliente</a>` : ''}
-               ${a.owner_alert_url ? `<a class="btn btn-sm" href="${esc(a.owner_alert_url)}" target="_blank" rel="noopener">Alertar Dono</a>` : ''}
+          const statusTag = a.status === 'em_execucao'
+            ? '<span class="badge badge-ok" style="margin-right:6px;">⚡ EM EXECUÇÃO</span>'
+            : (a.cancel_requested_at ? '<span class="badge" style="margin-right:6px;background:rgba(245,158,11,0.2);color:#fde68a;">📢 Cancel. solicitado</span>' : '');
+          const ratingHtml = a.client_rating
+            ? `<div class="muted" style="font-size:0.78rem;color:#fde68a;margin-top:3px;">${'⭐'.repeat(Number(a.client_rating))} (${a.client_confirmed_executed === 0 ? 'Não executado' : 'Executado'})${a.client_review_comment ? ' — "' + esc(a.client_review_comment) + '"' : ''}</div>`
+            : '';
+          const actions = agendaViewMode === 'upcoming'
+            ? `${a.whatsapp_url ? `<a class="btn btn-sm" href="${esc(a.whatsapp_url)}" target="_blank" rel="noopener" style="border-color:rgba(16,185,129,0.5);color:#6ee7b7;">💬 WhatsApp</a>` : ''}
                <button class="btn btn-sm btn-danger" data-cancel="${a.id}" type="button">Cancelar</button>`
-            : `<span class="badge ${a.status === 'concluido' ? 'badge-ok' : 'badge-danger'}">${esc(a.status.toUpperCase())}</span>`;
+            : `<span class="badge badge-ok">FINALIZADO</span>`;
           return `
             <div class="list-item">
               <div class="item-main">
                 <div class="item-title">${exBadge}${statusTag}${esc(a.scheduled_at.replace('T', ' '))} · ${esc(a.client_name)} — ${esc(a.service_name)}</div>
                 <div class="item-meta">Barbeiro [${esc(a.barber_code)}] ${esc(a.barber_name)} · ${fmtMoney(a.price_cents)} ${a.notes ? '· ' + esc(a.notes) : ''}</div>
+                ${ratingHtml}
               </div>
               <div class="item-actions">${actions}</div>
             </div>`;
         }).join('')
-      : '<div class="muted">Nenhum agendamento encontrado.</div>';
+      : `<div class="muted">${agendaViewMode === 'history' ? 'Nenhum atendimento finalizado encontrado neste filtro.' : 'Nenhum atendimento próximo agendado.'}</div>`;
   }
+  $('btnAgendaModeUpcoming')?.addEventListener('click', () => {
+    agendaViewMode = 'upcoming';
+    $('btnAgendaModeUpcoming')?.classList.add('btn-primary');
+    $('btnAgendaModeHistory')?.classList.remove('btn-primary');
+    renderAppointments();
+  });
+  $('btnAgendaModeHistory')?.addEventListener('click', () => {
+    agendaViewMode = 'history';
+    $('btnAgendaModeHistory')?.classList.add('btn-primary');
+    $('btnAgendaModeUpcoming')?.classList.remove('btn-primary');
+    renderAppointments();
+  });
+  $('btnOpenMassCancelModal')?.addEventListener('click', () => {
+    $('massCancelErr')?.classList.add('hidden');
+    if ($('massCancelPassword')) $('massCancelPassword').value = '';
+    $('massCancelRequestModal')?.classList.remove('hidden');
+  });
+  $('btnCloseMassCancel')?.addEventListener('click', () => $('massCancelRequestModal')?.classList.add('hidden'));
+  $('massCancelRequestForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errEl = $('massCancelErr');
+    errEl?.classList.add('hidden');
+    try {
+      const r = await api('/api/appointments/request-cancel-all', {
+        method: 'POST',
+        body: JSON.stringify({
+          scope: $('massCancelScope')?.value || 'today',
+          reason: $('massCancelReason')?.value || '',
+          access_code: ($('massCancelAccessCode')?.value || '').trim().toUpperCase(),
+          password: $('massCancelPassword')?.value || ''
+        })
+      });
+      $('massCancelRequestModal')?.classList.add('hidden');
+      showToast(r.message || '📢 Solicitação enviada aos clientes!');
+      await refreshAll();
+    } catch (err) {
+      if (errEl) { errEl.textContent = err.message || 'Erro ao enviar solicitação.'; errEl.classList.remove('hidden'); }
+    }
+  });
 
   function renderBlocks() {
     $('blocksList').innerHTML = state.blocks.length
@@ -3110,11 +3163,10 @@
       const dow = new Date(calYear, calMonth, day).getDay();
       const dayAppts = allAppts.filter((a) => String(a.scheduled_at || '').startsWith(iso) && a.status !== 'cancelado' && a.status !== 'concluido');
       const isClosed = closedDays.has(iso);
-      const isOff = dow === 0 && !dayAppts.length && !isClosed;
-      const isFull = isClosed || dayAppts.length >= slotsForDay.length;
-      const cls = isPast ? 'is-past' : (isOff ? 'is-off' : (isFull ? 'is-full' : 'is-free'));
+      const hasBookings = dayAppts.length > 0;
+      const cls = isPast ? 'is-past' : (isClosed ? 'is-full' : (hasBookings ? 'is-free has-bookings' : 'is-free'));
       const sel = (!isPast && iso === calSelectedISO) ? ' is-selected' : '';
-      const sub = isPast ? 'Passado' : (isClosed ? 'Fechado' : (isOff ? 'Folga' : `${dayAppts.length}/${slotsForDay.length}`));
+      const sub = isPast ? 'Passado' : (isClosed ? 'Fechado' : (hasBookings ? `🔥 ${dayAppts.length} marc.` : 'Livre'));
       html += `<button type="button" class="cal-day ${cls}${sel}" ${isPast ? 'disabled aria-disabled="true"' : `data-cal-day="${iso}"`}><span>${day}</span><small>${sub}</small></button>`;
     }
     grid.innerHTML = html;
@@ -3156,11 +3208,13 @@
       const slotMin = hh * 60 + mm;
       const isTooSoonOrPast = isToday && slotMin < (nowMin + minAdvMin);
       const busy = busySet.has(hm);
-      const disabled = busy || isTooSoonOrPast;
-      const titleAttr = isTooSoonOrPast ? 'title="Horário já passou ou está abaixo da antecedência mínima"' : (busy ? 'title="Horário já ocupado"' : '');
-      return `<button type="button" class="slot-chip ${disabled ? 'is-busy' : ''}" ${titleAttr} ${disabled ? 'disabled' : `data-pick-slot="${iso}T${hm}"`}>${hm}</button>`;
+      if (busy) {
+        return `<button type="button" class="slot-chip is-occupied" title="Horário ocupado — clique para ver quem marcou" data-view-busy-slot="${iso}T${hm}">✕ ${hm}</button>`;
+      }
+      return `<button type="button" class="slot-chip ${isTooSoonOrPast ? 'is-busy' : ''}" ${isTooSoonOrPast ? 'title="Horário já passou ou está abaixo da antecedência mínima" disabled' : `data-pick-slot="${iso}T${hm}"`}>${hm}</button>`;
     }).join('');
     slotsEl.innerHTML = renderedSlots;
+    $('calSlotInfoBox')?.classList.add('hidden');
   }
 
   $('btnCalPrev')?.addEventListener('click', () => {
@@ -3176,6 +3230,32 @@
     if (b) openCalendarDay(b.dataset.calDay);
   });
   $('calSlotsGrid')?.addEventListener('click', (e) => {
+    const busyBtn = e.target.closest('[data-view-busy-slot]');
+    if (busyBtn) {
+      const slotIso = busyBtn.dataset.viewBusySlot;
+      const allAppts = state.allAppointments || state.appointments || [];
+      const matches = allAppts.filter((a) => String(a.scheduled_at || '').startsWith(slotIso) && a.status !== 'cancelado' && a.status !== 'concluido');
+      const box = $('calSlotInfoBox');
+      if (box && matches.length) {
+        box.innerHTML = matches.map((a) => {
+          const phoneDigits = String(a.client_phone || '').replace(/\D/g, '');
+          const waMsg = encodeURIComponent(`Olá ${a.client_name || a.client_label || ''}! Sobre seu horário marcado em ${slotIso.replace('T', ' às ')} (${a.service_name || 'Atendimento'}).`);
+          const waHref = phoneDigits.length >= 10 ? `https://wa.me/${phoneDigits.startsWith('55') ? phoneDigits : '55' + phoneDigits}?text=${waMsg}` : '';
+          return `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+            <div>
+              <div style="font-weight:800;color:#fde68a;">📌 Marcação em ${esc(slotIso.replace('T', ' às '))}</div>
+              <div style="font-size:0.86rem;margin-top:2px;"><strong>Cliente:</strong> ${esc(a.client_name || a.client_label || 'Cliente Avulso')} ${a.client_phone ? `· ${esc(a.client_phone)}` : ''}</div>
+              <div class="muted" style="font-size:0.8rem;">Serviço: ${esc(a.service_name || 'Avulso')} · Barbeiro: ${esc(a.barber_name || '—')} · ${fmtMoney(a.price_cents || 0)}</div>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              ${waHref ? `<a class="btn btn-sm btn-primary" href="${waHref}" target="_blank" rel="noopener">💬 Enviar WhatsApp</a>` : ''}
+            </div>
+          </div>`;
+        }).join('<hr style="border-color:rgba(255,255,255,0.1);margin:8px 0;">');
+        box.classList.remove('hidden');
+      }
+      return;
+    }
     const b = e.target.closest('[data-pick-slot]');
     if (!b || !$('apptDateTime')) return;
     $('apptDateTime').value = b.dataset.pickSlot;

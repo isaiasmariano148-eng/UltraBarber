@@ -21,7 +21,7 @@ const {
 } = require('./license-guard.cjs');
 const os = require('node:os');
 
-const APP_VERSION = '6.9.1';
+const APP_VERSION = '7.0.0';
 const OWNER_FULL_MODE = process.env.UB_OWNER_FULL === '1';
 const SERVER_FINGERPRINT = crypto
   .createHash('sha256')
@@ -659,6 +659,13 @@ ensureColumn('barbers', 'email', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('barbers', 'cpf', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('appointments', 'cancel_reason', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('appointments', 'canceled_at', 'TEXT DEFAULT NULL');
+ensureColumn('appointments', 'cancel_requested_at', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('appointments', 'cancel_request_reason', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('appointments', 'client_declined_cancel', 'INTEGER NOT NULL DEFAULT 0');
+ensureColumn('appointments', 'client_confirmed_executed', 'INTEGER DEFAULT NULL');
+ensureColumn('appointments', 'client_rating', 'INTEGER DEFAULT NULL');
+ensureColumn('appointments', 'client_review_comment', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('appointments', 'client_reviewed_at', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('sales', 'payment_link_token', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('sales', 'last_reminder_sent_at', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('shop_settings', 'public_slug', "TEXT NOT NULL DEFAULT ''");
@@ -2555,6 +2562,65 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true }, { 'Set-Cookie': 'ub_client_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0' });
     }
 
+    if (pathname === '/api/public/appointment/respond-cancel' && method === 'POST') {
+      const body = await readJsonBody(req);
+      const apptId = toInt(body.appointment_id, 0);
+      const accept = Boolean(body.accept);
+      const appt = db.prepare('SELECT * FROM appointments WHERE id = ?').get(apptId);
+      if (!appt) return sendJson(res, 404, { error: 'Agendamento não encontrado.' });
+      const shopRow = db.prepare('SELECT owner_whatsapp, phone, shop_name FROM shop_settings WHERE uid = ?').get(appt.uid) || {};
+      const shopPhone = shopRow.owner_whatsapp || shopRow.phone || '';
+      const wasPrepaid = String(appt.prepay_status || '').toLowerCase() === 'pago' || String(appt.prepay_status || '').toLowerCase() === 'pix';
+      const ts = nowIso();
+      if (accept) {
+        db.prepare("UPDATE appointments SET status = 'cancelado', canceled_at = ?, cancel_reason = 'Cancelado pelo cliente após solicitação da barbearia' WHERE id = ?").run(ts, apptId);
+        db.prepare("INSERT INTO owner_alerts (uid, kind, title, details, barber_id, read_flag, created_at) VALUES (?, 'booking', ?, ?, ?, 0, ?)")
+          .run(appt.uid, `✅ Cliente aceitou cancelamento: ${appt.client_label}`, `Horário ${appt.scheduled_at} cancelado sem taxa após solicitação da barbearia.${wasPrepaid ? ' (Pré-pago: providenciar estorno)' : ''}`, appt.barber_id, ts);
+        await syncVaultToSupabase();
+        return sendJson(res, 200, {
+          ok: true,
+          canceled: true,
+          was_prepaid: wasPrepaid,
+          shop_phone: shopPhone,
+          message: wasPrepaid
+            ? `Serviço cancelado sem taxa. O dinheiro será estornado pela barbearia — guarde seu comprovante como garantia e entre em contato no número da barbearia: ${shopPhone || 'consulte no rodapé'}.`
+            : 'Serviço cancelado com sucesso (sem taxa).'
+        });
+      }
+      db.prepare('UPDATE appointments SET client_declined_cancel = 1 WHERE id = ?').run(apptId);
+      db.prepare("INSERT INTO owner_alerts (uid, kind, title, details, barber_id, read_flag, created_at) VALUES (?, 'booking', ?, ?, ?, 0, ?)")
+        .run(appt.uid, `⚠ Cliente manteve a marcação: ${appt.client_label}`, `O cliente optou por NÃO cancelar o horário ${appt.scheduled_at}. Registro salvo.`, appt.barber_id, ts);
+      await syncVaultToSupabase();
+      return sendJson(res, 200, {
+        ok: true,
+        canceled: false,
+        message: 'Sua marcação foi mantida conforme sua escolha (ficou registrado que a barbearia solicitou o cancelamento e você optou por manter).'
+      });
+    }
+
+    if (pathname === '/api/public/appointment/rate' && method === 'POST') {
+      const body = await readJsonBody(req);
+      const apptId = toInt(body.appointment_id, 0);
+      const executed = body.executed === false ? 0 : 1;
+      const rating = Math.max(1, Math.min(5, toInt(body.rating, 5)));
+      const comment = cleanStr(body.comment || '', 400);
+      const appt = db.prepare('SELECT * FROM appointments WHERE id = ?').get(apptId);
+      if (!appt) return sendJson(res, 404, { error: 'Atendimento não encontrado.' });
+      const ts = nowIso();
+      db.prepare('UPDATE appointments SET client_confirmed_executed = ?, client_rating = ?, client_review_comment = ?, client_reviewed_at = ? WHERE id = ?')
+        .run(executed, rating, comment, ts, apptId);
+      db.prepare("INSERT INTO owner_alerts (uid, kind, title, details, barber_id, read_flag, created_at) VALUES (?, 'review', ?, ?, ?, 0, ?)")
+        .run(appt.uid, `⭐ Nova avaliação (${rating}★): ${appt.client_label}`, `Executado: ${executed ? 'Sim' : 'Não'}${comment ? ' · Comentário: ' + comment : ''}`, appt.barber_id, ts);
+      await syncVaultToSupabase();
+      return sendJson(res, 200, {
+        ok: true,
+        executed: Boolean(executed),
+        rating,
+        comment,
+        message: '✅ Avaliação e comentário enviados com sucesso!'
+      });
+    }
+
     // --- Owner Auth ---
     if (pathname === '/api/auth/register' && method === 'POST') {
       if (!checkAuthRateLimit(getClientIp(req))) return sendJson(res, 429, { error: 'Muitas tentativas. Aguarde alguns instantes.' });
@@ -4170,6 +4236,35 @@ function expireStaleExclusiveAppointments(uid) {
           };
         });
         return sendJson(res, 200, { ok: true, appointments: enriched });
+      }
+
+      if (pathname === '/api/appointments/request-cancel-all' && method === 'POST') {
+        const body = await readJsonBody(req);
+        const scope = body.scope === 'all' ? 'all' : 'today';
+        const reason = cleanStr(body.reason || 'Motivo de força maior: peço gentilmente que considere o cancelamento do horário. Quem pagou antecipado terá estorno garantido mediante comprovante.', 400);
+        const pwd = String(body.password || '');
+        const reqCode = cleanStr(body.access_code || '', 30).toUpperCase();
+        const shopRow = db.prepare('SELECT shop_access_code, owner_whatsapp, phone FROM shop_settings WHERE uid = ?').get(uid) || {};
+        if (!reqCode || reqCode !== String(shopRow.shop_access_code || '').toUpperCase() || !verifySecret(pwd, user.password_hash)) {
+          return sendJson(res, 403, { error: 'Informe corretamente sua senha de gerente e seu Código Único para enviar a solicitação de cancelamento aos clientes.' });
+        }
+        const ts = nowIso();
+        const todayStr = localDateStr();
+        const sqlWhere = scope === 'today'
+          ? "uid = ? AND status IN ('agendado','confirmado','em_execucao') AND substr(scheduled_at, 1, 10) = ?"
+          : "uid = ? AND status IN ('agendado','confirmado','em_execucao') AND substr(scheduled_at, 1, 10) >= ?";
+        const affected = db.prepare(`SELECT id FROM appointments WHERE ${sqlWhere}`).all(uid, todayStr);
+        if (!affected.length) {
+          return sendJson(res, 404, { error: 'Nenhum serviço em aberto encontrado para o período selecionado.' });
+        }
+        db.prepare(`UPDATE appointments SET cancel_requested_at = ?, cancel_request_reason = ?, client_declined_cancel = 0 WHERE ${sqlWhere}`).run(ts, reason, uid, todayStr);
+        logAudit(uid, user.email, 'REQUEST_CANCEL_ALL', 'appointments', affected.length, `Solicitação enviada (${scope}): ${reason.slice(0, 80)}`);
+        await syncVaultToSupabase();
+        return sendJson(res, 200, {
+          ok: true,
+          notified_count: affected.length,
+          message: `📢 Solicitação enviada para ${affected.length} atendimento(s)! Os clientes receberão o alerta no link deles para confirmar ou manter a marcação (os serviços NÃO foram cancelados automaticamente).`
+        });
       }
 
       if (pathname === '/api/appointments' && method === 'POST') {

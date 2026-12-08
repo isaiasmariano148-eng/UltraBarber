@@ -6317,6 +6317,26 @@
           ? 'Você já está logado! Preencha os dados abaixo para liberar o painel completo (seu progresso é pré-salvo automaticamente).'
           : 'Gerencie seus dados pessoais, verificação de e-mail, código único, Pix e dados da barbearia.';
       }
+      // Pre-populate email & badge immediately from state.user so it NEVER gets stuck on "Verificando..."
+      if (state.user) {
+        if ($('profPrimaryEmail')) $('profPrimaryEmail').textContent = state.user.email || '';
+        const bInit = $('profEmailStatusBadge');
+        if (bInit) {
+          const isVer = state.user.email_verified !== false;
+          bInit.textContent = isVer ? '✅ Verificado' : '⚠ Não verificado';
+          bInit.className = isVer ? 'badge ok' : 'badge';
+        }
+      }
+      // Country-aware Document & Payment labels (BR vs PT/EU vs US vs Intl)
+      const geoCountry = (window.UB_GEO_BILLING && window.UB_GEO_BILLING.country) || 'BR';
+      if ($('profPixLabel')) {
+        $('profPixLabel').textContent = geoCountry === 'BR'
+          ? 'Chave Pix Principal (CPF, Tel, E-mail ou Aleatória)'
+          : (geoCountry === 'PT' ? 'MB WAY / IBAN Principal' : (geoCountry === 'US' ? 'Zelle / ACH / Card Link' : 'IBAN / Local Transfer Key'));
+      }
+      if ($('profExtraPixLabel')) {
+        $('profExtraPixLabel').textContent = geoCountry === 'BR' ? 'Chaves Pix Extras' : 'Extra Transfer Keys';
+      }
       try {
         const r = await api('/api/profile');
         const p = r.profile || {};
@@ -6650,6 +6670,109 @@
         showToast('✅ Ficha do cliente atualizada!');
         await boot();
       } catch (err) { showToast(err.message || 'Erro ao salvar ficha do cliente.'); }
+    });
+
+    // === v6.9.0: Next-Client 15/10/5-min Alert (10s auto-dismiss), Interactive Topbar Tour, Extra Card Links & Duplicate Pix Guard ===
+    $('btnCloseNextClientAlert')?.addEventListener('click', () => $('ubNextClientAlert')?.classList.add('hidden'));
+    const _alertedMilestones = new Set();
+    let _nextAlertHideTimer = null;
+    function showNextClientBannerV69(msg) {
+      const box = $('ubNextClientAlert');
+      const txt = $('ubNextClientAlertText');
+      if (!box || !txt) return;
+      txt.textContent = msg;
+      box.classList.remove('hidden');
+      clearTimeout(_nextAlertHideTimer);
+      _nextAlertHideTimer = setTimeout(() => box.classList.add('hidden'), 10000);
+    }
+    function checkNextClientMilestonesV69() {
+      const appts = state.allAppointments || state.appointments || [];
+      if (!appts.length) return;
+      const nowMs = Date.now();
+      for (const a of appts) {
+        if (!a || a.status === 'cancelado' || a.status === 'concluido') continue;
+        const tMs = Date.parse(String(a.scheduled_at || '').replace(' ', 'T'));
+        if (!Number.isFinite(tMs)) continue;
+        const diffMin = Math.round((tMs - nowMs) / 60000);
+        for (const m of [15, 10, 5]) {
+          if (diffMin <= m && diffMin >= m - 1) {
+            const key = `${a.id}:${m}`;
+            if (!_alertedMilestones.has(key)) {
+              _alertedMilestones.add(key);
+              const hm = String(a.scheduled_at || '').slice(11, 16);
+              showNextClientBannerV69(`Próximo cliente em ${m} min: ${a.client_label || a.client_name || 'Cliente'} · ${a.service_name || 'Atendimento'} às ${hm}`);
+              return;
+            }
+          }
+        }
+      }
+    }
+    setInterval(checkNextClientMilestonesV69, 20000);
+
+    // Interactive Guided Tour across Topbar buttons
+    $('btnStartInteractiveTour')?.addEventListener('click', () => {
+      closeModal('modalTour');
+      const steps = [
+        { id: 'btnOpenViewAsClient', title: '👁 Ver como Cliente', desc: 'Aqui você visualiza exatamente como o cliente verá sua barbearia. Todos os dados preenchidos são atualizados automaticamente para o cliente.' },
+        { id: 'btnSupport', title: '💛 Apoiar o Projeto', desc: 'Por aqui você pode apoiar o projeto com uma doação opcional, revertida em melhorias e novas funcionalidades.' },
+        { id: 'btnRate', title: '⭐ Avaliar', desc: 'Envie sua avaliação oficial — ela fica vinculada automaticamente ao e-mail da sua conta logada.' },
+        { id: 'btnOpenProfile', title: '👤 Perfil', desc: 'Gerencie seus dados pessoais, verificação de e-mail, Código Único protegido por senha, chaves Pix e dados da barbearia.' },
+        { id: 'btnNotifications', title: '🔔 Notificações', desc: 'Sininho vermelho balançando indica avisos pendentes; verde quieto indica tudo lido.' }
+      ].filter((s) => $(s.id) && !$(s.id).classList.contains('hidden'));
+      if (!steps.length) return;
+      let idx = 0;
+      let pop = document.getElementById('ubTourPopover');
+      if (!pop) {
+        pop = document.createElement('div');
+        pop.id = 'ubTourPopover';
+        pop.style.cssText = 'position:fixed;bottom:22px;right:20px;z-index:9998;max-width:340px;background:#0f172a;border:2px solid #facc15;border-radius:14px;padding:14px;color:#f8fafc;box-shadow:0 12px 34px rgba(0,0,0,0.6);';
+        document.body.appendChild(pop);
+      }
+      const clearHl = () => steps.forEach((s) => { const el = $(s.id); if (el) el.style.boxShadow = ''; });
+      const renderStep = () => {
+        clearHl();
+        const st = steps[idx];
+        const target = $(st.id);
+        if (target) {
+          target.style.boxShadow = '0 0 0 3px #facc15, 0 0 18px rgba(250,204,21,0.75)';
+          target.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+        pop.innerHTML = `<div style="font-weight:800;color:#fde68a;margin-bottom:5px;">${st.title} (${idx + 1}/${steps.length})</div>
+          <div style="font-size:0.83rem;line-height:1.45;color:#e2e8f0;margin-bottom:10px;">${st.desc}</div>
+          <div style="display:flex;justify-content:space-between;gap:8px;">
+            <button type="button" id="ubTourEndBtn" class="btn btn-sm">Sair</button>
+            <button type="button" id="ubTourNextBtn" class="btn btn-sm btn-primary">${idx + 1 < steps.length ? 'Próximo →' : 'Concluir ✓'}</button>
+          </div>`;
+        pop.style.display = 'block';
+        document.getElementById('ubTourEndBtn').onclick = () => { clearHl(); pop.style.display = 'none'; };
+        document.getElementById('ubTourNextBtn').onclick = () => {
+          idx += 1;
+          if (idx >= steps.length) { clearHl(); pop.style.display = 'none'; showToast('✅ Tour concluído!'); }
+          else renderStep();
+        };
+      };
+      renderStep();
+    });
+
+    // Extra Bank/Card payment links inside Profile Modal
+    $('btnAddExtraCardLink')?.addEventListener('click', () => {
+      const wrap = $('profExtraCardLinksWrap');
+      if (!wrap) return;
+      const row = document.createElement('div');
+      row.className = 'form-row';
+      row.style.marginBottom = '6px';
+      row.innerHTML = `<label class="field">Banco / Operadora<input type="text" class="prof-extra-bank" placeholder="Ex: Stone, PagBank, SumUp"></label>
+        <label class="field">Link de Pagamento<input type="url" class="prof-extra-card-url" placeholder="https://..."></label>`;
+      wrap.appendChild(row);
+    });
+
+    // Duplicate Pix check
+    $('profExtraPix')?.addEventListener('blur', () => {
+      const mainKey = ($('profPixKey')?.value || '').trim().toLowerCase();
+      const extras = ($('profExtraPix')?.value || '').split(',').map((s) => s.trim()).filter(Boolean);
+      if (mainKey && extras.some((k) => k.toLowerCase() === mainKey)) {
+        showToast('Coloque outra chave Pix — esta já está cadastrada como chave principal acima.', true);
+      }
     });
 
     setInterval(async () => {

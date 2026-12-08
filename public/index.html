@@ -97,6 +97,12 @@
     </div>
   </header>
 
+  <div id="ubNextClientAlert" class="hidden" role="status" aria-live="polite" style="position:fixed;top:66px;right:16px;z-index:9500;max-width:440px;background:rgba(6,95,70,0.96);border:1.5px solid #34d399;color:#ffffff;border-radius:12px;padding:10px 14px;box-shadow:0 10px 28px rgba(0,0,0,0.45);display:flex;align-items:center;gap:10px;font-size:0.84rem;font-weight:700;">
+    <span style="font-size:1.15rem;">⏰</span>
+    <div id="ubNextClientAlertText" style="flex:1;line-height:1.35;"></div>
+    <button type="button" id="btnCloseNextClientAlert" class="btn btn-sm btn-ghost" style="padding:2px 6px;color:#fff;">✕</button>
+  </div>
+
   <!-- BANNER PERSISTENTE DE FILIAL ATIVA (VISÍVEL EM TODAS AS ABAS QUANDO O GERENTE ESTÁ EM UMA FILIAL) -->
   <div id="activeBranchBanner" class="active-branch-banner hidden" role="status" aria-live="polite">
     <div class="abb-left">
@@ -1336,7 +1342,7 @@
               </div>
               <textarea id="cpWaGreetingMsg" rows="2" readonly style="width:100%;border-radius:10px;padding:8px;font-size:0.8rem;background:rgba(0,0,0,0.25);color:inherit;border:1px solid rgba(255,255,255,0.12);" placeholder="Olá! 👋 Seja muito bem-vindo(a)! Para agendar em segundos sem baixar nenhum app, clique no link abaixo:"></textarea>
               <div id="cpWaFixedLinkPreview" style="font-size:0.76rem;color:#93a1b8;margin-top:5px;padding:6px 8px;background:rgba(0,0,0,0.2);border-radius:8px;">
-                🔒 <strong>Parte fixa automática (protegida):</strong> Nome da Barbearia em negrito + Link oficial de agendamento sempre atualizado.
+                🔒 <strong>Parte fixa automática (protegida):</strong> Nome da Barbearia em negrito + <strong>👇 Clique no link abaixo para efetuar o agendamento:</strong> + Link oficial sempre atualizado.
               </div>
               <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;align-items:center;">
                 <button type="button" id="btnCopyWaGreeting" class="btn btn-sm btn-primary">📋 Copiar Mensagem Pronta p/ WhatsApp Business</button>
@@ -1765,16 +1771,20 @@
   <div id="modalTour" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-box">
       <div class="modal-head">
-        <h3>🧭 Tour Rápido UltraBarber v2.0</h3>
+        <h3>🧭 Tour Guiado UltraBarber</h3>
         <button class="btn btn-sm btn-ghost" data-close="modalTour" type="button">✕</button>
       </div>
-      <ol style="padding-left:18px;font-size:0.88rem;">
-        <li style="margin-bottom:7px;"><strong>Comanda Rápida (1, 2, 3...):</strong> digite o código do barbeiro, inclua cortes e produtos do estoque, aceite cliente avulso (<em>Cliente 01</em>) e marque Pago ou Pendente (fiado).</li>
-        <li style="margin-bottom:7px;"><strong>Portal Exclusivo do Barbeiro:</strong> em <em>Barbeiros &amp; Serviços</em>, gere o QR Code para cada barbeiro acompanhar suas comissões em tempo real e emitir QR de baixa (3 min) com comprovante imutável.</li>
-        <li style="margin-bottom:7px;"><strong>Segurança Total:</strong> histórico de barbeiros desativados nunca se perde; exclusões exigem Senha Mestra.</li>
-        <li><strong>Identidade Própria:</strong> coloque a logo da sua barbearia com borda dourada e escolha entre 5 temas de cores!</li>
+      <ol style="padding-left:18px;font-size:0.86rem;line-height:1.5;">
+        <li style="margin-bottom:7px;"><strong>👁 Ver como Cliente:</strong> visualize exatamente como o cliente vê sua barbearia; tudo que você preenche atualiza automaticamente no link dele.</li>
+        <li style="margin-bottom:7px;"><strong>Apoiar:</strong> faça uma doação opcional para apoiar melhorias e novas funcionalidades do projeto.</li>
+        <li style="margin-bottom:7px;"><strong>Avaliar:</strong> envie sua avaliação oficial vinculada automaticamente ao e-mail da sua conta.</li>
+        <li style="margin-bottom:7px;"><strong>👤 Perfil:</strong> gerencie seus dados pessoais, verificação de e-mail, Código Único protegido por senha, Pix e dados da barbearia.</li>
+        <li><strong>🔔 Notificações:</strong> sininho vermelho balançando indica avisos pendentes; verde quieto indica tudo lido.</li>
       </ol>
-      <button class="btn btn-primary" data-close="modalTour" type="button" style="width:100%;">Começar!</button>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
+        <button type="button" id="btnStartInteractiveTour" class="btn btn-primary btn-sm">▶ Começar Tour nos Botões</button>
+        <button type="button" class="btn btn-sm" data-close="modalTour">Fechar</button>
+      </div>
     </div>
   </div>
 
@@ -2129,22 +2139,24 @@
               </label>
             </label>
           </div>
-          <div class="form-row">
-            <label class="field">Chave Pix Principal (CPF, Telefone, E-mail ou Aleatória)
-              <input id="profPixKey" type="text" placeholder="Digite sua chave Pix principal">
+          <div class="form-row" style="align-items:flex-end;">
+            <label class="field"><span id="profPixLabel">Chave Pix Principal (CPF, Tel, E-mail ou Aleatória)</span>
+              <input id="profPixKey" type="text" placeholder="Digite sua chave principal">
             </label>
-            <label class="field">Chaves Pix Extras (<span id="profMaxPixInfo">Plano atual</span>)
-              <input id="profExtraPix" type="text" placeholder="Separe por vírgula se seu plano permitir mais chaves">
+            <label class="field"><span id="profExtraPixLabel">Chaves Pix Extras</span> · <small id="profMaxPixInfo" style="color:var(--gold);">Plano atual</small>
+              <input id="profExtraPix" type="text" placeholder="Separe por vírgula se permitido pelo plano">
             </label>
           </div>
-          <div class="form-row">
-            <label class="field">Conta Bancária (opcional)
-              <input id="profBankInfo" type="text" placeholder="Banco, Agência, Conta">
+          <div class="form-row" style="align-items:flex-end;">
+            <label class="field">Banco / Conta Bancária (opcional)
+              <input id="profBankInfo" type="text" placeholder="Ex: Nubank, Itaú, Inter, Bradesco, Santander...">
             </label>
             <label class="field">Link de Pagamento via Cartão (Mercado Pago, InfinitePay, etc.)
               <input id="profCardUrl" type="url" placeholder="Cole aqui o link de pagamento do seu banco/maquininha">
             </label>
           </div>
+          <div id="profExtraCardLinksWrap" style="margin-bottom:8px;"></div>
+          <button type="button" id="btnAddExtraCardLink" class="btn btn-sm" style="margin-bottom:10px;">+ Adicionar outro link de cartão / banco</button>
           <label class="field" style="margin-bottom:10px;">Mensagem Automática de WhatsApp (para colar na Saudação do WhatsApp Business com seu link de marcação)
             <textarea id="profWaGreeting" rows="2" placeholder="Olá! Seja bem-vindo! Clique no link para agendar seu horário..."></textarea>
           </label>

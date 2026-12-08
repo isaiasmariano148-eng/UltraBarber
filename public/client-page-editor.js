@@ -69,16 +69,31 @@
     }, window.location.origin);
   }
 
+  const AMENITY_HINTS = {
+    wifi: 'Rede Wi-Fi disponível para clientes',
+    ac: 'Ambiente climatizado (Ar-condicionado)',
+    cafe: 'Café disponível para clientes (alguns itens podem ser cobrados à parte — informe-se no local)',
+    tv: 'TV disponível na sala de espera',
+    parking: 'Estacionamento / Vagas disponíveis no local',
+    drinks: 'Bebidas disponíveis (algumas podem ser cobradas à parte — informe-se no local)',
+    frigobar: 'Frigobar disponível (alguns itens podem ser cobrados à parte — informe-se no local)',
+    games: 'Sinuca / Área de lazer disponível',
+    accessible: 'Acesso facilitado (rampa / acessibilidade para PCD)'
+  };
+
   function renderAmenitiesEditor() {
     const grid = $('cpAmenitiesEditorGrid');
     if (!grid) return;
-    grid.innerHTML = cpState.amenities.map((a, idx) => `
-      <button type="button" class="cp-amenity-pill ${a.enabled ? 'is-on' : 'is-off'}" data-am-idx="${idx}" title="${a.enabled ? 'Clique para marcar como indisponível' : 'Clique para ativar (verde)'}">
+    grid.innerHTML = cpState.amenities.map((a, idx) => {
+      const desc = AMENITY_HINTS[a.key] || `${a.label} — disponível para o cliente`;
+      const statusTxt = a.enabled ? 'Disponível (verde)' : 'Indisponível (escuro)';
+      return `
+      <button type="button" class="cp-amenity-pill ${a.enabled ? 'is-on' : 'is-off'}" data-am-idx="${idx}" title="${esc(desc)} · ${statusTxt}">
         <span class="cp-am-dot"></span>
         <span>${esc(a.label)}</span>
         ${a.custom ? `<span class="cp-am-del" data-del-am="${idx}" title="Remover">×</span>` : ''}
-      </button>
-    `).join('');
+      </button>`;
+    }).join('');
 
     grid.querySelectorAll('[data-am-idx]').forEach((btn) => {
       btn.addEventListener('click', (e) => {

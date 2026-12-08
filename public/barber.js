@@ -443,6 +443,35 @@
         const up = [...(data.appointments_upcoming || [])].sort(
           (a, b) => String(a.scheduled_at || '').localeCompare(String(b.scheduled_at || '')) || (Number(a.id) - Number(b.id))
         );
+        // Barber 15 / 10 / 5 min non-blocking alert (10 seconds auto-dismiss)
+        window._barberAlerted = window._barberAlerted || new Set();
+        const nowB = Date.now();
+        for (const a of up) {
+          if (!a || a.status === 'cancelado' || a.status === 'concluido') continue;
+          const tMs = Date.parse(String(a.scheduled_at || '').replace(' ', 'T'));
+          if (!Number.isFinite(tMs)) continue;
+          const diffMin = Math.round((tMs - nowB) / 60000);
+          for (const m of [15, 10, 5]) {
+            if (diffMin <= m && diffMin >= m - 1) {
+              const k = `${a.id}:${m}`;
+              if (!window._barberAlerted.has(k)) {
+                window._barberAlerted.add(k);
+                let bAlert = document.getElementById('barberNextClientAlert');
+                if (!bAlert) {
+                  bAlert = document.createElement('div');
+                  bAlert.id = 'barberNextClientAlert';
+                  bAlert.style.cssText = 'position:fixed;top:14px;right:14px;z-index:9500;max-width:360px;background:rgba(6,95,70,0.96);border:1.5px solid #34d399;color:#fff;border-radius:12px;padding:10px 14px;font-size:0.84rem;font-weight:700;box-shadow:0 10px 26px rgba(0,0,0,0.45);';
+                  document.body.appendChild(bAlert);
+                }
+                const hm = String(a.scheduled_at || '').slice(11, 16);
+                bAlert.textContent = `⏰ Falta ${m} minutos para o atendimento do seu cliente: ${a.client_label || a.client_name || 'Cliente'} (${a.service_name || 'Atendimento'}) às ${hm}`;
+                bAlert.style.display = 'block';
+                clearTimeout(window._barberAlertTimer);
+                window._barberAlertTimer = setTimeout(() => { bAlert.style.display = 'none'; }, 10000);
+              }
+            }
+          }
+        }
         upEl.innerHTML = up.length
           ? up.map((a) => {
               const isExec = String(a.status || '').toLowerCase() === 'em_execucao';

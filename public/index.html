@@ -1463,13 +1463,21 @@
               </label>
             </div>
             <div id="partnerPermsWrap" class="hidden" style="margin:8px 0 12px;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1);">
-              <div style="font-size:0.8rem;font-weight:700;margin-bottom:8px;color:var(--gold);">Permissões liberadas para este Gerente:</div>
-              <div style="display:flex;flex-wrap:wrap;gap:14px;font-size:0.82rem;">
-                <label class="split-check-label" style="margin:0;"><input id="permCaixa" type="checkbox" checked><span class="split-dot"></span><span>Caixa &amp; Comissões</span></label>
-                <label class="split-check-label" style="margin:0;"><input id="permEstoque" type="checkbox" checked><span class="split-dot"></span><span>Estoque</span></label>
-                <label class="split-check-label" style="margin:0;"><input id="permCadastros" type="checkbox" checked><span class="split-dot"></span><span>Barbeiros &amp; Serviços</span></label>
+              <div style="font-size:0.8rem;font-weight:700;margin-bottom:8px;color:var(--gold);">Permissões liberadas para este acesso (Sede / Recepção / Caixa / Subgerente):</div>
+              <div style="display:flex;flex-wrap:wrap;gap:12px;font-size:0.82rem;margin-bottom:10px;">
+                <label class="split-check-label" style="margin:0;"><input id="permCaixa" type="checkbox" checked><span class="split-dot"></span><span>Ver Financeiro &amp; Caixa</span></label>
+                <label class="split-check-label" style="margin:0;"><input id="permCaixaEntrada" type="checkbox" checked><span class="split-dot"></span><span>Dar Entrada no Caixa</span></label>
+                <label class="split-check-label" style="margin:0;"><input id="permCaixaSaida" type="checkbox"><span class="split-dot"></span><span>Dar Saída / Sangria</span></label>
+                <label class="split-check-label" style="margin:0;"><input id="permEstoque" type="checkbox"><span class="split-dot"></span><span>Estoque</span></label>
+                <label class="split-check-label" style="margin:0;"><input id="permCadastros" type="checkbox"><span class="split-dot"></span><span>Barbeiros &amp; Serviços</span></label>
                 <label class="split-check-label" style="margin:0;"><input id="permConfig" type="checkbox"><span class="split-dot"></span><span>Planos &amp; Configurações</span></label>
               </div>
+              <label class="field" style="margin:0;max-width:340px;">Autorização para Saídas / Ações de Caixa
+                <select id="permCaixaAuthMode">
+                  <option value="senha">Mediante Senha do Gerente (mais seguro)</option>
+                  <option value="direta">Autorização Direta (sem pedir senha)</option>
+                </select>
+              </label>
             </div>
             <button type="submit" class="btn btn-primary btn-sm">+ Cadastrar Sócio / Gerente</button>
           </form>
@@ -1528,29 +1536,48 @@
               </div>
             </div>
             <div class="layouts-horiz-sep">
-              <h2>🔐 Senhas Separadas &amp; Senha Mestra (#)</h2>
-              <p class="muted"><strong># Senha Mestra:</strong> usada para autorizar alterações de senhas/PINs, exclusões críticas e edições de vendas. Na distribuição final, Caixa e Cadastro de Barbeiro exigem PINs separados.</p>
-          <div class="form-row" style="margin-bottom:10px;">
-            <label class="field">Senha Caixa &amp; Comissões
-              <div class="pwd-wrap">
-                <input id="pinFinanceInput" type="password" placeholder="PIN financeiro (4+)">
-                <button type="button" class="pwd-eye-btn" data-toggle-pwd="pinFinanceInput" aria-label="Mostrar PIN financeiro"></button>
+              <div style="padding:12px 14px;border-radius:12px;background:rgba(16,185,129,0.09);border:1px solid rgba(16,185,129,0.38);margin-bottom:14px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
+                  <strong style="font-size:0.95rem;color:#6ee7b7;">🔑 Meu Código Único de Acesso</strong>
+                  <span class="muted" style="font-size:0.74rem;">Inalterável · Oculto por segurança</span>
+                </div>
+                <div id="myCodeLockedBox">
+                  <div style="font-family:monospace;font-size:1.25rem;letter-spacing:4px;color:#94a3b8;margin-bottom:6px;">•••••••</div>
+                  <div style="font-size:0.8rem;color:#e2e8f0;margin-bottom:6px;">Para ver o seu código, digite sua senha:</div>
+                  <div style="display:flex;gap:8px;align-items:center;">
+                    <div class="pwd-wrap" style="flex:1;">
+                      <input id="revealCodePwdInput" type="password" autocomplete="current-password" placeholder="Digite sua senha de login">
+                      <button type="button" class="pwd-eye-btn" data-toggle-pwd="revealCodePwdInput" aria-label="Mostrar senha"></button>
+                    </div>
+                    <button id="btnRevealMyCode" type="button" class="btn btn-sm btn-primary" style="min-width:64px;">OK</button>
+                  </div>
+                  <div id="revealCodeErr" class="hidden" style="color:#fca5a5;font-size:0.78rem;font-weight:600;margin-top:6px;"></div>
+                </div>
+                <div id="myCodeUnlockedBox" class="hidden" style="text-align:center;">
+                  <div id="myCodeLabelText" class="muted" style="font-size:0.76rem;margin-bottom:4px;">Seu Código Único de Gerente</div>
+                  <div id="myCodeValueText" style="font-family:monospace;font-size:1.55rem;font-weight:900;letter-spacing:4px;color:#34d399;background:rgba(15,23,42,0.7);border:1px dashed #10b981;border-radius:10px;padding:10px;margin-bottom:6px;"></div>
+                  <div id="myCodeTimerText" class="muted" style="font-size:0.74rem;margin-bottom:8px;">Oculta automaticamente em 03:00 (ou imediatamente ao copiar)</div>
+                  <div style="display:flex;gap:8px;justify-content:center;">
+                    <button id="btnCopyMyCode" type="button" class="btn btn-sm btn-primary">📋 Copiar código</button>
+                    <button id="btnHideMyCodeNow" type="button" class="btn btn-sm">Ocultar agora</button>
+                  </div>
+                </div>
               </div>
-            </label>
-            <label class="field">Senha Cadastro de Barbeiro
-              <div class="pwd-wrap">
-                <input id="pinBarberAdminInput" type="password" placeholder="PIN equipe (4+)">
-                <button type="button" class="pwd-eye-btn" data-toggle-pwd="pinBarberAdminInput" aria-label="Mostrar PIN equipe"></button>
-              </div>
-            </label>
-            <div style="display:flex;align-items:flex-end;">
-              <button id="btnSaveAreaPins" class="btn btn-sm btn-primary" type="button" style="width:100%;">Salvar PINs</button>
-            </div>
+
+              <h2>🔐 Senha Mestra (#) &amp; Segurança</h2>
+              <p class="muted" style="font-size:0.8rem;">As senhas de <strong>Barbeiros</strong> são criadas/editadas na aba <strong>Barbeiros</strong>; as senhas e permissões de <strong>Caixa/Recepção</strong> e <strong>Subgerentes</strong> ficam no card de Equipe acima. Para alterar a <strong>Senha Mestra</strong>, informe sua senha de gerente e seu código único.</p>
+          <div class="hidden" aria-hidden="true">
+            <input id="pinFinanceInput" type="password">
+            <input id="pinBarberAdminInput" type="password">
+            <button id="btnSaveAreaPins" type="button"></button>
+            <div id="pinValidationMsg" class="hidden"></div>
           </div>
-          <div id="pinValidationMsg" class="field-error-msg hidden">Preencha os campos indicados em vermelho (mín. 4 dígitos).</div>
           <form id="adminPinForm" style="margin-bottom:14px;">
             <div class="form-row">
-              <label class="field">Senha Atual (ou senha de login)
+              <label class="field">Seu Código Único de Gerente
+                <input id="curAdminAccessCode" type="text" required placeholder="Ex: UB-4829" style="text-transform:uppercase;font-family:monospace;">
+              </label>
+              <label class="field">Sua Senha de Gerente
                 <div class="pwd-wrap">
                   <input id="curAdminPin" type="password" required placeholder="••••••">
                   <button type="button" class="pwd-eye-btn" data-toggle-pwd="curAdminPin" aria-label="Mostrar senha atual"></button>
@@ -1563,7 +1590,7 @@
                 </div>
               </label>
             </div>
-            <button class="btn btn-primary" type="submit">Definir Senha Mestra</button>
+            <button class="btn btn-primary" type="submit">Definir / Alterar Senha Mestra</button>
           </form>
 
           <div style="padding:12px;border-radius:10px;background:var(--surface-2);border:1px solid var(--border);">

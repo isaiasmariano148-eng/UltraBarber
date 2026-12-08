@@ -21,7 +21,7 @@ const {
 } = require('./license-guard.cjs');
 const os = require('node:os');
 
-const APP_VERSION = '6.7.4';
+const APP_VERSION = '6.7.5';
 const OWNER_FULL_MODE = process.env.UB_OWNER_FULL === '1';
 const SERVER_FINGERPRINT = crypto
   .createHash('sha256')
@@ -968,15 +968,56 @@ function isSameOrigin(req) {
   try { return new URL(origin).host === host; } catch { return false; }
 }
 
+const UB_SESSION_SECRET = String(process.env.UB_VAULT_SECRET || process.env.GOOGLE_CLIENT_SECRET || 'ub-session-hmac-stable-v1');
+
+function signSessionToken(prefix, payloadObj) {
+  const b64 = Buffer.from(JSON.stringify(payloadObj), 'utf8').toString('base64url');
+  const sig = crypto.createHmac('sha256', UB_SESSION_SECRET).update(`${prefix}.${b64}`).digest('base64url').slice(0, 32);
+  return `${prefix}.${b64}.${sig}`;
+}
+
+function verifySessionToken(token, expectedPrefix) {
+  const parts = String(token || '').split('.');
+  if (parts.length !== 3 || parts[0] !== expectedPrefix) return null;
+  const expectedSig = crypto.createHmac('sha256', UB_SESSION_SECRET).update(`${parts[0]}.${parts[1]}`).digest('base64url').slice(0, 32);
+  if (parts[2].length !== expectedSig.length) return null;
+  try {
+    if (!crypto.timingSafeEqual(Buffer.from(parts[2]), Buffer.from(expectedSig))) return null;
+    const obj = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+    if (!obj || typeof obj.exp !== 'number' || obj.exp < Date.now()) return null;
+    return obj;
+  } catch { return null; }
+}
+
+function generateEasyShopCode() {
+  for (let i = 0; i < 30; i++) {
+    const candidate = `UB-${crypto.randomInt(1000, 9999)}`;
+    const exists = db.prepare('SELECT uid FROM shop_settings WHERE upper(shop_access_code) = ?').get(candidate);
+    if (!exists) return candidate;
+  }
+  return `UB-${crypto.randomInt(1000, 9999)}`;
+}
+
 function getSessionUser(req) {
   const token = parseCookies(req).ub_session;
   if (!token || token.length < 20) return null;
-  const row = db
+  let row = db
     .prepare('SELECT u.id, u.email, u.name, u.shop_name, u.plan, u.password_hash, s.expires_at, s.partner_id FROM sessions s JOIN users u ON u.id = s.uid WHERE s.token = ?')
     .get(token);
-  if (!row || row.expires_at < Date.now()) {
-    if (row) db.prepare('DELETE FROM sessions WHERE token = ?').run(token);
+  if (row && row.expires_at < Date.now()) {
+    db.prepare('DELETE FROM sessions WHERE token = ?').run(token);
     return null;
+  }
+  // Stateless HMAC fallback: NEVER logs out active users when a new version deploys on Vercel!
+  if (!row) {
+    const parsed = verifySessionToken(token, 's1');
+    if (!parsed || !parsed.u) return null;
+    let uRow = db.prepare('SELECT id, email, name, shop_name, plan, password_hash FROM users WHERE id = ?').get(parsed.u);
+    if (!uRow && parsed.e) {
+      uRow = db.prepare('SELECT id, email, name, shop_name, plan, password_hash FROM users WHERE lower(email) = ?').get(String(parsed.e).toLowerCase());
+    }
+    if (!uRow) return null;
+    row = { ...uRow, expires_at: parsed.exp, partner_id: parsed.p || null };
   }
   let role = 'dono';
   let permissions = { caixa: true, caixa_saida: true, estoque: true, cadastros: true, config: true, clientes_delete: true };
@@ -1035,8 +1076,10 @@ function getBarberSession(req) {
 }
 
 function createOwnerSession(uid, req, partnerId = null) {
-  const token = crypto.randomBytes(32).toString('hex');
-  db.prepare('INSERT INTO sessions (token, uid, expires_at, partner_id) VALUES (?, ?, ?, ?)').run(token, uid, Date.now() + SESSION_TTL_MS, partnerId);
+  const exp = Date.now() + SESSION_TTL_MS;
+  const uRow = db.prepare('SELECT email FROM users WHERE id = ?').get(uid);
+  const token = signSessionToken('s1', { u: uid, e: uRow?.email || '', p: partnerId || null, exp });
+  db.prepare('INSERT OR REPLACE INTO sessions (token, uid, expires_at, partner_id) VALUES (?, ?, ?, ?)').run(token, uid, exp, partnerId);
   const isHttps = req.headers['x-forwarded-proto'] === 'https';
   return `ub_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}${isHttps ? '; Secure' : ''}`;
 }
@@ -2470,7 +2513,7 @@ const server = http.createServer(async (req, res) => {
       const uid = Number(info.lastInsertRowid);
       const ownerIsBarber = body.owner_is_barber !== false && body.owner_is_barber !== 0 && body.owner_is_barber !== 'false';
       seedStarterData(uid, name, shopName, ownerIsBarber);
-      const newShopCode = `UB-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+      const newShopCode = generateEasyShopCode();
       db.prepare("UPDATE shop_settings SET shop_access_code = ? WHERE uid = ? AND (shop_access_code IS NULL OR shop_access_code = '')").run(newShopCode, uid);
       const proto = String(req.headers['x-forwarded-proto'] || (process.env.VERCEL === '1' ? 'https' : 'http')).split(',')[0].trim();
       const hostHdr = String(req.headers['x-forwarded-host'] || req.headers.host || 'ultrabarber-oficial.vercel.app').split(',')[0].trim();
@@ -3282,18 +3325,49 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, { ok: true, settings: { ...updated, has_custom_admin_pin: Boolean(updated.admin_pin_hash), admin_pin_hash: undefined } });
       }
 
+      if (pathname === '/api/settings/reveal-access-code' && method === 'POST') {
+        const body = await readJsonBody(req);
+        const pwd = String(body.password || '');
+        if (!pwd) return sendJson(res, 400, { error: 'Digite sua senha para visualizar o código.' });
+        if (user.partner_id) {
+          const pRow = db.prepare('SELECT id, role, password_hash FROM partners WHERE id = ? AND uid = ? AND active = 1').get(user.partner_id, uid);
+          if (!pRow || !verifySecret(pwd, pRow.password_hash)) {
+            return sendJson(res, 403, { error: 'Senha incorreta. Tente novamente.' });
+          }
+          const prefix = String(pRow.role || '').startsWith('subgerente') ? 'SUB' : (pRow.role === 'caixa' ? 'CXA' : 'SOC');
+          return sendJson(res, 200, { ok: true, shop_access_code: `${prefix}-${String(pRow.id).padStart(4, '0')}`, label: 'Seu Código Único de Equipe' });
+        }
+        if (!verifySecret(pwd, user.password_hash)) {
+          return sendJson(res, 403, { error: 'Senha incorreta. Digite a senha da sua conta de gerente.' });
+        }
+        const shopRow = db.prepare('SELECT shop_access_code FROM shop_settings WHERE uid = ?').get(uid) || {};
+        let code = shopRow.shop_access_code || '';
+        if (!code) {
+          code = generateEasyShopCode();
+          db.prepare('UPDATE shop_settings SET shop_access_code = ? WHERE uid = ?').run(code, uid);
+          await syncVaultToSupabase();
+        }
+        return sendJson(res, 200, { ok: true, shop_access_code: code, label: 'Seu Código Único de Gerente' });
+      }
+
       if (pathname === '/api/settings/admin-pin' && method === 'PUT') {
         if (user.role && user.role !== 'dono') {
           return sendJson(res, 403, { error: 'Apenas o Dono / Gerente Principal pode alterar a Senha Mestra.' });
         }
         const body = await readJsonBody(req);
-        if (!verifyAdminPin(user, body.current_pin)) {
-          return sendJson(res, 403, { error: 'Senha atual incorreta (use sua senha de login ou PIN mestre atual).' });
+        const reqCode = cleanStr(body.access_code || '', 30).toUpperCase();
+        const shopRow = db.prepare('SELECT shop_access_code FROM shop_settings WHERE uid = ?').get(uid) || {};
+        if (!reqCode || !shopRow.shop_access_code || reqCode !== shopRow.shop_access_code.toUpperCase()) {
+          return sendJson(res, 403, { error: 'Informe seu Código Único de Gerente corretamente junto com sua senha para alterar a Senha Mestra.' });
+        }
+        if (!verifyAdminPin(user, body.current_pin) && !verifySecret(String(body.current_pin || ''), user.password_hash)) {
+          return sendJson(res, 403, { error: 'Senha de gerente incorreta.' });
         }
         const newPin = String(body.new_pin || '');
         if (newPin.length < 4 || newPin.length > 32) return sendJson(res, 400, { error: 'A Senha Mestra deve ter entre 4 e 32 caracteres.' });
         db.prepare('UPDATE shop_settings SET admin_pin_hash = ?, updated_at = ? WHERE uid = ?').run(hashSecret(newPin), nowIso(), uid);
         logAudit(uid, user.email, 'SET_ADMIN_PIN', 'settings', uid, 'Senha Mestra atualizada');
+        await syncVaultToSupabase();
         return sendJson(res, 200, { ok: true });
       }
 
@@ -4662,10 +4736,12 @@ function expireStaleExclusiveAppointments(uid) {
         const existsSameShop = db.prepare('SELECT id FROM partners WHERE uid = ? AND lower(email) = ? AND active = 1').get(uid, email);
         if (existsSameShop) return sendJson(res, 409, { error: 'Este e-mail já está ativo como sócio/subgerente/caixa nesta barbearia.' });
         const perms = role === 'socio_gerente' && body.full_access !== false
-          ? { caixa: true, caixa_saida: true, estoque: true, cadastros: true, config: true, clientes_delete: true, allowed_unit_ids: allowedUnitIds }
+          ? { caixa: true, caixa_entrada: true, caixa_saida: true, caixa_auth_mode: 'direta', estoque: true, cadastros: true, config: true, clientes_delete: true, allowed_unit_ids: allowedUnitIds }
           : {
               caixa: body.permissions?.caixa !== undefined ? Boolean(body.permissions.caixa) : (role === 'caixa'),
+              caixa_entrada: body.permissions?.caixa_entrada !== undefined ? Boolean(body.permissions.caixa_entrada) : (role === 'caixa'),
               caixa_saida: Boolean(body.permissions?.caixa_saida),
+              caixa_auth_mode: body.permissions?.caixa_auth_mode === 'direta' ? 'direta' : 'senha',
               estoque: Boolean(body.permissions?.estoque),
               cadastros: Boolean(body.permissions?.cadastros),
               config: Boolean(body.permissions?.config),

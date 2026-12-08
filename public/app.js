@@ -1114,10 +1114,81 @@
     } catch (err) { showToast(err.message); }
   });
 
+  // Hidden "Meu Código Único de Acesso" viewer (password unlock + 3-min auto-hide + instant hide on copy/leave)
+  let myCodeCountdownInt = null;
+  let myCodeRevealedVal = '';
+  function lockMyAccessCodeBox() {
+    if (myCodeCountdownInt) { clearInterval(myCodeCountdownInt); myCodeCountdownInt = null; }
+    myCodeRevealedVal = '';
+    if ($('myCodeValueText')) $('myCodeValueText').textContent = '';
+    if ($('revealCodePwdInput')) $('revealCodePwdInput').value = '';
+    $('revealCodeErr')?.classList.add('hidden');
+    $('myCodeUnlockedBox')?.classList.add('hidden');
+    $('myCodeLockedBox')?.classList.remove('hidden');
+  }
+  $('btnHideMyCodeNow')?.addEventListener('click', lockMyAccessCodeBox);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) lockMyAccessCodeBox(); });
+  document.querySelectorAll('.tabs .tab-btn').forEach((tb) => tb.addEventListener('click', lockMyAccessCodeBox));
+  $('btnRevealMyCode')?.addEventListener('click', async () => {
+    const pwd = $('revealCodePwdInput')?.value || '';
+    const errEl = $('revealCodeErr');
+    errEl?.classList.add('hidden');
+    if (!pwd) {
+      if (errEl) { errEl.textContent = 'Digite sua senha para visualizar o código.'; errEl.classList.remove('hidden'); }
+      return;
+    }
+    const btn = $('btnRevealMyCode');
+    if (btn) { btn.disabled = true; btn.textContent = '...'; }
+    try {
+      const r = await api('/api/settings/reveal-access-code', {
+        method: 'POST',
+        body: JSON.stringify({ password: pwd })
+      });
+      myCodeRevealedVal = r.shop_access_code || '';
+      if ($('myCodeLabelText')) $('myCodeLabelText').textContent = r.label || 'Seu Código Único de Acesso';
+      if ($('myCodeValueText')) $('myCodeValueText').textContent = myCodeRevealedVal;
+      if ($('revealCodePwdInput')) $('revealCodePwdInput').value = '';
+      $('myCodeLockedBox')?.classList.add('hidden');
+      $('myCodeUnlockedBox')?.classList.remove('hidden');
+      let remaining = 180;
+      const updateTimer = () => {
+        const mm = String(Math.floor(remaining / 60)).padStart(2, '0');
+        const ss = String(remaining % 60).padStart(2, '0');
+        if ($('myCodeTimerText')) $('myCodeTimerText').textContent = `Oculta automaticamente em ${mm}:${ss} (ou imediatamente ao copiar)`;
+      };
+      updateTimer();
+      if (myCodeCountdownInt) clearInterval(myCodeCountdownInt);
+      myCodeCountdownInt = setInterval(() => {
+        remaining -= 1;
+        if (remaining <= 0) { lockMyAccessCodeBox(); return; }
+        updateTimer();
+      }, 1000);
+    } catch (err) {
+      if (errEl) { errEl.textContent = err.message || 'Senha incorreta.'; errEl.classList.remove('hidden'); }
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = 'OK'; }
+    }
+  });
+  $('btnCopyMyCode')?.addEventListener('click', async () => {
+    const val = myCodeRevealedVal;
+    if (!val) { lockMyAccessCodeBox(); return; }
+    try { await navigator.clipboard.writeText(val); } catch {}
+    lockMyAccessCodeBox();
+    showToast('✅ Código copiado! Ocultado novamente por segurança.');
+  });
+
   $('adminPinForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     try {
-      await api('/api/settings/admin-pin', { method: 'PUT', body: JSON.stringify({ current_pin: $('curAdminPin').value, new_pin: $('newAdminPin').value }) });
+      await api('/api/settings/admin-pin', {
+        method: 'PUT',
+        body: JSON.stringify({
+          access_code: ($('curAdminAccessCode')?.value || '').trim().toUpperCase(),
+          current_pin: $('curAdminPin').value,
+          new_pin: $('newAdminPin').value
+        })
+      });
+      if ($('curAdminAccessCode')) $('curAdminAccessCode').value = '';
       $('curAdminPin').value = ''; $('newAdminPin').value = '';
       showToast('Senha Mestra de Ações Críticas atualizada!');
     } catch (err) { showToast(err.message); }
@@ -5664,10 +5735,13 @@
     }
   });
 
-  // V2.9 Partners & Managers (Sócios & Gerentes com permissões e senha própria)
-  $('partnerRole')?.addEventListener('change', () => {
-    $('partnerPermsWrap')?.classList.toggle('hidden', $('partnerRole')?.value !== 'gerente');
-  });
+  // V2.9 Partners, Subgerentes & Caixa/Recepção (permissões granulares e senha própria)
+  const syncPartnerPermsVisibility = () => {
+    const roleVal = $('partnerRole')?.value || 'socio_gerente';
+    $('partnerPermsWrap')?.classList.toggle('hidden', roleVal === 'socio_gerente');
+  };
+  $('partnerRole')?.addEventListener('change', syncPartnerPermsVisibility);
+  syncPartnerPermsVisibility();
   async function loadPartnersV29() {
     const box = $('partnersList');
     if (!box) return;
@@ -5675,22 +5749,32 @@
       const r = await api('/api/partners');
       const list = r.partners || [];
       if (!list.length) {
-        box.innerHTML = '<div class="muted" style="font-size:0.82rem;">Nenhum sócio ou gerente cadastrado ainda.</div>';
+        box.innerHTML = '<div class="muted" style="font-size:0.82rem;">Nenhum sócio, subgerente ou operador de caixa cadastrado ainda.</div>';
         return;
       }
       box.innerHTML = list.map((p) => {
-        const badge = p.role === 'socio' ? '<span class="badge ok">Sócio · Acesso Total</span>' : '<span class="badge">Gerente · Limitado</span>';
-        const perms = p.role === 'socio'
+        const roleLabels = {
+          socio_gerente: 'Sócio-Gerente · Acesso Total',
+          socio: 'Sócio',
+          subgerente_local: 'Subgerente Local',
+          subgerente_geral: 'Subgerente Geral',
+          caixa: 'Caixa / Recepção'
+        };
+        const badge = `<span class="badge ${p.role === 'socio_gerente' ? 'ok' : ''}">${roleLabels[p.role] || p.role}</span>`;
+        const perms = p.role === 'socio_gerente'
           ? 'Acesso pleno (igual ao dono)'
           : [
-              p.permissions?.caixa ? 'Caixa' : '',
+              p.permissions?.caixa ? 'Ver Financeiro' : '',
+              p.permissions?.caixa_entrada ? 'Entrada Caixa' : '',
+              p.permissions?.caixa_saida ? `Saída Caixa (${p.permissions?.caixa_auth_mode === 'direta' ? 'Direta' : 'c/ Senha'})` : '',
               p.permissions?.estoque ? 'Estoque' : '',
               p.permissions?.cadastros ? 'Cadastros' : '',
               p.permissions?.config ? 'Config' : ''
             ].filter(Boolean).join(', ') || 'Apenas Comanda/Agenda';
+        const codeTag = p.partner_code ? `<span class="badge" style="font-family:monospace;">${esc(p.partner_code)}</span>` : '';
         return `<div class="list-item">
           <div>
-            <div class="item-title">${esc(p.name)} ${badge}</div>
+            <div class="item-title">${esc(p.name)} ${badge} ${codeTag}</div>
             <div class="item-meta">${esc(p.email)}${p.phone ? ` · ${esc(p.phone)}` : ''} · Permissões: ${esc(perms)}</div>
           </div>
           <div class="item-actions">
@@ -5701,7 +5785,7 @@
       box.querySelectorAll('[data-del-partner]').forEach((b) => {
         b.addEventListener('click', async () => {
           await api(`/api/partners/${b.getAttribute('data-del-partner')}`, { method: 'DELETE' });
-          showToast('✓ Acesso do sócio/gerente revogado.');
+          showToast('✓ Acesso revogado imediatamente.');
           loadPartnersV29();
         });
       });
@@ -5710,16 +5794,20 @@
   $('partnerForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     try {
-      await api('/api/partners', {
+      const r = await api('/api/partners', {
         method: 'POST',
         body: JSON.stringify({
           name: $('partnerName')?.value.trim(),
           phone: $('partnerPhone')?.value.trim(),
-          role: $('partnerRole')?.value || 'socio',
+          role: $('partnerRole')?.value || 'socio_gerente',
+          share_pct: Number($('partnerSharePct')?.value || 0),
           email: $('partnerEmail')?.value.trim(),
           password: $('partnerPassword')?.value || '',
           permissions: {
             caixa: Boolean($('permCaixa')?.checked),
+            caixa_entrada: Boolean($('permCaixaEntrada')?.checked),
+            caixa_saida: Boolean($('permCaixaSaida')?.checked),
+            caixa_auth_mode: $('permCaixaAuthMode')?.value === 'direta' ? 'direta' : 'senha',
             estoque: Boolean($('permEstoque')?.checked),
             cadastros: Boolean($('permCadastros')?.checked),
             config: Boolean($('permConfig')?.checked)
@@ -5727,11 +5815,13 @@
         })
       });
       $('partnerForm')?.reset();
-      $('partnerPermsWrap')?.classList.add('hidden');
-      showToast('✓ Sócio / Gerente cadastrado com senha própria!');
+      syncPartnerPermsVisibility();
+      const prefix = String(r.role || '').startsWith('subgerente') ? 'SUB' : (r.role === 'caixa' ? 'CXA' : 'SOC');
+      const codeStr = r.id ? ` Código de login: ${prefix}-${String(r.id).padStart(4, '0')}` : '';
+      showToast('✓ Acesso cadastrado com sucesso!' + codeStr);
       loadPartnersV29();
     } catch (err) {
-      showToast(err.message || 'Erro ao cadastrar sócio/gerente.', true);
+      showToast(err.message || 'Erro ao cadastrar acesso.', true);
     }
   });
 

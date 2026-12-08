@@ -1,5 +1,5 @@
 'use strict';
-const CACHE_NAME = 'ultrabarber-shell-v6.7.4';
+const CACHE_NAME = 'ultrabarber-shell-v6.7.5';
 const SHELL_ASSETS = [
   '/',
   '/index.html',

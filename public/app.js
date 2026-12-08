@@ -5092,8 +5092,69 @@
     $('daySvcDate')?.addEventListener('change', (e) => { if (e.target.value) { _daySvcDateStr = e.target.value; scheduleAutoReturnTodayV3214(); renderDayServicesV32(); } });
     $('daySvcSearch')?.addEventListener('input', renderDayServicesV32);
     initComandaModeControls();
+    initRealtimeAutoUpdaterV666();
     applyBlockDateBoundsV32();
     renderDayServicesV32();
+  }
+
+  let _ubCurrentBuildSig = null;
+  let _ubUpdatingNow = false;
+  function initRealtimeAutoUpdaterV666() {
+    if (window._ubAutoUpdaterInit) return;
+    window._ubAutoUpdaterInit = true;
+    const subEl = $('shopSubtitle');
+
+    async function checkLiveUpdate(manual = false) {
+      if (_ubUpdatingNow) return;
+      try {
+        const res = await fetch(`/health?_t=${Date.now()}`, { cache: 'no-store' });
+        if (!res.ok) return;
+        const h = await res.json();
+        const ver = String(h.version || '6.6.6');
+        const sig = `${ver}:${h.assets_hash || ''}`;
+        if (subEl) subEl.textContent = `UltraBarber v${ver} · ↻ Auto-Update`;
+        if (!_ubCurrentBuildSig) {
+          _ubCurrentBuildSig = sig;
+          if (manual) showToast(`✓ Você já está na versão mais recente (v${ver})!`);
+          return;
+        }
+        if (sig !== _ubCurrentBuildSig) {
+          _ubUpdatingNow = true;
+          showToast(`✨ Nova atualização v${ver} encontrada! Atualizando agora...`);
+          try {
+            if ('caches' in window) {
+              const ks = await caches.keys();
+              await Promise.all(ks.map((k) => caches.delete(k)));
+            }
+            if ('serviceWorker' in navigator) {
+              const regs = await navigator.serviceWorker.getRegistrations();
+              await Promise.all(regs.map((r) => r.update().catch(() => {})));
+            }
+          } catch {}
+          setTimeout(() => window.location.reload(), 900);
+        } else if (manual) {
+          showToast(`✓ UltraBarber v${ver} já está atualizado!`);
+        }
+      } catch {
+        if (manual) showToast('Sem conexão para verificar atualização agora.');
+      }
+    }
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!_ubUpdatingNow) {
+          _ubUpdatingNow = true;
+          window.location.reload();
+        }
+      });
+    }
+    subEl?.addEventListener('click', () => checkLiveUpdate(true));
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') checkLiveUpdate(false);
+    });
+    window.addEventListener('focus', () => checkLiveUpdate(false));
+    checkLiveUpdate(false);
+    setInterval(() => checkLiveUpdate(false), 25000);
   }
 
   let _comandaSelectedSlot = '';

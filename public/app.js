@@ -920,63 +920,89 @@
     reader.readAsDataURL(file);
   });
 
-  // --- Data Loader ---
+  // --- Data Loader (Deduplicated Single-Call Bootstrap — 12x fewer requests!) ---
+  let _refreshInFlightV75 = null;
   async function refreshAll() {
-    const dateParam = $('filterDate').value ? `date=${encodeURIComponent($('filterDate').value)}` : '';
-    const barberParam = $('filterBarber').value ? `barber_id=${encodeURIComponent($('filterBarber').value)}` : '';
-    const qAppt = [dateParam, barberParam].filter(Boolean).join('&');
+    if (_refreshInFlightV75) return _refreshInFlightV75;
+    _refreshInFlightV75 = (async () => {
+      const dateParam = $('filterDate').value ? `date=${encodeURIComponent($('filterDate').value)}` : '';
+      const barberParam = $('filterBarber').value ? `barber_id=${encodeURIComponent($('filterBarber').value)}` : '';
+      const clientQ = $('clientSearch').value ? `q=${encodeURIComponent($('clientSearch').value)}` : '';
+      const qBoot = [dateParam, barberParam, clientQ].filter(Boolean).join('&');
 
-    const [dash, barbers, services, clients, appts, allApptsRes, blocks, sales, cash, payouts, stock, plansRes] = await Promise.all([
-      api('/api/dashboard'),
-      api('/api/barbers'),
-      api('/api/services'),
-      api(`/api/clients${$('clientSearch').value ? '?q=' + encodeURIComponent($('clientSearch').value) : ''}`),
-      api(`/api/appointments${qAppt ? '?' + qAppt : ''}`),
-      qAppt ? api('/api/appointments') : Promise.resolve(null),
-      api('/api/blocks'),
-      api('/api/sales'),
-      api('/api/cash'),
-      api('/api/payouts'),
-      api('/api/inventory'),
-      api('/api/plans')
-    ]);
+      let dash;
+      try {
+        const boot = await api(`/api/bootstrap${qBoot ? '?' + qBoot : ''}`);
+        dash = boot.dashboard;
+        state.license = dash.license;
+        state.barbers = boot.barbers || [];
+        state.services = boot.services || [];
+        state.clients = boot.clients || [];
+        state.cancelDebts = boot.cancel_debts || [];
+        state.appointments = boot.appointments || [];
+        state.allAppointments = boot.all_appointments || boot.appointments || [];
+        state.blocks = boot.blocks || [];
+        state.sales = boot.sales || [];
+        state.cash = boot.cash || [];
+        state.payouts = boot.payouts || [];
+        state.stock = boot.stock || [];
+        state.plans = boot.plans || [];
+      } catch {
+        const qAppt = [dateParam, barberParam].filter(Boolean).join('&');
+        const [dRes, barbers, services, clients, appts, allApptsRes, blocks, sales, cash, payouts, stock, plansRes] = await Promise.all([
+          api('/api/dashboard'),
+          api('/api/barbers'),
+          api('/api/services'),
+          api(`/api/clients${clientQ ? '?' + clientQ : ''}`),
+          api(`/api/appointments${qAppt ? '?' + qAppt : ''}`),
+          qAppt ? api('/api/appointments') : Promise.resolve(null),
+          api('/api/blocks'),
+          api('/api/sales'),
+          api('/api/cash'),
+          api('/api/payouts'),
+          api('/api/inventory'),
+          api('/api/plans')
+        ]);
+        dash = dRes;
+        state.license = dash.license;
+        state.barbers = barbers.barbers;
+        state.services = services.services;
+        state.clients = clients.clients;
+        state.cancelDebts = clients.cancel_debts || [];
+        state.appointments = appts.appointments;
+        state.allAppointments = allApptsRes ? allApptsRes.appointments : appts.appointments;
+        state.blocks = blocks.blocks;
+        state.sales = sales.sales;
+        state.cash = cash.entries;
+        state.payouts = payouts.payouts;
+        state.stock = stock.items;
+        state.plans = plansRes.plans;
+      }
 
-    state.license = dash.license;
-    state.barbers = barbers.barbers;
-    state.services = services.services;
-    state.clients = clients.clients;
-    state.cancelDebts = clients.cancel_debts || [];
-    state.appointments = appts.appointments;
-    state.allAppointments = allApptsRes ? allApptsRes.appointments : appts.appointments;
-    state.blocks = blocks.blocks;
-    state.sales = sales.sales;
-    state.cash = cash.entries;
-    state.payouts = payouts.payouts;
-    state.stock = stock.items;
-    state.plans = plansRes.plans;
+      $('kpiAppts').textContent = dash.appointments_today;
+      $('kpiApptsSub').textContent = `${dash.appointments_completed_today} concluídos hoje`;
+      $('kpiCashToday').textContent = fmtMoney(dash.cash_today.in_cents);
+      $('kpiCashTodaySub').textContent = `Líquido: ${fmtMoney(dash.cash_today.net_cents)}`;
+      $('kpiCashMonth').textContent = fmtMoney(dash.cash_month.in_cents);
+      $('kpiPendingSales').textContent = `Pendentes (Fiado): ${fmtMoney(dash.pending_sales.total_cents)}`;
+      $('kpiClients').textContent = dash.total_clients;
+      $('kpiStockAlert').textContent = dash.low_stock_count > 0 ? `⚠ ${dash.low_stock_count} baixo(s)` : 'Estoque OK';
 
-    $('kpiAppts').textContent = dash.appointments_today;
-    $('kpiApptsSub').textContent = `${dash.appointments_completed_today} concluídos hoje`;
-    $('kpiCashToday').textContent = fmtMoney(dash.cash_today.in_cents);
-    $('kpiCashTodaySub').textContent = `Líquido: ${fmtMoney(dash.cash_today.net_cents)}`;
-    $('kpiCashMonth').textContent = fmtMoney(dash.cash_month.in_cents);
-    $('kpiPendingSales').textContent = `Pendentes (Fiado): ${fmtMoney(dash.pending_sales.total_cents)}`;
-    $('kpiClients').textContent = dash.total_clients;
-    $('kpiStockAlert').textContent = dash.low_stock_count > 0 ? `⚠ ${dash.low_stock_count} baixo(s)` : 'Estoque OK';
-
-    renderStatusBanner();
-    renderSelectsAndChips();
-    renderSales();
-    renderAppointments();
-    renderBlocks();
-    renderClients();
-    renderCashAndCommissions(dash);
-    renderTeamAndServices();
-    renderStock();
-    renderPlans();
-    if (typeof renderDayServicesV32 === 'function') renderDayServicesV32();
-    if (typeof renderMonthlyCalendar === 'function') renderMonthlyCalendar();
-    if (typeof renderComandaScheduleSlots === 'function') renderComandaScheduleSlots();
+      renderStatusBanner();
+      renderSelectsAndChips();
+      renderSales();
+      renderAppointments();
+      renderBlocks();
+      renderClients();
+      renderCashAndCommissions(dash);
+      renderTeamAndServices();
+      renderStock();
+      renderPlans();
+      if (typeof renderDayServicesV32 === 'function') renderDayServicesV32();
+      if (typeof renderMonthlyCalendar === 'function') renderMonthlyCalendar();
+      if (typeof renderComandaScheduleSlots === 'function') renderComandaScheduleSlots();
+    })().finally(() => { _refreshInFlightV75 = null; });
+    return _refreshInFlightV75;
   }
 
   // --- Form Submissions ---
@@ -5628,7 +5654,7 @@
     });
     window.addEventListener('focus', () => checkLiveUpdate(false));
     checkLiveUpdate(false);
-    setInterval(() => checkLiveUpdate(false), 25000);
+    setInterval(() => { if (!document.hidden) checkLiveUpdate(false); }, 45000);
   }
 
   let _comandaSelectedSlot = '';
@@ -6883,7 +6909,7 @@
         }
       }
     }
-    setInterval(checkNextClientMilestonesV69, 20000);
+    setInterval(() => { if (!document.hidden) checkNextClientMilestonesV69(); }, 30000);
 
     // Interactive Guided Tour across Topbar buttons
     $('btnStartInteractiveTour')?.addEventListener('click', () => {
@@ -7269,7 +7295,8 @@
         .catch(() => {});
     }
 
-    setInterval(async () => {
+    const checkHealthUpdateV75 = async () => {
+      if (document.hidden) return;
       try {
         const r = await fetch('/health', { cache: 'no-store' });
         if (!r.ok) return;
@@ -7280,7 +7307,11 @@
           triggerSilentZeroF5UpdateV327();
         }
       } catch {}
-    }, 4000);
+    };
+    setInterval(checkHealthUpdateV75, 30000);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) checkHealthUpdateV75();
+    });
   }
 
   bootV21();

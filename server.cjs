@@ -4,6 +4,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const zlib = require('node:zlib');
 const { DatabaseSync } = require('node:sqlite');
 const { buildPixBrCode } = require('./pix-emv.cjs');
 const { generateQrSvg } = require('./qr-svg.cjs');
@@ -21,7 +22,7 @@ const {
 } = require('./license-guard.cjs');
 const os = require('node:os');
 
-const APP_VERSION = '7.4.0';
+const APP_VERSION = '7.5.0';
 const OWNER_FULL_MODE = process.env.UB_OWNER_FULL === '1';
 const SERVER_FINGERPRINT = crypto
   .createHash('sha256')
@@ -52,6 +53,9 @@ const VALID_PAY_METHODS = ['pix', 'dinheiro', 'cartao_debito', 'cartao_credito',
 fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
 let db = new DatabaseSync(DB_PATH);
 db.exec('PRAGMA journal_mode = WAL;');
+db.exec('PRAGMA synchronous = NORMAL;');
+db.exec('PRAGMA cache_size = -16000;');
+db.exec('PRAGMA temp_store = MEMORY;');
 db.exec('PRAGMA foreign_keys = ON;');
 
 // --- Cloud Persistence Vault & Real Auth Email OTP (Supabase São Paulo sa-east-1 — 24/7 independent of local PC) ---
@@ -909,6 +913,12 @@ CREATE TABLE IF NOT EXISTS shop_units (
 CREATE INDEX IF NOT EXISTS idx_inventory_uid_barcode ON inventory(uid, barcode);
 CREATE INDEX IF NOT EXISTS idx_sales_pay_token ON sales(payment_link_token);
 CREATE INDEX IF NOT EXISTS idx_units_uid ON shop_units(uid);
+CREATE INDEX IF NOT EXISTS idx_sessions_token ON sessions(token);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_uid_id ON audit_logs(uid, id DESC);
+CREATE INDEX IF NOT EXISTS idx_barbers_uid_active ON barbers(uid, active);
+CREATE INDEX IF NOT EXISTS idx_services_uid_active ON services(uid, active);
+CREATE INDEX IF NOT EXISTS idx_partners_uid_active ON partners(uid, active);
+CREATE INDEX IF NOT EXISTS idx_appts_uid_status_sched ON appointments(uid, status, scheduled_at);
 `);
 
 // --- Helpers ---
@@ -992,8 +1002,19 @@ function sendJson(res, status, data, extraHeaders = {}) {
   securityHeaders(res, 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
   for (const [k, v] of Object.entries(extraHeaders)) res.setHeader(k, v);
+  const raw = JSON.stringify(data);
+  const ae = String((res.req && res.req.headers && res.req.headers['accept-encoding']) || '');
+  if (raw.length > 1024 && /\bgzip\b/i.test(ae)) {
+    try {
+      const gz = zlib.gzipSync(raw, { level: 4 });
+      res.setHeader('Content-Encoding', 'gzip');
+      res.setHeader('Vary', 'Accept-Encoding');
+      res.writeHead(status);
+      return res.end(gz);
+    } catch {}
+  }
   res.writeHead(status);
-  res.end(JSON.stringify(data));
+  res.end(raw);
 }
 
 function readJsonBody(req) {
@@ -3428,6 +3449,107 @@ const server = http.createServer(async (req, res) => {
       // Block mutating operational calls if fraud_blocked
       if (license.fraud_blocked && !['GET', 'HEAD'].includes(method) && pathname !== '/api/system/check-update') {
         return sendJson(res, 423, { error: license.notice, incident_code: license.incident_code });
+      }
+
+      // Unified Ultra-Fast Bootstrap (replaces 12 parallel roundtrips with 1 gzipped call!)
+      if (pathname === '/api/bootstrap' && method === 'GET') {
+        const today = nowIso().slice(0, 10);
+        const monthPrefix = today.slice(0, 7);
+        const dateFilter = cleanStr(parsedUrl.searchParams.get('date') || '', 10);
+        const barberFilter = toInt(parsedUrl.searchParams.get('barber_id'), 0);
+        const clientQ = cleanStr(parsedUrl.searchParams.get('q') || '', 80).toLowerCase();
+
+        const apptsToday = db.prepare("SELECT COUNT(*) AS c FROM appointments WHERE uid = ? AND substr(scheduled_at,1,10) = ? AND status != 'cancelado'").get(uid, today).c;
+        const apptsCompletedToday = db.prepare("SELECT COUNT(*) AS c FROM appointments WHERE uid = ? AND substr(scheduled_at,1,10) = ? AND status = 'concluido'").get(uid, today).c;
+        const cashToday = db.prepare(
+          `SELECT COALESCE(SUM(CASE WHEN type='entrada' THEN amount_cents ELSE 0 END), 0) AS in_cents,
+                  COALESCE(SUM(CASE WHEN type='saida' THEN amount_cents ELSE 0 END), 0) AS out_cents,
+                  COALESCE(SUM(commission_cents), 0) AS comm_cents
+           FROM cash_entries WHERE uid = ? AND substr(occurred_at,1,10) = ?`
+        ).get(uid, today);
+        const cashMonth = db.prepare(
+          `SELECT COALESCE(SUM(CASE WHEN type='entrada' THEN amount_cents ELSE 0 END), 0) AS in_cents,
+                  COALESCE(SUM(CASE WHEN type='saida' THEN amount_cents ELSE 0 END), 0) AS out_cents,
+                  COALESCE(SUM(commission_cents), 0) AS comm_cents
+           FROM cash_entries WHERE uid = ? AND substr(occurred_at,1,7) = ?`
+        ).get(uid, monthPrefix);
+        const totalClients = db.prepare('SELECT COUNT(*) AS c FROM clients WHERE uid = ?').get(uid).c;
+        const lowStockCount = db.prepare('SELECT COUNT(*) AS c FROM inventory WHERE uid = ? AND qty <= min_qty').get(uid).c;
+        const pendingSales = db.prepare("SELECT COUNT(*) AS c, COALESCE(SUM(total_cents), 0) AS total_cents FROM sales WHERE uid = ? AND payment_status = 'pendente'").get(uid);
+        const allBarbersForDash = db.prepare('SELECT id, barber_code, name, commission_pct, active, deleted_at FROM barbers WHERE uid = ? ORDER BY active DESC, id ASC').all(uid);
+        const commissionsByBarber = allBarbersForDash.map((b) => ({ ...b, ...getBarberBalances(uid, b.id) }));
+
+        const barbers = db.prepare(
+          'SELECT id, barber_code, name, specialty, phone, pix_key, commission_pct, portal_token, active, deleted_at, created_at FROM barbers WHERE uid = ? ORDER BY active DESC, id ASC'
+        ).all(uid);
+        const services = db.prepare('SELECT * FROM services WHERE uid = ? AND active = 1 ORDER BY id ASC').all(uid);
+
+        const rawClients = db.prepare('SELECT * FROM clients WHERE uid = ? ORDER BY name ASC').all(uid);
+        const clients = clientQ
+          ? rawClients.filter((c) => `${c.name || ''} ${c.phone || ''}`.toLowerCase().includes(clientQ))
+          : rawClients;
+        const cancelDebts = db.prepare("SELECT * FROM client_cancel_debts WHERE uid = ? AND status = 'pendente' ORDER BY id DESC").all(uid);
+
+        const allAppointments = db.prepare(
+          `SELECT a.*, b.name AS barber_name, b.barber_code, s.name AS service_name, c.name AS client_name
+           FROM appointments a
+           LEFT JOIN barbers b ON b.id = a.barber_id
+           LEFT JOIN services s ON s.id = a.service_id
+           LEFT JOIN clients c ON c.id = a.client_id
+           WHERE a.uid = ?
+           ORDER BY a.scheduled_at DESC LIMIT 300`
+        ).all(uid);
+        const appointments = (dateFilter || barberFilter)
+          ? allAppointments.filter((a) => (!dateFilter || String(a.scheduled_at || '').startsWith(dateFilter)) && (!barberFilter || Number(a.barber_id) === barberFilter))
+          : allAppointments;
+
+        const blocks = db.prepare(
+          `SELECT bl.*, b.name AS barber_name FROM schedule_blocks bl LEFT JOIN barbers b ON b.id = bl.barber_id WHERE bl.uid = ? ORDER BY bl.start_at DESC LIMIT 120`
+        ).all(uid);
+        const sales = db.prepare(
+          `SELECT s.*, b.name AS barber_name, c.name AS client_name
+           FROM sales s
+           LEFT JOIN barbers b ON b.id = s.barber_id
+           LEFT JOIN clients c ON c.id = s.client_id
+           WHERE s.uid = ?
+           ORDER BY s.created_at DESC LIMIT 200`
+        ).all(uid);
+        const cashEntries = db.prepare(
+          `SELECT ce.*, b.name AS barber_name FROM cash_entries ce LEFT JOIN barbers b ON b.id = ce.barber_id WHERE ce.uid = ? ORDER BY ce.occurred_at DESC, ce.id DESC LIMIT 250`
+        ).all(uid);
+        const payouts = db.prepare(
+          `SELECT p.*, b.name AS barber_name, b.barber_code FROM commission_payouts p LEFT JOIN barbers b ON b.id = p.barber_id WHERE p.uid = ? ORDER BY p.created_at DESC LIMIT 120`
+        ).all(uid);
+        const stockItems = db.prepare('SELECT * FROM inventory WHERE uid = ? ORDER BY name ASC').all(uid);
+
+        return sendJson(res, 200, {
+          ok: true,
+          dashboard: {
+            ok: true,
+            today,
+            license,
+            appointments_today: apptsToday,
+            appointments_completed_today: apptsCompletedToday,
+            cash_today: { in_cents: cashToday.in_cents, out_cents: cashToday.out_cents, commission_cents: cashToday.comm_cents, net_cents: cashToday.in_cents - cashToday.out_cents },
+            cash_month: { in_cents: cashMonth.in_cents, out_cents: cashMonth.out_cents, commission_cents: cashMonth.comm_cents, net_cents: cashMonth.in_cents - cashMonth.out_cents },
+            pending_sales: pendingSales,
+            total_clients: totalClients,
+            low_stock_count: lowStockCount,
+            commissions_by_barber: commissionsByBarber
+          },
+          barbers,
+          services,
+          clients,
+          cancel_debts: cancelDebts,
+          appointments,
+          all_appointments: allAppointments,
+          blocks,
+          sales,
+          cash: cashEntries,
+          payouts,
+          stock: stockItems,
+          plans: PLANS_CATALOG
+        });
       }
 
       // Dashboard Summary

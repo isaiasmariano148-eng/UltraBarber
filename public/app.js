@@ -1885,11 +1885,11 @@
     });
   }
 
-  // Seasonal Christmas Hat on "B" of Barber + Slow Falling/Accumulating/Fading Snow (Dec 20–26 auto, + preview now)
+  // Seasonal Christmas Hat on "B" of Barber + Snow strictly Dec 20–31 (never outside holiday window)
   function initSeasonalChristmas() {
     const now = new Date();
     const isDecWindow = now.getMonth() === 11 && now.getDate() >= 20 && now.getDate() <= 31;
-    if (!isDecWindow && !v21OwnerDesktopBypass && !V21_PREVIEW_SEASONAL) return;
+    if (!isDecWindow) return;
     $('ubSantaHat')?.classList.remove('hidden');
     const cv = $('ubSnowCanvas');
     if (cv) cv.classList.remove('hidden');
@@ -7294,6 +7294,71 @@
         .then((r) => { if (r?.summary?.unclosed_yesterday) $('unclosedYesterdayBadge')?.classList.remove('hidden'); })
         .catch(() => {});
     }
+
+    function initUnifiedCadastrosV76() {
+      let currentFilter = 'all';
+      const applyFilter = (mode) => {
+        currentFilter = mode || 'all';
+        const eqPanel = $('panel-equipe');
+        const stPanel = $('panel-estoque');
+        const grid = $('cadastrosBarbersServicesGrid');
+        const cards = grid ? Array.from(grid.children) : [];
+        const isCadastrosOpen = eqPanel && !eqPanel.classList.contains('hidden');
+        if (!isCadastrosOpen) return;
+        if (cards[0]) cards[0].classList.toggle('hidden', currentFilter !== 'all' && currentFilter !== 'barbers');
+        if (cards[1]) cards[1].classList.toggle('hidden', currentFilter !== 'all' && currentFilter !== 'services');
+        if (stPanel) stPanel.classList.toggle('hidden', currentFilter !== 'all' && currentFilter !== 'products');
+        document.querySelectorAll('[data-cad-filter]').forEach((b) => {
+          b.classList.toggle('btn-primary', b.getAttribute('data-cad-filter') === currentFilter);
+        });
+      };
+
+      const renderQuotas = () => {
+        const bar = $('cadastrosQuotaBar');
+        if (!bar) return;
+        const plan = String(state?.license?.effective_plan || state?.license?.plan || 'free').toLowerCase();
+        const isFree = plan === 'free';
+        const isEss = plan === 'essential' || plan === 'starter';
+        const maxBarbers = isFree ? 1 : (isEss ? 3 : 999);
+        const maxServices = isFree ? 6 : (isEss ? 25 : 999);
+        const maxProducts = isFree ? 5 : (isEss ? 40 : 999);
+        const bCnt = Array.isArray(state?.barbers) ? state.barbers.length : 0;
+        const sCnt = Array.isArray(state?.services) ? state.services.length : 0;
+        const pCnt = Array.isArray(state?.products) ? state.products.length : 0;
+
+        const mkPill = (label, cur, lim) => {
+          const hit = lim < 999 && cur >= lim;
+          const limTxt = lim >= 999 ? '∞' : String(lim);
+          const cls = hit ? 'background:rgba(239,68,68,0.16);border:1px solid #ef4444;color:#fca5a5;' : 'background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.4);color:#a7f3d0;';
+          const tag = hit ? ' 🔒 Limite atingido' : '';
+          return `<span style="padding:4px 10px;border-radius:999px;font-size:0.78rem;font-weight:700;${cls}">${label}: ${cur}/${limTxt}${tag}</span>`;
+        };
+        const anyHit = (maxBarbers < 999 && bCnt >= maxBarbers) || (maxServices < 999 && sCnt >= maxServices) || (maxProducts < 999 && pCnt >= maxProducts);
+        bar.innerHTML =
+          mkPill('✂ Barbeiros', bCnt, maxBarbers) +
+          mkPill('💈 Serviços', sCnt, maxServices) +
+          mkPill('📦 Produtos', pCnt, maxProducts) +
+          (anyHit ? `<button type="button" id="btnCadastrosUpgrade" class="btn btn-sm btn-primary" style="margin-left:auto;">⚡ Limite atingido · Ver Planos</button>` : '');
+        $('btnCadastrosUpgrade')?.addEventListener('click', () => {
+          document.querySelector('.tabs .tab-btn[data-tab="config"]')?.click();
+        });
+      };
+
+      document.querySelectorAll('[data-cad-filter]').forEach((b) => {
+        b.addEventListener('click', () => applyFilter(b.getAttribute('data-cad-filter')));
+      });
+      document.querySelectorAll('.tabs .tab-btn[data-tab]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const t = btn.getAttribute('data-tab');
+          if (t === 'equipe') {
+            setTimeout(() => { applyFilter(currentFilter); renderQuotas(); }, 20);
+          }
+        });
+      });
+      setInterval(renderQuotas, 8000);
+      setTimeout(renderQuotas, 1200);
+    }
+    initUnifiedCadastrosV76();
 
     const checkHealthUpdateV75 = async () => {
       if (document.hidden) return;

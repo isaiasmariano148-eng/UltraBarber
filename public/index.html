@@ -65,7 +65,7 @@
           </span>
           <span id="ubPlanBadge" class="ub-plan-badge is-free">FREE</span>
         </div>
-        <div id="shopSubtitle" class="brand-sub" title="Atualização automática ativa em tempo real">v7.4.0 · Atualização automática</div>
+        <div id="shopSubtitle" class="brand-sub" title="Atualização automática ativa em tempo real">v7.6.0 · Atualização automática</div>
       </div>
     </div>
 
@@ -332,8 +332,8 @@
       <button class="tab-btn" data-tab="agenda" type="button">📅 Agenda</button>
       <button class="tab-btn" data-tab="clientes" type="button">👥 Clientes &amp; Fidelidade</button>
       <button class="tab-btn" data-tab="caixa" type="button">💵 Caixa &amp; Comissões</button>
-      <button class="tab-btn" data-tab="equipe" type="button">✂ Barbeiros &amp; Serviços</button>
-      <button class="tab-btn" data-tab="estoque" type="button">📦 Estoque</button>
+      <button class="tab-btn" data-tab="equipe" type="button">📋 Cadastros</button>
+      <button class="tab-btn hidden" data-tab="estoque" type="button" aria-hidden="true">📦 Estoque</button>
       <button class="tab-btn" data-tab="config" type="button">⚙ Planos &amp; Config</button>
       <div class="gestao-tab-wrap">
         <button id="btnTabGestao" class="tab-btn" type="button">🏛 Gestão ▾</button>
@@ -941,9 +941,24 @@
       </div>
     </section>
 
-    <!-- TAB: EQUIPE & SERVICOS -->
+    <!-- TAB: CADASTROS UNIFICADOS (BARBEIROS + SERVICOS + PRODUTOS/ESTOQUE) -->
     <section id="panel-equipe" class="tab-panel hidden">
-      <div class="grid-2">
+      <div class="card" id="cadastrosUnifiedHeader" style="margin-bottom:14px;">
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;">
+          <div>
+            <h2 style="margin:0;">📋 Central Unificada de Cadastros (Barbeiros · Serviços · Produtos)</h2>
+            <small class="muted">Cadastre barbeiros, serviços e produtos no mesmo lugar. Itens bloqueados ou no limite do plano exibem aviso automático.</small>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;" id="cadastrosSubFilterBar">
+            <button type="button" class="btn btn-sm btn-primary" data-cad-filter="all">Todos</button>
+            <button type="button" class="btn btn-sm" data-cad-filter="barbers">✂ Barbeiros</button>
+            <button type="button" class="btn btn-sm" data-cad-filter="services">💈 Serviços</button>
+            <button type="button" class="btn btn-sm" data-cad-filter="products">📦 Produtos &amp; Estoque</button>
+          </div>
+        </div>
+        <div id="cadastrosQuotaBar" style="margin-top:10px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;"></div>
+      </div>
+      <div class="grid-2" id="cadastrosBarbersServicesGrid">
         <div class="card">
           <h2 id="barberFormTitle">Cadastrar Barbeiro (com Código &amp; Senha Própria)</h2>
           <form id="barberForm" style="margin-bottom:14px;">

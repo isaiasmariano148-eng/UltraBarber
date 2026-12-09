@@ -17,6 +17,8 @@ if (-not $running) {
     [System.Windows.MessageBox]::Show("Node.js 22+ não encontrado. Instale em https://nodejs.org para executar o UltraBarber.", "UltraBarber")
     exit 1
   }
+  $env:ULTRABARBER_OWNER_DESKTOP = '1'
+  $env:PORT = "$port"
   Start-Process -FilePath $nodeCmd -ArgumentList "`"$root\server.cjs`"" -WorkingDirectory $root -WindowStyle Hidden
   for ($i = 0; $i -lt 25; $i++) {
     Start-Sleep -Milliseconds 200

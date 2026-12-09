@@ -22,7 +22,7 @@ const {
 } = require('./license-guard.cjs');
 const os = require('node:os');
 
-const APP_VERSION = '7.7.0';
+const APP_VERSION = '7.8.0';
 const OWNER_FULL_MODE = process.env.UB_OWNER_FULL === '1';
 const SERVER_FINGERPRINT = crypto
   .createHash('sha256')
@@ -105,7 +105,12 @@ async function sendRealRecoveryEmail(email, shopName) {
           apikey: UB_SUPABASE_ANON_KEY,
           Authorization: `Bearer ${UB_SUPABASE_ANON_KEY}`
         },
-        body: JSON.stringify({ email: cleanEmail, create_user: true }),
+        body: JSON.stringify({
+          email: cleanEmail,
+          create_user: true,
+          data: { app_name: 'UltraBarber', shop_name: shopName || 'Sua Barbearia' },
+          options: { emailRedirectTo: 'https://ultrabarber-oficial.vercel.app' }
+        }),
         signal: AbortSignal.timeout(10000)
       });
       if (r.ok) {
@@ -1086,13 +1091,30 @@ function getSessionUser(req) {
     db.prepare('DELETE FROM sessions WHERE token = ?').run(token);
     return null;
   }
-  // Stateless HMAC fallback: NEVER logs out active users when a new version deploys on Vercel!
+  // Stateless HMAC fallback: NEVER logs out active users when a new version deploys or cold-boots on Vercel!
   if (!row) {
     const parsed = verifySessionToken(token, 's1');
     if (!parsed || !parsed.u) return null;
     let uRow = db.prepare('SELECT id, email, name, shop_name, plan, password_hash FROM users WHERE id = ?').get(parsed.u);
     if (!uRow && parsed.e) {
       uRow = db.prepare('SELECT id, email, name, shop_name, plan, password_hash FROM users WHERE lower(email) = ?').get(String(parsed.e).toLowerCase());
+    }
+    if (!uRow && parsed.e) {
+      // Auto-rehydrate user row on cold Vercel lambda from HMAC-verified session token (zero 401 Auth required!)
+      try {
+        const cleanEmail = String(parsed.e).toLowerCase();
+        const fallbackName = String(parsed.n || cleanEmail.split('@')[0] || 'Gerente').slice(0, 80);
+        const fallbackShop = String(parsed.s || 'Minha Barbearia').slice(0, 100);
+        const info = db.prepare('INSERT OR IGNORE INTO users (email, name, shop_name, password_hash, plan, email_verified, google_linked, onboarding_completed, created_at) VALUES (?, ?, ?, ?, ?, 1, 1, 0, ?)')
+          .run(cleanEmail, fallbackName, fallbackShop, hashSecret(crypto.randomBytes(16).toString('hex')), 'free', nowIso());
+        uRow = db.prepare('SELECT id, email, name, shop_name, plan, password_hash FROM users WHERE lower(email) = ?').get(cleanEmail);
+        if (uRow) {
+          seedStarterData(uRow.id, fallbackName, fallbackShop, true);
+          const codeToUse = String(parsed.c || '').trim() || generateEasyShopCode();
+          db.prepare("UPDATE shop_settings SET shop_access_code = ? WHERE uid = ? AND (shop_access_code IS NULL OR shop_access_code = '')").run(codeToUse, uRow.id);
+          ensureLicenseRow(uRow.id, uRow.plan || 'free');
+        }
+      } catch {}
     }
     if (!uRow) return null;
     row = { ...uRow, expires_at: parsed.exp, partner_id: parsed.p || null };
@@ -1155,18 +1177,28 @@ function getBarberSession(req) {
 
 function createOwnerSession(uid, req, partnerId = null) {
   const exp = Date.now() + SESSION_TTL_MS;
-  const uRow = db.prepare('SELECT email FROM users WHERE id = ?').get(uid);
-  const token = signSessionToken('s1', { u: uid, e: uRow?.email || '', p: partnerId || null, exp });
+  const uRow = db.prepare('SELECT email, name, shop_name FROM users WHERE id = ?').get(uid);
+  const sRow = db.prepare('SELECT shop_access_code FROM shop_settings WHERE uid = ?').get(uid);
+  const token = signSessionToken('s1', {
+    u: uid,
+    e: uRow?.email || '',
+    n: uRow?.name || '',
+    s: uRow?.shop_name || '',
+    c: sRow?.shop_access_code || '',
+    p: partnerId || null,
+    exp
+  });
   db.prepare('INSERT OR REPLACE INTO sessions (token, uid, expires_at, partner_id) VALUES (?, ?, ?, ?)').run(token, uid, exp, partnerId);
   const isHttps = req.headers['x-forwarded-proto'] === 'https';
-  return `ub_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}${isHttps ? '; Secure' : ''}`;
+  // SameSite=Lax is REQUIRED for Google OAuth cross-site redirects and Android TWA session persistence!
+  return `ub_session=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}${isHttps ? '; Secure' : ''}`;
 }
 
 function createBarberSession(uid, barberId, req) {
   const token = crypto.randomBytes(32).toString('hex');
   db.prepare('INSERT INTO barber_sessions (token, uid, barber_id, expires_at) VALUES (?, ?, ?, ?)').run(token, uid, barberId, Date.now() + SESSION_TTL_MS);
   const isHttps = req.headers['x-forwarded-proto'] === 'https';
-  return `ub_barber_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}${isHttps ? '; Secure' : ''}`;
+  return `ub_barber_session=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}${isHttps ? '; Secure' : ''}`;
 }
 
 function verifyAdminPin(user, pinInput) {
@@ -3739,13 +3771,14 @@ const server = http.createServer(async (req, res) => {
       // --- PROFILE & ONBOARDING API (Personal + Barbershop + Plan-Tiered Pix Keys + Email Verification) ---
       if (pathname === '/api/profile' && method === 'GET') {
         const uRow = db.prepare('SELECT id, email, name, shop_name, plan, email_verified, google_linked, onboarding_completed, recovery_email, phone, recovery_phone, cpf, birth_date, onboarding_draft_json, code_reveal_locked FROM users WHERE id = ?').get(uid) || {};
-        const sRow = db.prepare('SELECT shop_name, address, maps_url, owner_whatsapp, phone, phone_is_pix, pix_key, extra_pix_keys_json, bank_account_info, card_checkout_url, whatsapp_greeting_msg, public_slug FROM shop_settings WHERE uid = ?').get(uid) || {};
+        const sRow = db.prepare('SELECT shop_name, shop_access_code, address, maps_url, owner_whatsapp, phone, phone_is_pix, pix_key, extra_pix_keys_json, bank_account_info, card_checkout_url, whatsapp_greeting_msg, public_slug FROM shop_settings WHERE uid = ?').get(uid) || {};
         const planKey = String(uRow.plan || 'free').toLowerCase();
         const maxPix = planKey.includes('enterprise') || planKey.includes('master') ? 5 : (planKey.includes('pro') ? 3 : (planKey.includes('plus') ? 2 : 1));
         let extraPix = [];
         try { extraPix = JSON.parse(sRow.extra_pix_keys_json || '[]'); } catch {}
         let draft = {};
         try { draft = JSON.parse(uRow.onboarding_draft_json || '{}'); } catch {}
+        const showInitialCode = Number(uRow.onboarding_completed) !== 1 || Number(uRow.google_linked) === 1;
         return sendJson(res, 200, {
           ok: true,
           profile: {
@@ -3754,6 +3787,7 @@ const server = http.createServer(async (req, res) => {
             email_verified: Number(uRow.email_verified) === 1,
             google_linked: Number(uRow.google_linked) === 1,
             onboarding_completed: Number(uRow.onboarding_completed) === 1,
+            shop_access_code: showInitialCode ? (sRow.shop_access_code || '') : '',
             recovery_email: uRow.recovery_email || '',
             phone: uRow.phone || '',
             recovery_phone: uRow.recovery_phone || '',

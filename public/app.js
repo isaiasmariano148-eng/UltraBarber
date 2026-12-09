@@ -6550,6 +6550,13 @@
         }
         $('btnProfSendVerifyEmail')?.classList.toggle('hidden', Boolean(p.email_verified));
         $('btnProfEmailMyCode')?.classList.toggle('hidden', !p.code_reveal_locked);
+        // On first-time onboarding / Google sign-in, show the user's unique access code immediately so they never get locked out!
+        if (p.shop_access_code && (isOnboarding || !p.onboarding_completed || p.google_linked)) {
+          const codeBox = $('profUniqueCodeValue');
+          const revealBox = $('profUniqueCodeRevealed');
+          if (codeBox) codeBox.textContent = p.shop_access_code;
+          if (revealBox) revealBox.classList.remove('hidden');
+        }
         if ($('profName')) $('profName').value = d.name ?? p.name ?? '';
         if ($('profCpf')) $('profCpf').value = d.cpf ?? p.cpf ?? '';
         if ($('profBirthDate')) $('profBirthDate').value = d.birth_date ?? p.birth_date ?? '';

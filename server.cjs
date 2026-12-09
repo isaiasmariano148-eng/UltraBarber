@@ -914,7 +914,6 @@ CREATE INDEX IF NOT EXISTS idx_inventory_uid_barcode ON inventory(uid, barcode);
 CREATE INDEX IF NOT EXISTS idx_sales_pay_token ON sales(payment_link_token);
 CREATE INDEX IF NOT EXISTS idx_units_uid ON shop_units(uid);
 CREATE INDEX IF NOT EXISTS idx_sessions_token ON sessions(token);
-CREATE INDEX IF NOT EXISTS idx_audit_logs_uid_id ON audit_logs(uid, id DESC);
 CREATE INDEX IF NOT EXISTS idx_barbers_uid_active ON barbers(uid, active);
 CREATE INDEX IF NOT EXISTS idx_services_uid_active ON services(uid, active);
 CREATE INDEX IF NOT EXISTS idx_partners_uid_active ON partners(uid, active);

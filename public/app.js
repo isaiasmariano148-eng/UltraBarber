@@ -4347,16 +4347,7 @@
     const d = now.getDate();      // 1..31
     const y = now.getFullYear();
 
-    if (v21OwnerDesktopBypass) {
-      // Live owner demo mode: shows BOTH Christmas Offer + New Year Fireworks preview simultaneously!
-      pill.textContent = '🎄 OFERTA ESPECIAL DE NATAL · ATÉ 25% OFF';
-      if (nyYear) nyYear.textContent = `Feliz ${m === 12 ? y + 1 : y}`;
-      nyBox?.classList.remove('hidden');
-      startFireworksCanvasV210($('hppFireworksCanvas'));
-      return;
-    }
-
-    // Production strict automatic calendar rules:
+    // Strict automatic calendar rules (same on desktop and production):
     if (m === 12) {
       pill.textContent = '🎄 OFERTA ESPECIAL DE NATAL · ATÉ 25% OFF';
       nyBox?.classList.add('hidden');
@@ -6413,10 +6404,17 @@
     } catch {}
     await _origBoot();
     try {
-      const savedTab = sessionStorage.getItem('ub_restore_tab');
+      let savedTab = sessionStorage.getItem('ub_restore_tab');
       if (savedTab) {
         sessionStorage.removeItem('ub_restore_tab');
+        if (savedTab === 'estoque') savedTab = 'equipe';
         document.querySelector(`.tab-btn[data-tab="${savedTab}"]`)?.click();
+      }
+      // Guard: never leave app screen blank with zero visible tab panels
+      const visiblePanel = document.querySelector('#appView .tab-panel:not(.hidden)');
+      if (!visiblePanel) {
+        document.querySelector('.tab-btn[data-tab="comanda"]')?.click();
+        $('panel-comanda')?.classList.remove('hidden');
       }
     } catch {}
     document.body.classList.toggle('is-auth-screen', !$('authView')?.classList.contains('hidden'));

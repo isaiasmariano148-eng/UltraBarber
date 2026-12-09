@@ -6408,6 +6408,7 @@
       if (savedTab) {
         sessionStorage.removeItem('ub_restore_tab');
         if (savedTab === 'estoque') savedTab = 'equipe';
+        if (savedTab === 'agenda') savedTab = 'comanda';
         document.querySelector(`.tab-btn[data-tab="${savedTab}"]`)?.click();
       }
       // Guard: never leave app screen blank with zero visible tab panels
@@ -7299,6 +7300,7 @@
         currentFilter = mode || 'all';
         const eqPanel = $('panel-equipe');
         const stPanel = $('panel-estoque');
+        const blkCard = $('cadastrosBlocksCard');
         const grid = $('cadastrosBarbersServicesGrid');
         const cards = grid ? Array.from(grid.children) : [];
         const isCadastrosOpen = eqPanel && !eqPanel.classList.contains('hidden');
@@ -7306,6 +7308,7 @@
         if (cards[0]) cards[0].classList.toggle('hidden', currentFilter !== 'all' && currentFilter !== 'barbers');
         if (cards[1]) cards[1].classList.toggle('hidden', currentFilter !== 'all' && currentFilter !== 'services');
         if (stPanel) stPanel.classList.toggle('hidden', currentFilter !== 'all' && currentFilter !== 'products');
+        if (blkCard) blkCard.classList.toggle('hidden', currentFilter !== 'all' && currentFilter !== 'blocks');
         document.querySelectorAll('[data-cad-filter]').forEach((b) => {
           b.classList.toggle('btn-primary', b.getAttribute('data-cad-filter') === currentFilter);
         });
@@ -7344,6 +7347,10 @@
 
       document.querySelectorAll('[data-cad-filter]').forEach((b) => {
         b.addEventListener('click', () => applyFilter(b.getAttribute('data-cad-filter')));
+      });
+      $('gestaoOpenClientes')?.addEventListener('click', () => {
+        $('gestaoPopoverMenu')?.classList.add('hidden');
+        document.querySelector('.tabs .tab-btn[data-tab="clientes"]')?.click();
       });
       document.querySelectorAll('.tabs .tab-btn[data-tab]').forEach((btn) => {
         btn.addEventListener('click', () => {

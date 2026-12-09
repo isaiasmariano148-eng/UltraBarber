@@ -15,15 +15,110 @@
     toastTimer = setTimeout(() => el.classList.add('hidden'), 4000);
   }
 
-  async function api(url, opts = {}) {
-    const res = await fetch(url, {
-      credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
-      ...opts
+  // V7.9.0: Offline-First Policy (block new bookings offline; allow ongoing service finish, cash in/out/closing & client edits with timestamped idempotent queue)
+  const OFFLINE_BLOCKED_BOOKING_RE = /^\/api\/(appointments|public\/book)(\?|$)/i;
+  const OFFLINE_QUEUEABLE_WRITE_RE = /^\/api\/(cash|payouts|clients|sales|appointments\/\d+\/(complete|finish|status|start))/i;
+
+  function _localTimeHHMM() {
+    const d = new Date();
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  }
+
+  function enqueueOfflineMutationV79(url, opts) {
+    const q = JSON.parse(localStorage.getItem('ub_offline_queue') || '[]');
+    let parsedBody = {};
+    try { parsedBody = typeof opts.body === 'string' ? JSON.parse(opts.body) : (opts.body || {}); } catch {}
+    const recordedAt = new Date().toISOString();
+    const localTime = _localTimeHHMM();
+    const idemKey = `ub_off_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+    if (parsedBody && typeof parsedBody === 'object' && !Array.isArray(parsedBody)) {
+      parsedBody.offline_meta = {
+        recorded_at: recordedAt,
+        recorded_local_time: localTime,
+        idempotency_key: idemKey,
+        delay_notice: `Registrado offline às ${localTime}; sincronizado após reconexão.`
+      };
+    }
+    q.push({
+      id: idemKey,
+      path: url,
+      method: (opts.method || 'POST').toUpperCase(),
+      body: parsedBody,
+      recorded_at: recordedAt,
+      recorded_local_time: localTime
     });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || `Erro HTTP ${res.status}`);
-    return data;
+    localStorage.setItem('ub_offline_queue', JSON.stringify(q));
+    updateOfflineBannerV79();
+    showToast(`⏳ Salvo offline às ${localTime} — será sincronizado automaticamente ao reconectar (pendentes: ${q.length}).`);
+    return { ok: true, offline_queued: true, recorded_at: recordedAt, recorded_local_time: localTime, idempotency_key: idemKey };
+  }
+
+  function updateOfflineBannerV79() {
+    let banner = $('ubOfflinePolicyBanner');
+    const isOff = typeof navigator !== 'undefined' && navigator.onLine === false;
+    let pendingCount = 0;
+    try { pendingCount = JSON.parse(localStorage.getItem('ub_offline_queue') || '[]').length; } catch {}
+    if (!isOff && pendingCount === 0) {
+      if (banner) banner.classList.add('hidden');
+      document.body.classList.remove('ub-is-offline');
+      return;
+    }
+    if (!banner) {
+      banner = document.createElement('div');
+      banner.id = 'ubOfflinePolicyBanner';
+      banner.setAttribute('role', 'status');
+      banner.style.cssText = 'position:sticky;top:0;z-index:9400;padding:8px 14px;font-size:0.82rem;font-weight:700;text-align:center;background:linear-gradient(90deg,#78350f,#92400e);color:#fef3c7;border-bottom:1px solid #f59e0b;';
+      document.body.prepend(banner);
+    }
+    banner.classList.remove('hidden');
+    if (isOff) {
+      document.body.classList.add('ub-is-offline');
+      banner.textContent = `📡 Modo Offline — Novas marcações bloqueadas até voltar a conexão. Atendimentos já marcados, Caixa e Clientes seguem funcionando (${pendingCount} pendente(s) para sincronizar).`;
+    } else {
+      document.body.classList.remove('ub-is-offline');
+      banner.textContent = `🔄 Reconectado — sincronizando ${pendingCount} operação(ões) registradas offline (com horário original preservado)...`;
+    }
+  }
+
+  async function api(url, opts = {}) {
+    const method = String(opts.method || 'GET').toUpperCase();
+    const isWrite = method !== 'GET' && method !== 'HEAD';
+    const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+
+    if (isOffline && isWrite) {
+      if (OFFLINE_BLOCKED_BOOKING_RE.test(url)) {
+        const msg = '📡 Offline — aguarde a conexão e tente daqui a alguns instantes (novas marcações exigem internet).';
+        showToast(msg);
+        throw new Error(msg);
+      }
+      if (OFFLINE_QUEUEABLE_WRITE_RE.test(url)) {
+        return enqueueOfflineMutationV79(url, opts);
+      }
+    }
+
+    try {
+      const res = await fetch(url, {
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
+        ...opts
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `Erro HTTP ${res.status}`);
+      return data;
+    } catch (err) {
+      const isNetErr = err && (err.name === 'TypeError' || /failed to fetch|network/i.test(String(err.message || '')));
+      if (isNetErr && isWrite) {
+        if (OFFLINE_BLOCKED_BOOKING_RE.test(url)) {
+          const msg = '📡 Offline — aguarde a conexão e tente daqui a alguns instantes (novas marcações exigem internet).';
+          showToast(msg);
+          throw new Error(msg);
+        }
+        if (OFFLINE_QUEUEABLE_WRITE_RE.test(url)) {
+          return enqueueOfflineMutationV79(url, opts);
+        }
+      }
+      throw err;
+    }
   }
 
   const state = {
@@ -4766,21 +4861,33 @@
     async function flushOfflineQueue() {
       try {
         const q = JSON.parse(localStorage.getItem('ub_offline_queue') || '[]');
-        if (!q.length) return;
+        if (!q.length) { updateOfflineBannerV79(); return; }
         const remaining = [];
+        let syncedCount = 0;
         for (const item of q) {
           try {
             const r = await fetch(item.path, {
               method: item.method || 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              credentials: 'same-origin',
+              headers: {
+                'Content-Type': 'application/json',
+                'X-Idempotency-Key': String(item.id || ''),
+                'X-Offline-Recorded-At': String(item.recorded_at || '')
+              },
               body: JSON.stringify(item.body || {})
             });
-            if (!r.ok) remaining.push(item);
+            if (r.ok || r.status === 409) syncedCount++;
+            else remaining.push(item);
           } catch {
             remaining.push(item);
           }
         }
         localStorage.setItem('ub_offline_queue', JSON.stringify(remaining));
+        updateOfflineBannerV79();
+        if (syncedCount > 0) {
+          showToast(`✅ Conexão restabelecida — ${syncedCount} operação(ões) offline sincronizadas (horário original preservado)!`);
+          if (typeof refreshAll === 'function') refreshAll().catch(() => {});
+        }
       } catch {}
     }
 
@@ -4813,9 +4920,14 @@
     }
 
     window.addEventListener('online', () => {
+      updateOfflineBannerV79();
       retryDelay = 15000;
       pulseNexusBase();
     });
+    window.addEventListener('offline', () => {
+      updateOfflineBannerV79();
+    });
+    updateOfflineBannerV79();
     setTimeout(pulseNexusBase, 15000);
   }
 

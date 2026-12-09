@@ -659,6 +659,10 @@
   }
 
   async function submitBooking() {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    alert('📡 Offline — aguarde a conexão e tente daqui a alguns instantes. Novas marcações precisam de internet para confirmar o horário em tempo real.');
+    return;
+  }
     const name = ($('bkClientName')?.value || state.booking.clientName || '').trim();
     const phone = ($('bkClientPhone')?.value || state.booking.clientPhone || '').trim();
     const digits = phone.replace(/\D/g, '');

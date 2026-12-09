@@ -22,7 +22,7 @@ const {
 } = require('./license-guard.cjs');
 const os = require('node:os');
 
-const APP_VERSION = '7.8.0';
+const APP_VERSION = '7.9.0';
 const OWNER_FULL_MODE = process.env.UB_OWNER_FULL === '1';
 const SERVER_FINGERPRINT = crypto
   .createHash('sha256')
@@ -1051,6 +1051,7 @@ function isSameOrigin(req) {
   try { return new URL(origin).host === host; } catch { return false; }
 }
 
+const OFFLINE_IDEM_CACHE = new Map(); // X-Idempotency-Key -> timestamp (prevents duplicate offline sync writes)
 const UB_SESSION_SECRET = String(process.env.UB_VAULT_SECRET || process.env.GOOGLE_CLIENT_SECRET || 'ub-session-hmac-stable-v1');
 
 function signSessionToken(prefix, payloadObj) {
@@ -3426,6 +3427,19 @@ const server = http.createServer(async (req, res) => {
     // --- OWNER AUTHENTICATED API ---
     if (pathname.startsWith('/api/')) {
       const user = getSessionUser(req);
+      // V7.9.0: Offline-sync idempotency guard (prevents duplicate cash/sale/client writes if network flickers)
+      const idemKey = String(req.headers['x-idempotency-key'] || '').trim().slice(0, 120);
+      if (idemKey && user && !['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+        const scopedKey = `${user.id}:${method}:${pathname}:${idemKey}`;
+        if (OFFLINE_IDEM_CACHE.has(scopedKey)) {
+          return sendJson(res, 200, { ok: true, deduplicated: true, idempotency_key: idemKey });
+        }
+        OFFLINE_IDEM_CACHE.set(scopedKey, Date.now());
+        if (OFFLINE_IDEM_CACHE.size > 2000) {
+          const oldest = OFFLINE_IDEM_CACHE.keys().next().value;
+          if (oldest) OFFLINE_IDEM_CACHE.delete(oldest);
+        }
+      }
       if (!user) return sendJson(res, 401, { error: 'AUTH_REQUIRED' });
       const uid = user.id;
 

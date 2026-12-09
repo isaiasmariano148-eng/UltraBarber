@@ -4150,33 +4150,49 @@
   getClientInsignia = (visits) => {
     const n = Number(visits || 0);
     const tier = INSIGNIA_TIERS_V211.find((t) => n >= t.min) || INSIGNIA_TIERS_V211[INSIGNIA_TIERS_V211.length - 1];
-    const style = `--rank-bg:${tier.bg};--rank-border:${tier.border};--rank-glow:${tier.glow};--rank-text:${tier.text};`;
+    const style = `--rank-bg:${tier.bg};--rank-border:${tier.border};--rank-glow:${tier.glow};--rank-text:${tier.text};padding:3px 6px;`;
     return {
-      cls: `${tier.fx}" style="${style}" data-insignia-key="${tier.name}" data-insignia-visits="${n}" title="Clique para ver detalhes da conquista ${tier.name}`,
-      label: `<span class="ub-rank-frame">${tier.icon}</span><span>${tier.name}</span>`
+      cls: `${tier.fx}" style="${style}" data-insignia-key="${tier.name}" data-insignia-visits="${n}" title="Insígnia ${tier.name} — clique para ver detalhes e imprimir certificado`,
+      label: `<span class="ub-rank-frame">${tier.icon}</span>`
     };
   };
 
-  // Global click handler: clicking ANY insignia opens its achievement explanation modal!
+  // Global click handler: clicking ANY insignia opens its achievement explanation + full client certificate print!
   document.addEventListener('click', (e) => {
     const badge = e.target.closest?.('[data-insignia-key]');
     if (!badge) return;
     e.stopPropagation();
     const key = badge.getAttribute('data-insignia-key');
     const vCount = Number(badge.getAttribute('data-insignia-visits') || 0);
+    const rowTitle = badge.closest('.list-item')?.querySelector('.item-title')?.childNodes?.[0]?.textContent?.trim() || '';
+    const clientName = badge.getAttribute('data-insignia-client') || rowTitle || 'Cliente VIP';
     const tier = INSIGNIA_TIERS_V211.find((t) => t.name === key);
     if (!tier) return;
+    const earnedTiers = INSIGNIA_TIERS_V211.filter((t) => vCount >= t.min).reverse();
     const style = `--rank-bg:${tier.bg};--rank-border:${tier.border};--rank-glow:${tier.glow};--rank-text:${tier.text};`;
-    if ($('detailModalTitle')) $('detailModalTitle').textContent = `🏆 Conquista: ${tier.name}`;
+    if ($('detailModalTitle')) $('detailModalTitle').textContent = `🏆 Conquistas de ${clientName}`;
     if ($('detailModalBody')) {
       $('detailModalBody').innerHTML = `
         <div style="text-align:center;padding:12px 6px;">
-          <div style="display:inline-flex;transform:scale(2.1);margin:14px 0 22px;">
+          <div style="font-size:1.15rem;font-weight:900;color:#fde047;margin-bottom:4px;">${esc(clientName)}</div>
+          <div style="display:inline-flex;transform:scale(1.8);margin:12px 0 18px;">
             <span class="client-insignia ${tier.fx}" style="${style}"><span class="ub-rank-frame">${tier.icon}</span><span>${tier.name}</span></span>
           </div>
-          <p style="font-size:0.96rem;font-weight:700;margin:0 0 6px;color:#f8fafc;">${esc(tier.desc)}</p>
-          <p class="muted" style="font-size:0.82rem;margin:0;">Meta desta patente: <strong>${tier.min === 0 ? 'Cadastro inicial (0 cortes)' : `A partir de ${tier.min} ${tier.min === 1 ? 'corte/serviço' : 'cortes/serviços'}`}</strong>${vCount > 0 ? ` · Total atual: <strong>${vCount}</strong>` : ''}</p>
+          <p style="font-size:0.92rem;font-weight:700;margin:0 0 6px;color:#f8fafc;">${esc(tier.desc)}</p>
+          <p class="muted" style="font-size:0.8rem;margin:0 0 12px;">Total de atendimentos: <strong>${vCount}</strong> · Conquistas desbloqueadas: <strong>${earnedTiers.length}</strong></p>
+          <button type="button" id="btnPrintClientCertV73" class="btn btn-primary btn-sm">🖨 Imprimir Certificado de Conquistas</button>
         </div>`;
+      const pBtn = $('btnPrintClientCertV73');
+      if (pBtn) {
+        pBtn.onclick = () => {
+          const shopNm = (state.settings && state.settings.shop_name) || 'UltraBarber';
+          const w = window.open('', '_blank', 'width=680,height=840');
+          if (!w) return;
+          w.document.write(`<html><head><title>Certificado de Conquistas — ${esc(clientName)}</title><style>body{font-family:system-ui,sans-serif;padding:28px;color:#0f172a;text-align:center}.box{border:3px double #ca8a04;border-radius:16px;padding:26px;max-width:560px;margin:0 auto}.cli{font-size:28px;font-weight:900;color:#0f172a;margin:10px 0 4px}.shop{font-size:14px;color:#64748b;text-transform:uppercase;letter-spacing:2px}.list{text-align:left;margin-top:18px;border-top:1px solid #e2e8f0;padding-top:14px}.row{display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px dashed #e2e8f0}.ico{width:28px;height:28px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;background:#0f172a;flex-shrink:0}.ico svg{width:18px;height:18px}</style></head><body><div class="box"><div class="shop">${esc(shopNm)} · Certificado Oficial de Insígnias</div><div class="cli">${esc(clientName)}</div><div style="font-size:13px;color:#475569;">Total de atendimentos registrados: <strong>${vCount}</strong></div><div class="list">${earnedTiers.map((et) => `<div class="row"><span class="ico">${et.icon}</span><div><strong style="font-size:14px;">${esc(et.name)}</strong><div style="font-size:12px;color:#475569;">${esc(et.desc)}</div></div></div>`).join('')}</div><div style="margin-top:18px;font-size:11px;color:#94a3b8;">Emitido em ${new Date().toLocaleDateString('pt-BR')} · UltraBarber</div></div></body></html>`);
+          w.document.close();
+          w.print();
+        };
+      }
     }
     openModal('modalDetail');
   });

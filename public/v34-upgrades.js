@@ -768,8 +768,9 @@
       { cls: 'is-third', label: '🚀 3º LUGAR', stars: '★★★☆☆', tag: 'Destaque Bronze', defaultImg: '/podium-trophy-3rd.jpg' }
     ];
     host.innerHTML = `
+      <canvas class="tcp-fireworks-canvas" id="tcpBarbersConfettiCanvas" aria-hidden="true"></canvas>
       <div class="tcp-head">
-        <div class="tcp-title">🚀 TOP 3 BARBEIROS</div>
+        <div class="tcp-title">🔥 TOP 3 BARBEIROS</div>
         <div class="tcp-controls">
           <button type="button" class="btn btn-sm ${period === 'month' ? 'btn-primary' : ''}" data-bp="month">Do Mês</button>
           <button type="button" class="btn btn-sm ${period === 'year' ? 'btn-primary' : ''}" data-bp="year">Do Ano</button>
@@ -790,7 +791,7 @@
           return `<div class="tcp-card ${m.cls}">
             <div class="tcp-card-body">
               <div class="tcp-badge">${m.label}</div>
-              <img src="${avSrc}" class="tcp-avatar tcp-avatar-emblem" alt="${esc(bName)}">
+              <img src="${avSrc}" class="tcp-avatar tcp-avatar-emblem" alt="">
               <div class="tcp-name">${esc(bName)}</div>
               <div class="tcp-cut">✂ ${esc(bSub)}</div>
               <div class="tcp-stars" aria-label="Avaliação">${m.stars}</div>
@@ -803,6 +804,44 @@
         }).join('')}
       </div>
     `;
+    // Live confetti + celebration sparks animation on Top 3 Barbeiros
+    const bCv = document.getElementById('tcpBarbersConfettiCanvas');
+    if (bCv && !bCv.dataset.anim) {
+      bCv.dataset.anim = '1';
+      const ctx = bCv.getContext('2d');
+      const colors = ['#fde047', '#2dd4bf', '#34d399', '#fb923c', '#38bdf8', '#f472b6'];
+      const parts = Array.from({ length: 28 }, () => ({
+        x: Math.random() * 420,
+        y: 260 + Math.random() * 140,
+        vx: (Math.random() - 0.5) * 0.9,
+        vy: -(0.7 + Math.random() * 1.4),
+        w: 4 + Math.random() * 4,
+        h: 3 + Math.random() * 3,
+        rot: Math.random() * 6.28,
+        vrot: (Math.random() - 0.5) * 0.12,
+        c: colors[Math.floor(Math.random() * colors.length)]
+      }));
+      const step = () => {
+        if (!document.body.contains(bCv)) return;
+        const W = bCv.clientWidth || 420;
+        const H = bCv.clientHeight || 420;
+        if (bCv.width !== W || bCv.height !== H) { bCv.width = W; bCv.height = H; }
+        ctx.clearRect(0, 0, W, H);
+        for (const p of parts) {
+          p.x += p.vx; p.y += p.vy; p.rot += p.vrot;
+          if (p.y < -12) { p.y = H + 10; p.x = Math.random() * W; }
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          ctx.rotate(p.rot);
+          ctx.globalAlpha = 0.72;
+          ctx.fillStyle = p.c;
+          ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+          ctx.restore();
+        }
+        requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    }
     host.querySelectorAll('[data-bp]').forEach((b) => { b.onclick = () => { host.dataset.period = b.dataset.bp; renderTop3BarbersPodium(); }; });
     host.querySelectorAll('[data-bm]').forEach((b) => { b.onclick = () => { host.dataset.metric = b.dataset.bm; renderTop3BarbersPodium(); }; });
     host.querySelectorAll('[data-podium-print]').forEach((b) => { b.addEventListener('click', () => window.print()); });
@@ -851,7 +890,7 @@
       <div class="v34-badges-20-strip">
         ${all20.map((b) => `
           <div class="v34-b20-item tier-${b.tier}" title="${esc(b.title)}">
-            <img src="${b.icon}" alt="${esc(b.title)}" loading="lazy" />
+            <img src="${b.icon}" alt="" />
             <span>${esc(b.title)}</span>
           </div>
         `).join('')}

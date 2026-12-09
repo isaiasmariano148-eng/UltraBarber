@@ -6805,3 +6805,101 @@ body.ub-logged-out #birthdayWidget {
   pointer-events: none;
   user-select: none;
 }
+
+/* === v7.3.0: EXACT PYRAMID FIX (kills old order:2 bug!), Bright Aqua-Green 2nd Place, Pulsing Cards & Compact Badges === */
+.v34-dual-podium-split {
+  align-items: start !important;
+}
+#topClientsPodiumCard,
+#top3BarbersPodiumHost {
+  justify-content: flex-start !important;
+  position: relative !important;
+  overflow: hidden !important;
+}
+.tcp-grid {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 12px !important;
+  padding: 10px 6px 4px !important;
+  align-items: stretch !important;
+  justify-items: center !important;
+}
+.tcp-card {
+  width: 100% !important;
+  max-width: 230px !important;
+  min-height: 224px !important;
+  padding: 13px 12px 11px !important;
+  border-radius: 16px !important;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35) !important;
+}
+/* 1st Place ALWAYS centered on TOP */
+.tcp-grid > .tcp-card.rank-1,
+.tcp-grid > .tcp-card.is-first {
+  order: 1 !important;
+  grid-column: 1 / -1 !important;
+  max-width: 256px !important;
+  min-height: 244px !important;
+  margin: 0 auto !important;
+  background: linear-gradient(155deg, rgba(250, 204, 21, 0.36) 0%, rgba(234, 88, 12, 0.28) 50%, rgba(20, 14, 6, 0.94) 100%) !important;
+  border: 2px solid #fde047 !important;
+}
+/* 2nd Place ALWAYS bottom-LEFT — Bright Aqua-Green (Verde-Água) with subtle pulse */
+@keyframes ubAquaPulse {
+  0%, 100% { box-shadow: 0 0 12px rgba(45, 212, 191, 0.42), inset 0 0 10px rgba(94, 234, 212, 0.16); }
+  50% { box-shadow: 0 0 22px rgba(45, 212, 191, 0.72), inset 0 0 16px rgba(94, 234, 212, 0.28); }
+}
+.tcp-grid > .tcp-card.rank-2,
+.tcp-grid > .tcp-card.is-second {
+  order: 2 !important;
+  background: linear-gradient(155deg, rgba(45, 212, 191, 0.36) 0%, rgba(20, 184, 166, 0.24) 55%, rgba(10, 32, 34, 0.92) 100%) !important;
+  border: 1.8px solid #5eead4 !important;
+  animation: ubAquaPulse 2.8s ease-in-out infinite !important;
+}
+/* 3rd Place ALWAYS bottom-RIGHT — Warm Bronze-Gold with subtle pulse */
+@keyframes ubBronzePulse {
+  0%, 100% { box-shadow: 0 0 10px rgba(251, 146, 60, 0.35), inset 0 0 8px rgba(251, 191, 36, 0.14); }
+  50% { box-shadow: 0 0 18px rgba(251, 146, 60, 0.62), inset 0 0 14px rgba(251, 191, 36, 0.25); }
+}
+.tcp-grid > .tcp-card.rank-3,
+.tcp-grid > .tcp-card.is-third {
+  order: 3 !important;
+  background: linear-gradient(155deg, rgba(251, 146, 60, 0.3) 0%, rgba(180, 83, 9, 0.24) 55%, rgba(28, 16, 8, 0.92) 100%) !important;
+  border: 1.8px solid #fdba74 !important;
+  animation: ubBronzePulse 3.1s ease-in-out infinite !important;
+}
+.tcp-stat {
+  color: #f8fafc !important;
+  background: rgba(15, 23, 42, 0.65) !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  border-radius: 999px !important;
+  padding: 3px 10px !important;
+  font-size: 0.76rem !important;
+  font-weight: 700 !important;
+}
+/* Compact Official 20 Badges Showcase (never breaks layout or duplicates alt text) */
+.v34-badges-20-strip {
+  gap: 6px !important;
+  padding: 4px 2px !important;
+}
+.v34-b20-item {
+  min-width: 74px !important;
+  max-width: 82px !important;
+  padding: 6px 4px !important;
+  border-radius: 10px !important;
+}
+.v34-b20-item img {
+  width: 36px !important;
+  height: 36px !important;
+  border-radius: 8px !important;
+  object-fit: cover !important;
+  display: block !important;
+  margin: 0 auto 4px !important;
+}
+.v34-b20-item span {
+  font-size: 0.66rem !important;
+  line-height: 1.2 !important;
+  display: block !important;
+  text-align: center !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}

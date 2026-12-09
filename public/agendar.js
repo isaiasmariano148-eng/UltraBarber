@@ -243,6 +243,22 @@
     const showPrices = state.shop ? state.shop.client_show_prices !== false : true;
     const filtered = state.services.filter((sv) => !q || sv.name.toLowerCase().includes(q) || String(sv.category || '').toLowerCase().includes(q));
     const list = $('servicesList');
+    if (!state.services.length) {
+      list.innerHTML = `
+        <div style="text-align:center;color:#fde68a;background:rgba(245,158,11,0.09);border:1px solid rgba(245,158,11,0.35);border-radius:14px;padding:18px 14px;font-size:13px;line-height:1.5;">
+          <div style="font-size:15px;font-weight:800;margin-bottom:6px;">📋 Dados de serviços indisponíveis</div>
+          <div style="color:#cbd5e1;margin-bottom:12px;">Consulte os serviços diretamente na barbearia. Você ainda pode reservar um horário de <strong>30 minutos</strong> agora mesmo:</div>
+          <button type="button" id="btnAgendarAvulsoNoSvc" class="btn-agendar" style="padding:10px 18px;font-size:13px;">📅 Escolher Data e Horário (30 min)</button>
+        </div>`;
+      const btnAv = $('btnAgendarAvulsoNoSvc');
+      if (btnAv) {
+        btnAv.addEventListener('click', () => {
+          if (isPreview) { toast('Prévia ao vivo — botão ativo no link real!'); return; }
+          openBookingFlow([]);
+        });
+      }
+      return;
+    }
     if (!filtered.length) {
       list.innerHTML = `<div style="text-align:center;color:#93a1b8;padding:24px 12px;font-size:13px;">Nenhum serviço encontrado para "${esc(state.searchQuery)}".</div>`;
       return;

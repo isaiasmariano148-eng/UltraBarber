@@ -21,7 +21,7 @@ const {
 } = require('./license-guard.cjs');
 const os = require('node:os');
 
-const APP_VERSION = '7.3.0';
+const APP_VERSION = '7.4.0';
 const OWNER_FULL_MODE = process.env.UB_OWNER_FULL === '1';
 const SERVER_FINGERPRINT = crypto
   .createHash('sha256')
@@ -330,6 +330,16 @@ CREATE TABLE IF NOT EXISTS cash_closings (
   created_at TEXT NOT NULL,
   UNIQUE(uid, closing_date),
   FOREIGN KEY (uid) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS client_phone_pins (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  uid INTEGER NOT NULL,
+  phone TEXT NOT NULL,
+  pin_hash TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  verified_at TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
@@ -756,6 +766,10 @@ ensureColumn('shop_settings', 'allow_basic_booking', 'INTEGER NOT NULL DEFAULT 1
 ensureColumn('shop_settings', 'auto_cash_close', 'INTEGER NOT NULL DEFAULT 0');
 ensureColumn('shop_settings', 'auto_cash_close_period', "TEXT NOT NULL DEFAULT 'day'");
 ensureColumn('shop_settings', 'auto_cash_close_day', 'INTEGER NOT NULL DEFAULT 1');
+ensureColumn('shop_settings', 'whatsapp_cloud_token', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('shop_settings', 'whatsapp_phone_id', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('clients', 'phone_verified', 'INTEGER NOT NULL DEFAULT 0');
+ensureColumn('audit_logs', 'prev_snapshot_json', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('clients', 'allow_booking_without_prepay', 'INTEGER NOT NULL DEFAULT 0');
 
 db.exec(`
@@ -2637,6 +2651,60 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
+    // Client one-time Phone Verification PIN (fast confirmation on /agendar)
+    if (pathname === '/api/public/client/send-phone-pin' && method === 'POST') {
+      if (!checkAuthRateLimit(getClientIp(req))) return sendJson(res, 429, { error: 'Aguarde alguns instantes.' });
+      const body = await readJsonBody(req);
+      const shopUid = toInt(body.uid, 0);
+      const rawPhone = cleanStr(body.phone || '', 30);
+      const digits = rawPhone.replace(/\D/g, '');
+      if (digits.length < 10 || digits.length > 15) {
+        return sendJson(res, 400, { error: 'Digite um número de telefone válido com DDD/DDI (10 a 15 dígitos).' });
+      }
+      const pin = String(crypto.randomInt(100000, 999999));
+      const ts = nowIso();
+      const exp = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+      db.prepare('INSERT INTO client_phone_pins (uid, phone, pin_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)')
+        .run(shopUid, digits, hashSecret(pin), exp, ts);
+      const shopRow = shopUid ? db.prepare('SELECT whatsapp_webhook_url, shop_name FROM shop_settings WHERE uid = ?').get(shopUid) : null;
+      let waDispatched = false;
+      if (shopRow && shopRow.whatsapp_webhook_url && /^https?:\/\//i.test(shopRow.whatsapp_webhook_url)) {
+        try {
+          const r = await fetch(shopRow.whatsapp_webhook_url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ event: 'phone_verify_pin', phone: digits, pin, message: `Seu código de verificação ${shopRow.shop_name || 'UltraBarber'}: ${pin}` }),
+            signal: AbortSignal.timeout(5000)
+          });
+          waDispatched = r.ok;
+        } catch {}
+      }
+      return sendJson(res, 200, {
+        ok: true,
+        wa_dispatched: waDispatched,
+        instant_pin: waDispatched ? undefined : pin,
+        message: waDispatched
+          ? 'Código de 6 dígitos enviado para o seu WhatsApp! Cole o código abaixo para confirmar seu número.'
+          : `Código gerado para confirmação rápida: ${pin} — digite abaixo para validar seu telefone uma única vez.`
+      });
+    }
+
+    if (pathname === '/api/public/client/verify-phone-pin' && method === 'POST') {
+      const body = await readJsonBody(req);
+      const shopUid = toInt(body.uid, 0);
+      const digits = cleanStr(body.phone || '', 30).replace(/\D/g, '');
+      const pin = cleanStr(body.pin || '', 12).replace(/\s+/g, '');
+      const row = db.prepare("SELECT * FROM client_phone_pins WHERE uid = ? AND phone = ? AND verified_at = '' ORDER BY id DESC LIMIT 1").get(shopUid, digits);
+      if (!row || new Date(row.expires_at).getTime() < Date.now() || !verifySecret(pin, row.pin_hash)) {
+        return sendJson(res, 401, { error: 'Código inválido ou expirado. Solicite um novo PIN.' });
+      }
+      const ts = nowIso();
+      db.prepare('UPDATE client_phone_pins SET verified_at = ? WHERE id = ?').run(ts, row.id);
+      db.prepare("UPDATE clients SET phone_verified = 1 WHERE uid = ? AND replace(replace(replace(replace(phone,'(',''),')',''),'-',''),' ','') LIKE ?").run(shopUid, `%${digits.slice(-9)}`);
+      await syncVaultToSupabase();
+      return sendJson(res, 200, { ok: true, verified: true, message: '✅ Telefone verificado com sucesso! Nas próximas visitas basta escolher a data e o horário.' });
+    }
+
     // --- Owner Auth ---
     if (pathname === '/api/auth/register' && method === 'POST') {
       if (!checkAuthRateLimit(getClientIp(req))) return sendJson(res, 429, { error: 'Muitas tentativas. Aguarde alguns instantes.' });
@@ -3446,6 +3514,8 @@ const server = http.createServer(async (req, res) => {
         const brandColor = /^#[0-9a-fA-F]{6}$/.test(String(body.brand_highlight_color || '')) ? body.brand_highlight_color : (cur && cur.brand_highlight_color) || '#d4a64a';
         const ownerWa = cleanStr(body.owner_whatsapp ?? (cur && cur.owner_whatsapp), 30);
         const waWebhook = cleanStr(body.whatsapp_webhook_url ?? (cur && cur.whatsapp_webhook_url), 240);
+        const waCloudToken = cleanStr(body.whatsapp_cloud_token ?? (cur && cur.whatsapp_cloud_token), 400);
+        const waPhoneId = cleanStr(body.whatsapp_phone_id ?? (cur && cur.whatsapp_phone_id), 80);
         let logoData = cur ? cur.logo_data_url : '';
         if (typeof body.logo_data_url === 'string') {
           if (body.logo_data_url === '' || /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/.test(body.logo_data_url)) {
@@ -3487,8 +3557,8 @@ const server = http.createServer(async (req, res) => {
         const allowBasicBooking = body.allow_basic_booking !== undefined ? (body.allow_basic_booking ? 1 : 0) : ((cur && cur.allow_basic_booking === 0) ? 0 : 1);
         const ts = nowIso();
         db.prepare(
-          `UPDATE shop_settings SET shop_name=?, phone=?, address=?, pix_key=?, pix_merchant_name=?, pix_city=?, loyalty_target=?, theme=?, open_hour=?, close_hour=?, logo_data_url=?, brand_highlight_color=?, owner_whatsapp=?, whatsapp_webhook_url=?, public_slug=?, amenities_json=?, show_unavailable_amenities=?, client_show_prices=?, client_prepay_enabled=?, client_prepay_required=?, cancel_notice_hours=?, min_advance_min=?, prepay_rule_mode=?, client_can_cancel=?, cancel_deadline_unit=?, cancel_deadline_value=?, cancel_fee_enabled=?, cancel_fee_type=?, cancel_fee_cents=?, cancel_fee_pct=?, cancel_show_to_client=?, allow_basic_booking=?, client_can_pick_barber=?, card_gateway_provider=?, card_checkout_url=?, owner_is_barber=?, whatsapp_greeting_msg=?, profit_calc_basis=?, profit_deduct_commissions=?, updated_at=? WHERE uid=?`
-        ).run(shopName, phone, address, pixKey, pixMerchant, pixCity, loyaltyTarget, theme, openHour, closeHour, logoData, brandColor, ownerWa, waWebhook, publicSlug, amenitiesJson, showUnavailAm, clientShowPrices, clientPrepay, prepayRuleMode !== 'nenhum' ? 1 : 0, cancelNoticeHours, minAdvanceMin, prepayRuleMode, clientCanCancel, cancelDeadlineUnit, cancelDeadlineValue, cancelFeeEnabled, cancelFeeType, cancelFeeCents, cancelFeePct, cancelShowToClient, allowBasicBooking, clientCanPickBarber, cardProvider, cardUrl, ownerIsBarber, waGreeting, profitBasis, profitDeductComm, ts, uid);
+          `UPDATE shop_settings SET shop_name=?, phone=?, address=?, pix_key=?, pix_merchant_name=?, pix_city=?, loyalty_target=?, theme=?, open_hour=?, close_hour=?, logo_data_url=?, brand_highlight_color=?, owner_whatsapp=?, whatsapp_webhook_url=?, whatsapp_cloud_token=?, whatsapp_phone_id=?, public_slug=?, amenities_json=?, show_unavailable_amenities=?, client_show_prices=?, client_prepay_enabled=?, client_prepay_required=?, cancel_notice_hours=?, min_advance_min=?, prepay_rule_mode=?, client_can_cancel=?, cancel_deadline_unit=?, cancel_deadline_value=?, cancel_fee_enabled=?, cancel_fee_type=?, cancel_fee_cents=?, cancel_fee_pct=?, cancel_show_to_client=?, allow_basic_booking=?, client_can_pick_barber=?, card_gateway_provider=?, card_checkout_url=?, owner_is_barber=?, whatsapp_greeting_msg=?, profit_calc_basis=?, profit_deduct_commissions=?, updated_at=? WHERE uid=?`
+        ).run(shopName, phone, address, pixKey, pixMerchant, pixCity, loyaltyTarget, theme, openHour, closeHour, logoData, brandColor, ownerWa, waWebhook, waCloudToken, waPhoneId, publicSlug, amenitiesJson, showUnavailAm, clientShowPrices, clientPrepay, prepayRuleMode !== 'nenhum' ? 1 : 0, cancelNoticeHours, minAdvanceMin, prepayRuleMode, clientCanCancel, cancelDeadlineUnit, cancelDeadlineValue, cancelFeeEnabled, cancelFeeType, cancelFeeCents, cancelFeePct, cancelShowToClient, allowBasicBooking, clientCanPickBarber, cardProvider, cardUrl, ownerIsBarber, waGreeting, profitBasis, profitDeductComm, ts, uid);
         db.prepare('UPDATE users SET shop_name = ? WHERE id = ?').run(shopName, uid);
         if (ownerIsBarber) {
           const hasOwnerBarber = db.prepare('SELECT id FROM barbers WHERE uid = ? AND lower(name) = lower(?) AND active = 1').get(uid, user.name);
@@ -5120,29 +5190,95 @@ function expireStaleExclusiveAppointments(uid) {
         const cli = db.prepare('SELECT * FROM clients WHERE id = ? AND uid = ?').get(cid, uid);
         if (!cli) return sendJson(res, 404, { error: 'Cliente não encontrado.' });
         if (!msgText) return sendJson(res, 400, { error: 'Digite a mensagem antes de enviar.' });
-        const shopRow = db.prepare('SELECT whatsapp_webhook_url, shop_access_code FROM shop_settings WHERE uid = ?').get(uid) || {};
+        const shopRow = db.prepare('SELECT whatsapp_webhook_url, whatsapp_cloud_token, whatsapp_phone_id, shop_access_code FROM shop_settings WHERE uid = ?').get(uid) || {};
+        const digits = String(cli.phone || '').replace(/\D/g, '');
+        const fullPhone = digits.length >= 10 ? (digits.startsWith('55') ? digits : '55' + digits) : '';
         let directSent = false;
-        if (shopRow.whatsapp_webhook_url && /^https?:\/\//i.test(shopRow.whatsapp_webhook_url)) {
+        let deliveryFailed = false;
+        let deliveryNote = '';
+        // 1) Official Meta WhatsApp Business Cloud API (if configured)
+        if (shopRow.whatsapp_cloud_token && shopRow.whatsapp_phone_id && fullPhone) {
+          try {
+            const r = await fetch(`https://graph.facebook.com/v20.0/${encodeURIComponent(shopRow.whatsapp_phone_id)}/messages`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${shopRow.whatsapp_cloud_token}` },
+              body: JSON.stringify({ messaging_product: 'whatsapp', to: fullPhone, type: 'text', text: { body: msgText } }),
+              signal: AbortSignal.timeout(7000)
+            });
+            directSent = r.ok;
+            if (!r.ok) { deliveryFailed = true; deliveryNote = `Cloud API HTTP ${r.status}`; }
+          } catch { deliveryFailed = true; deliveryNote = 'Cloud API timeout'; }
+        }
+        // 2) Custom Webhook / Evolution / Z-API (if configured and not yet sent)
+        if (!directSent && shopRow.whatsapp_webhook_url && /^https?:\/\//i.test(shopRow.whatsapp_webhook_url)) {
           try {
             const r = await fetch(shopRow.whatsapp_webhook_url, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ event: `client_msg_${mode}`, client_name: cli.name, phone: cli.phone, message: msgText }),
-              signal: AbortSignal.timeout(5000)
+              body: JSON.stringify({ event: `client_msg_${mode}`, client_name: cli.name, phone: fullPhone || cli.phone, message: msgText }),
+              signal: AbortSignal.timeout(6000)
             });
             directSent = r.ok;
-          } catch {}
+            if (!r.ok) { deliveryFailed = true; deliveryNote = `Webhook HTTP ${r.status}`; }
+          } catch { deliveryFailed = true; deliveryNote = 'Webhook timeout'; }
         }
-        const digits = String(cli.phone || '').replace(/\D/g, '');
-        const waUrl = digits.length >= 10 ? `https://wa.me/${digits.startsWith('55') ? digits : '55' + digits}?text=${encodeURIComponent(msgText)}` : '';
-        logAudit(uid, `${user.name || user.email} [${shopRow.shop_access_code || 'GERENTE'}]`, 'CLIENT_MESSAGE', 'client', cid, `Mensagem (${mode}) para ${cli.name}: ${msgText.slice(0, 80)}`);
+        const ts = nowIso();
+        if (deliveryFailed) {
+          db.prepare("INSERT INTO owner_alerts (uid, kind, title, details, read_flag, created_at) VALUES (?, 'security', ?, ?, 0, ?)")
+            .run(uid, `⚠ Falha no envio automático WhatsApp (${cli.name})`, `Não houve confirmação de entrega (${deliveryNote}). Verifique sua API/Webhook em Configurações.`, ts);
+        }
+        const waUrl = fullPhone ? `https://wa.me/${fullPhone}?text=${encodeURIComponent(msgText)}` : '';
+        logAudit(uid, `${user.name || user.email} [${shopRow.shop_access_code || 'GERENTE'}]`, 'CLIENT_MESSAGE', 'client', cid, `Mensagem (${mode}) para ${cli.name} [${directSent ? 'ENTREGUE AUTO' : (deliveryFailed ? 'FALHA API' : 'LINK PRONTO')}]: ${msgText.slice(0, 80)}`);
         await syncVaultToSupabase();
         return sendJson(res, 200, {
           ok: true,
           direct_sent: directSent,
+          delivery_failed: deliveryFailed,
           whatsapp_url: waUrl,
-          message: directSent ? `✅ Mensagem enviada automaticamente para ${cli.name}!` : `✅ Mensagem registrada para ${cli.name}!`
+          message: directSent
+            ? `✅ Mensagem enviada e confirmada automaticamente para ${cli.name}!`
+            : (deliveryFailed ? `⚠ A API do WhatsApp falhou (${deliveryNote}) — alerta registrado no sininho. Você pode enviar pelo botão rápido.` : `✅ Mensagem registrada para ${cli.name}! Conecte a API do WhatsApp em Configurações (3 passos) para envio 100% automático.`)
         });
+      }
+
+      // Barber email change requiring BOTH Manager password AND Barber PIN/password
+      const barberEmailChangeMatch = pathname.match(/^\/api\/barbers\/(\d+)\/change-email$/);
+      if (barberEmailChangeMatch && method === 'PUT') {
+        const bid = Number(barberEmailChangeMatch[1]);
+        const barber = db.prepare('SELECT * FROM barbers WHERE id = ? AND uid = ?').get(bid, uid);
+        if (!barber) return sendJson(res, 404, { error: 'Barbeiro não encontrado.' });
+        const body = await readJsonBody(req);
+        const newEmail = cleanStr(body.new_email || '', 120).trim().toLowerCase();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(newEmail)) return sendJson(res, 400, { error: 'Informe um e-mail válido.' });
+        if (!verifySecret(String(body.manager_password || ''), user.password_hash)) {
+          return sendJson(res, 403, { error: 'Senha do Gerente incorreta.' });
+        }
+        if (!verifySecret(String(body.barber_password || ''), barber.pin_hash)) {
+          return sendJson(res, 403, { error: 'Para alterar o e-mail do barbeiro, é obrigatória também a senha/PIN do próprio barbeiro.' });
+        }
+        db.prepare('UPDATE barbers SET email = ? WHERE id = ? AND uid = ?').run(newEmail, bid, uid);
+        logAudit(uid, `${user.name || user.email}`, 'CHANGE_BARBER_EMAIL', 'barber', bid, `E-mail do barbeiro ${barber.name} alterado para ${newEmail} (confirmado com senha do gerente + senha do barbeiro)`);
+        await syncVaultToSupabase();
+        return sendJson(res, 200, { ok: true, message: `✅ E-mail de ${barber.name} atualizado com dupla confirmação!` });
+      }
+
+      // Manager Undo Partner Edit (restores previous snapshot & logs permanently who made and who undid it)
+      const undoAuditMatch = pathname.match(/^\/api\/audit-logs\/(\d+)\/undo$/);
+      if (undoAuditMatch && method === 'POST') {
+        if (user.partner_id) return sendJson(res, 403, { error: 'Apenas o Gerente Principal pode desfazer edições.' });
+        const aid = Number(undoAuditMatch[1]);
+        const row = db.prepare('SELECT * FROM audit_logs WHERE id = ? AND uid = ?').get(aid, uid);
+        if (!row || !row.prev_snapshot_json) return sendJson(res, 404, { error: 'Registro anterior não disponível para reversão.' });
+        const snap = JSON.parse(row.prev_snapshot_json);
+        if (row.entity_type === 'partner' && snap.id) {
+          db.prepare('UPDATE partners SET name = ?, phone = ?, role = ?, share_pct = ?, permissions_json = ? WHERE id = ? AND uid = ?')
+            .run(snap.name, snap.phone || '', snap.role, Number(snap.share_pct || 0), snap.permissions_json || '{}', snap.id, uid);
+          const shopRow = db.prepare('SELECT shop_access_code FROM shop_settings WHERE uid = ?').get(uid) || {};
+          logAudit(uid, `${user.name || user.email} [${shopRow.shop_access_code || 'GERENTE'}]`, 'UNDO_PARTNER_EDIT', 'partner', snap.id, `Desfez edição feita em ${row.created_at} por ${row.actor} (registro #${aid})`);
+          await syncVaultToSupabase();
+          return sendJson(res, 200, { ok: true, message: '↩ Edição revertida com sucesso e registrada no histórico permanente!' });
+        }
+        return sendJson(res, 400, { error: 'Este tipo de registro não suporta reversão automática.' });
       }
 
       if (pathname === '/api/cash/closing-summary' && method === 'GET') {
@@ -5308,10 +5444,19 @@ function expireStaleExclusiveAppointments(uid) {
           ...(body.permissions || {}),
           audit_log_view: Boolean(body.permissions?.audit_log_view ?? curPerms.audit_log_view)
         };
+        const prevSnap = JSON.stringify({
+          id: curP.id,
+          name: curP.name,
+          phone: curP.phone || '',
+          role: curP.role,
+          share_pct: Number(curP.share_pct || 0),
+          permissions_json: curP.permissions_json || '{}'
+        });
         db.prepare('UPDATE partners SET name = ?, phone = ?, role = ?, share_pct = ?, permissions_json = ? WHERE id = ? AND uid = ?')
           .run(name, phone, role, sharePct, JSON.stringify(nextPerms), pid, uid);
         const shopRow = db.prepare('SELECT shop_access_code FROM shop_settings WHERE uid = ?').get(uid) || {};
-        logAudit(uid, `${user.name || user.email} [${shopRow.shop_access_code || 'GERENTE'}]`, 'UPDATE_PARTNER', 'partner', pid, `Cadastro de ${name} (${curP.email}) editado (cargo: ${role}, efetivado por sessão/senha)`);
+        db.prepare('INSERT INTO audit_logs (uid, actor, action, entity_type, entity_id, details, prev_snapshot_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+          .run(uid, `${user.name || user.email} [${shopRow.shop_access_code || 'GERENTE'}]`, 'UPDATE_PARTNER', 'partner', pid, `Cadastro de ${name} (${curP.email}) editado (cargo: ${role}, efetivado por sessão/senha)`, prevSnap, nowIso());
         await syncVaultToSupabase();
         return sendJson(res, 200, { ok: true, message: '✅ Dados do sócio/subgerente atualizados (código único mantido inalterado).' });
       }

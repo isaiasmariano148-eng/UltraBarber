@@ -440,8 +440,48 @@
     if (matched) openEditServiceModal(matched);
   };
 
+  function showHoursRequiredAlert7s(missingFields) {
+    const existing = document.getElementById('ubHoursGuardOverlay');
+    if (existing) existing.remove();
+    const wrap = document.createElement('div');
+    wrap.id = 'ubHoursGuardOverlay';
+    wrap.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,0.52);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:16px;';
+    wrap.innerHTML = `
+      <div style="position:relative;max-width:460px;width:100%;background:#1e1610;border:2px solid #f59e0b;border-radius:16px;padding:18px 20px;color:#fef3c7;box-shadow:0 20px 50px rgba(0,0,0,0.65);">
+        <button type="button" id="ubHoursGuardClose" aria-label="Fechar" style="position:absolute;top:10px;right:12px;background:transparent;border:none;color:#fde68a;font-size:1.2rem;cursor:pointer;">✕</button>
+        <div style="font-weight:800;font-size:1rem;color:#fbbf24;margin-bottom:8px;">⚠️ Configure os horários antes de compartilhar o link!</div>
+        <div style="font-size:0.84rem;line-height:1.5;color:#fde68a;">
+          Para os clientes conseguirem escolher horários corretamente, preencha antes:<br>
+          <strong>${esc(missingFields.join(' · '))}</strong><br>
+          <span style="color:#cbd5e1;font-size:0.78rem;">Você encontra esses campos na aba <strong>Configurações → Página do Cliente</strong> (Horário de Abertura e Fechamento) e <strong>Configurações → Identidade</strong>.</span>
+        </div>
+        <div style="font-size:0.72rem;color:#94a3b8;margin-top:10px;">Este aviso fecha automaticamente em 7 segundos, ou clique no ✕ / fora do quadro.</div>
+      </div>`;
+    const close = () => { if (wrap.parentNode) wrap.remove(); };
+    wrap.addEventListener('click', (e) => { if (e.target === wrap) close(); });
+    wrap.querySelector('#ubHoursGuardClose')?.addEventListener('click', close);
+    document.body.appendChild(wrap);
+    setTimeout(close, 7000);
+  }
+
+  function checkShareHoursReady() {
+    const openH = ($('cpOpenHour')?.value || cpState.settings?.open_hour || '').trim();
+    const closeH = ($('cpCloseHour')?.value || cpState.settings?.close_hour || '').trim();
+    const shopName = (cpState.settings?.shop_name || '').trim();
+    const missing = [];
+    if (!openH || !/^\d{2}:\d{2}$/.test(openH)) missing.push('Horário de Abertura (Configurações → Página do Cliente)');
+    if (!closeH || !/^\d{2}:\d{2}$/.test(closeH)) missing.push('Horário de Fechamento (Configurações → Página do Cliente)');
+    if (!shopName) missing.push('Nome da Barbearia (Configurações → Identidade)');
+    if (missing.length) {
+      showHoursRequiredAlert7s(missing);
+      return false;
+    }
+    return true;
+  }
+
   function wireEvents() {
     $('btnCopyPublicBookingLink')?.addEventListener('click', () => {
+      if (!checkShareHoursReady()) return;
       const val = $('cpPublicUrlReadonly')?.value;
       if (!val) return;
       navigator.clipboard?.writeText(val).then(() => {
@@ -611,6 +651,7 @@
       saveClientPageSettings();
     });
     $('btnCopyWaGreeting')?.addEventListener('click', () => {
+      if (!checkShareHoursReady()) return;
       const customText = ($('cpWaGreetingMsg')?.value || '').trim();
       const shopName = cpState.settings?.shop_name || 'Barbearia';
       const pubUrl = $('cpPublicUrlReadonly')?.value || `${window.location.origin}/agendar`;

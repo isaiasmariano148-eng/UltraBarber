@@ -65,7 +65,7 @@
           </span>
           <span id="ubPlanBadge" class="ub-plan-badge is-free">FREE</span>
         </div>
-        <div id="shopSubtitle" class="brand-sub" style="cursor:pointer;" title="Clique para verificar atualizações">v6.7.2 · ↻ Atualizar</div>
+        <div id="shopSubtitle" class="brand-sub" title="Atualização automática ativa em tempo real">v7.4.0 · Atualização automática</div>
       </div>
     </div>
 
@@ -673,9 +673,75 @@
           <div id="kpiClientsOff3mSub" class="kpi-sub">Inativos (+3 meses): 0</div>
         </div>
       </div>
-      <div class="card">
+      <div id="cancelDebtsCard" class="card hidden" style="margin-bottom:14px;border-color:rgba(248,113,113,0.45);">
+        <h2 style="margin:0 0 8px;color:#fca5a5;">⚠ Taxas de Cancelamento Pendentes (Débitos Vinculados)</h2>
+        <div id="cancelDebtsList" class="list"></div>
+      </div>
+
+      <!-- 1º: TOP 3 CLIENTES & TOP 3 BARBEIROS + INSÍGNIAS -->
+      <div class="card" style="margin-bottom:14px;">
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;font-size:0.78rem;">
+          <h2 style="margin:0;">🏆 Top 3 Clientes, Barbeiros &amp; Coleção de Insígnias</h2>
+          <label class="split-check-label" style="font-size:0.76rem;">
+            <input id="chkPrintBadges" type="checkbox" checked>
+            <span class="split-dot"></span>
+            <span>Imprimir insígnias nos comprovantes</span>
+          </label>
+        </div>
+        <div class="muted" style="font-size:0.76rem;margin-bottom:10px;">Insígnias: ★ Novo · ✦ Fiel 10+ · ◆ Super Fiel 20+ · ♛ VIP 30+ · ⚡ Master 40+</div>
+        <div class="v34-dual-podium-split">
+          <div class="v34-dual-col">
+            <div id="topClientsPodiumCard" class="top-clients-podium hidden"></div>
+          </div>
+          <div class="v34-dual-divider" aria-hidden="true"></div>
+          <div class="v34-dual-col">
+            <div id="top3BarbersPodiumHost" class="top-barbers-podium-box"></div>
+          </div>
+        </div>
+        <div id="insigniasShowcaseBox" class="insignias-showcase hidden"></div>
+      </div>
+
+      <!-- 2º: BUSCAR CLIENTES & FICHA COMPLETA -->
+      <div class="card" style="margin-bottom:14px;">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
-          <h2 style="margin:0;">Cadastrar Cliente</h2>
+          <h2 style="margin:0;">🔍 Buscar Clientes</h2>
+          <input type="search" id="v34ClientSearchInput" placeholder="Digite nome ou telefone..." style="max-width:260px;padding:6px 12px;font-size:0.84rem;">
+        </div>
+        <div id="v34ClientSearchList" class="list" style="max-height:220px;overflow-y:auto;"></div>
+      </div>
+
+      <!-- 3º: LISTA DE CLIENTES (COM FILTROS ATIVOS/OFF 3M + BOTÃO WHATSAPP + ABRIR FICHA) -->
+      <div class="card" style="margin-bottom:14px;">
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;">
+          <h2 style="margin:0;">👥 Lista de Clientes &amp; Fidelidade</h2>
+          <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
+            <select id="clientSortSelect" style="width:auto;font-size:0.8rem;">
+              <option value="name" selected>Ordem: Nome (A–Z)</option>
+              <option value="active3m">Clientes Ativos (últimos 3 meses)</option>
+              <option value="off3m">Clientes Off (+3 meses sem vir)</option>
+              <option value="recent">Ordem: Data de Cadastro</option>
+              <option value="loyalty">Ordem: Mais Cortes / VIP</option>
+            </select>
+            <input id="clientSearch" type="search" placeholder="Filtrar na lista..." style="max-width:170px;">
+            <label class="split-check-label" style="margin:0;padding:5px 9px;border:1px solid rgba(248,113,113,0.45);border-radius:8px;font-size:0.78rem;color:#fca5a5;">
+              <input id="chkFilterClientDebts" type="checkbox">
+              <span class="split-dot"></span>
+              <span>Débitos</span>
+            </label>
+            <button id="btnRequirePrepayAll" class="btn btn-sm" type="button" style="border-color:rgba(250,204,21,0.5);color:#fde68a;">💳 Exige Pré-Pago: Todos</button>
+            <button id="btnImportContacts" class="btn btn-sm" type="button" style="border-color:rgba(56,189,248,0.45);color:#7dd3fc;">📥 Importar Contatos</button>
+            <input id="importContactsFile" type="file" accept=".vcf,.csv,.txt" class="hidden">
+            <button id="btnBdayTemplates" class="btn btn-sm" type="button">🎂 Mensagens de Aniversário</button>
+          </div>
+        </div>
+        <div id="clientsList" class="list"></div>
+        <div id="clientsPager" class="clients-pager"></div>
+      </div>
+
+      <!-- 4º: CADASTRAR NOVO CLIENTE (RECOLHÍVEL PARA MANTER A ABA LIMPA) -->
+      <details class="card" id="registerClientDetails">
+        <summary style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;list-style:none;">
+          <h2 style="margin:0;display:inline-flex;align-items:center;gap:8px;">➕ Cadastrar Novo Cliente <span class="muted" style="font-size:0.74rem;font-weight:400;">(clique para expandir)</span></h2>
           <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
             <label class="split-check-label" style="margin:0;">
               <input id="clientAutoBday" type="checkbox" checked>
@@ -684,8 +750,8 @@
             </label>
             <button type="button" id="btnOpenImportClients" class="btn btn-sm btn-primary">📥 Importar Clientes</button>
           </div>
-        </div>
-        <form id="clientForm">
+        </summary>
+        <form id="clientForm" style="margin-top:12px;">
           <div class="form-row">
             <label class="field">Nome Completo
               <input id="clientName" type="text" required placeholder="Ex: Lucas Pereira">
@@ -704,12 +770,6 @@
             <label class="field">Foto / Avatar do Cliente (opcional)
               <input id="clientAvatarFile" type="file" accept="image/png,image/jpeg,image/webp">
             </label>
-            <div style="display:none;">
-              <span></span>
-              <span></span>
-              <span></span>
-              </label>
-            </div>
           </div>
           <div style="margin:6px 0 10px;">
             <label class="split-check-label" style="display:inline-flex;align-items:center;gap:8px;font-size:0.84rem;cursor:pointer;">
@@ -720,64 +780,7 @@
           </div>
           <button class="btn btn-primary" type="submit">Salvar Cliente</button>
         </form>
-      </div>
-      <div id="cancelDebtsCard" class="card hidden" style="margin-bottom:14px;border-color:rgba(248,113,113,0.45);">
-        <h2 style="margin:0 0 8px;color:#fca5a5;">⚠ Taxas de Cancelamento Pendentes (Débitos Vinculados)</h2>
-        <div id="cancelDebtsList" class="list"></div>
-      </div>
-      <!-- NOVA SEÇÃO: BUSCAR CLIENTES & FICHA COMPLETA -->
-      <div class="card" style="margin-bottom:14px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
-          <h2 style="margin:0;">🔍 Buscar Clientes</h2>
-          <input type="search" id="v34ClientSearchInput" placeholder="Digite nome ou telefone..." style="max-width:260px;padding:6px 12px;font-size:0.84rem;">
-        </div>
-        <div id="v34ClientSearchList" class="list" style="max-height:220px;overflow-y:auto;"></div>
-      </div>
-
-      <div class="card">
-        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;">
-          <h2 style="margin:0;">Clientes, Insígnias &amp; Fidelidade</h2>
-          <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
-            <select id="clientSortSelect" style="width:auto;font-size:0.8rem;">
-              <option value="name" selected>Ordem: Nome (A–Z)</option>
-              <option value="active3m">Clientes Ativos (últimos 3 meses)</option>
-              <option value="off3m">Clientes Off (+3 meses sem vir)</option>
-              <option value="recent">Ordem: Data de Cadastro</option>
-              <option value="loyalty">Ordem: Mais Cortes / VIP</option>
-            </select>
-            <input id="clientSearch" type="search" placeholder="Buscar cliente..." style="max-width:170px;">
-            <label class="split-check-label" style="margin:0;padding:5px 9px;border:1px solid rgba(248,113,113,0.45);border-radius:8px;font-size:0.78rem;color:#fca5a5;">
-              <input id="chkFilterClientDebts" type="checkbox">
-              <span class="split-dot"></span>
-              <span>Débitos</span>
-            </label>
-            <button id="btnRequirePrepayAll" class="btn btn-sm" type="button" style="border-color:rgba(250,204,21,0.5);color:#fde68a;">💳 Exige Pré-Pago: Todos</button>
-            <button id="btnImportContacts" class="btn btn-sm" type="button" style="border-color:rgba(56,189,248,0.45);color:#7dd3fc;">📥 Importar Contatos</button>
-            <input id="importContactsFile" type="file" accept=".vcf,.csv,.txt" class="hidden">
-            <button id="btnBdayTemplates" class="btn btn-sm" type="button">Mensagens de Aniversário</button>
-          </div>
-        </div>
-        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;font-size:0.78rem;">
-          <div class="muted">Insígnias: ★ Novo · ✦ Fiel 10+ · ◆ Super Fiel 20+ · ♛ VIP 30+ · ⚡ Master 40+</div>
-          <label class="split-check-label" style="font-size:0.76rem;">
-            <input id="chkPrintBadges" type="checkbox" checked>
-            <span class="split-dot"></span>
-            <span>Imprimir insígnias nos comprovantes</span>
-          </label>
-        </div>
-        <div class="v34-dual-podium-split">
-          <div class="v34-dual-col">
-            <div id="topClientsPodiumCard" class="top-clients-podium hidden"></div>
-          </div>
-          <div class="v34-dual-divider" aria-hidden="true"></div>
-          <div class="v34-dual-col">
-            <div id="top3BarbersPodiumHost" class="top-barbers-podium-box"></div>
-          </div>
-        </div>
-        <div id="insigniasShowcaseBox" class="insignias-showcase hidden"></div>
-        <div id="clientsList" class="list"></div>
-        <div id="clientsPager" class="clients-pager"></div>
-      </div>
+      </details>
     </section>
 
     <!-- TAB: CAIXA & COMISSOES -->
@@ -1436,10 +1439,38 @@
               <label class="field">Aniversário do Dono (DD/MM)
                 <input id="setOwnerBirthday" type="text" maxlength="5" placeholder="Ex: 02/12">
               </label>
-              <label class="field">Webhook WhatsApp API³
-                <input id="setWaWebhook" type="url" placeholder="Opcional (pode deixar em branco)">
+              <label class="field">Webhook WhatsApp API³ (Evolution / Z-API / n8n)
+                <input id="setWaWebhook" type="url" placeholder="Opcional — https://...">
               </label>
             </div>
+            <div class="form-row" style="margin-top:6px;">
+              <label class="field">Meta WhatsApp Cloud API — Token Permanente³
+                <input id="setWaCloudToken" type="password" placeholder="Opcional — cole o Token da Meta (EAAG...)">
+              </label>
+              <label class="field">Meta WhatsApp — ID do Número de Telefone (Phone ID)³
+                <input id="setWaPhoneId" type="text" placeholder="Opcional — Ex: 109876543210987">
+              </label>
+            </div>
+            <details style="margin:8px 0 10px;padding:10px 12px;border-radius:10px;background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.32);font-size:0.78rem;line-height:1.5;">
+              <summary style="cursor:pointer;font-weight:700;color:#6ee7b7;">📘 Como ativar o envio 100% automático e invisível no WhatsApp (Guia em 3 Passos) *</summary>
+              <div style="margin-top:8px;color:#cbd5e1;">
+                <p style="margin:0 0 6px;"><strong>* O que é API / Webhook do WhatsApp?</strong> É a ponte oficial da Meta (ou do seu servidor Evolution/Z-API) que permite ao UltraBarber disparar lembretes, aniversários e cobranças <strong>em segundo plano, sem abrir o WhatsApp na tela</strong> e sem risco de bloqueio do seu número. Se falhar, o sininho 🔔 da barbearia avisa na hora!</p>
+                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;margin-top:6px;">
+                  <div style="padding:8px;border-radius:8px;background:rgba(0,0,0,0.22);border:1px solid rgba(255,255,255,0.08);">
+                    <strong style="color:#fde68a;">Passo 1 — Criar conta oficial</strong><br>
+                    Acesse <code>developers.facebook.com</code> → <em>Meus Aplicativos</em> → <em>Criar App</em> → escolha <strong>WhatsApp Business</strong> (plano gratuito da Meta inclui 1.000 conversas de serviço/mês).
+                  </div>
+                  <div style="padding:8px;border-radius:8px;background:rgba(0,0,0,0.22);border:1px solid rgba(255,255,255,0.08);">
+                    <strong style="color:#fde68a;">Passo 2 — Copiar 2 códigos</strong><br>
+                    No menu <em>WhatsApp → Configuração da API</em>, copie o <strong>Token Permanente</strong> e o <strong>Phone Number ID</strong> (ou cole a URL do seu <strong>Webhook</strong> Evolution/Z-API).
+                  </div>
+                  <div style="padding:8px;border-radius:8px;background:rgba(0,0,0,0.22);border:1px solid rgba(255,255,255,0.08);">
+                    <strong style="color:#fde68a;">Passo 3 — Salvar e pronto!</strong><br>
+                    Cole nos campos acima e clique em <strong>Salvar Configurações</strong>. Sem configurar? Sem problemas: o UltraBarber abre o <strong>WhatsApp em 1 clique</strong> com a mensagem já pronta!
+                  </div>
+                </div>
+              </div>
+            </details>
             <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;">
               <button class="btn btn-primary" type="submit">Salvar Configurações</button>
               <button id="btnExportLgpd" class="btn" type="button">⬇ Backup JSON⁴</button>
@@ -1653,9 +1684,9 @@
           </div>
 
           <div style="padding:12px;border-radius:10px;background:var(--surface-2);border:1px solid var(--border);">
-            <div style="font-weight:700;margin-bottom:4px;">Status da Licença &amp; Atualização Sutil</div>
+            <div style="font-weight:700;margin-bottom:4px;">Status da Licença &amp; Atualização Automática</div>
             <div id="licenseStatusText" class="muted" style="margin-bottom:8px;">Verificando...</div>
-            <button id="btnCheckUpdate" class="btn btn-sm" type="button">↻ Verificar Atualização Online Agora</button>
+            <div id="autoUpdateStatusBadge" class="muted" style="font-size:0.78rem;margin-bottom:8px;color:#34d399;">✓ Atualização 100% automática ativa — novas versões aprovadas são aplicadas automaticamente sem ação manual.</div>
             <a href="/privacidade.html" class="btn btn-sm btn-ghost">Privacidade</a>
             <a href="/termos.html" class="btn btn-sm btn-ghost">Termos</a>
             <button id="btnDeleteAccountLgpd" class="btn btn-sm btn-danger" type="button" style="margin-left:4px;">🗑 Excluir Minha Conta (LGPD)</button>
@@ -2288,11 +2319,22 @@
           </label>
           <label class="field" style="max-width:120px;">Participação (%)<input id="editPartnerShare" type="number" min="0" max="100" step="0.5"></label>
         </div>
-        <label class="split-check-label" style="margin:8px 0 12px;font-size:0.82rem;">
-          <input id="editPartnerAuditView" type="checkbox">
-          <span class="split-dot"></span>
-          <span>Permitir visualizar o <strong>Registro Geral de Ações</strong> (ele sempre vê ações da própria conta)</span>
-        </label>
+        <div style="margin:8px 0 12px;padding:10px;border-radius:10px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);">
+          <div style="font-size:0.78rem;font-weight:700;color:#fde68a;margin-bottom:6px;">🔐 Permissões Granulares deste Colaborador</div>
+          <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;font-size:0.78rem;">
+            <label class="split-check-label"><input id="editPartnerPermCaixa" type="checkbox"><span class="split-dot"></span><span>Ver / Lançar Caixa</span></label>
+            <label class="split-check-label"><input id="editPartnerPermCaixaSaida" type="checkbox"><span class="split-dot"></span><span>Registrar Saídas</span></label>
+            <label class="split-check-label"><input id="editPartnerPermEstoque" type="checkbox"><span class="split-dot"></span><span>Gerenciar Estoque</span></label>
+            <label class="split-check-label"><input id="editPartnerPermCadastros" type="checkbox"><span class="split-dot"></span><span>Serviços &amp; Equipe</span></label>
+            <label class="split-check-label"><input id="editPartnerPermConfig" type="checkbox"><span class="split-dot"></span><span>Configurações</span></label>
+            <label class="split-check-label"><input id="editPartnerPermDelCli" type="checkbox"><span class="split-dot"></span><span>Excluir Clientes</span></label>
+          </div>
+          <label class="split-check-label" style="margin-top:8px;font-size:0.78rem;">
+            <input id="editPartnerAuditView" type="checkbox">
+            <span class="split-dot"></span>
+            <span>Permitir visualizar o <strong>Registro Geral de Ações</strong> (ele sempre vê ações da própria conta)</span>
+          </label>
+        </div>
         <div style="display:flex;gap:8px;justify-content:flex-end;">
           <button type="button" id="btnCancelEditPartner" class="btn">Cancelar</button>
           <button type="submit" class="btn btn-primary">Salvar Alterações</button>
@@ -2368,15 +2410,41 @@
     </div>
   </div>
 
+  <!-- DIRECT CLIENT WHATSAPP MESSAGE MODAL (Aniversário, Cobrança c/ Pix, Outros) -->
+  <div id="clientMsgModal" class="modal-backdrop ub-blur-backdrop hidden" role="dialog" aria-modal="true" aria-label="Enviar Mensagem ao Cliente">
+    <div class="modal" style="max-width:470px;">
+      <h2 style="margin-top:0;color:#6ee7b7;">💬 Enviar Mensagem ao Cliente</h2>
+      <div id="clientMsgTargetInfo" style="font-size:0.84rem;font-weight:700;color:#fde68a;margin-bottom:10px;"></div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
+        <button type="button" class="btn btn-sm" data-cmsg-mode="birthday" style="border-color:rgba(250,204,21,0.45);color:#fde68a;">🎂 Aniversário</button>
+        <button type="button" class="btn btn-sm" data-cmsg-mode="charge" style="border-color:rgba(56,189,248,0.45);color:#7dd3fc;">💳 Cobrança c/ Pix</button>
+        <button type="button" class="btn btn-sm" data-cmsg-mode="other">✉️ Outros</button>
+      </div>
+      <div id="clientMsgChargeBox" class="hidden" style="margin-bottom:8px;">
+        <label class="field">Valor da Cobrança (R$)
+          <input id="clientMsgChargeValue" type="text" placeholder="Ex: 45,00">
+        </label>
+      </div>
+      <label class="field" style="margin-bottom:10px;">Mensagem
+        <textarea id="clientMsgText" rows="4" placeholder="Digite a mensagem para o cliente..."></textarea>
+      </label>
+      <div id="clientMsgStatus" class="muted" style="font-size:0.76rem;margin-bottom:10px;"></div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;">
+        <button type="button" id="btnCloseClientMsgModal" class="btn">Fechar</button>
+        <button type="button" id="btnSendClientMsgNow" class="btn btn-primary">🚀 Enviar Mensagem</button>
+      </div>
+    </div>
+  </div>
+
   <button type="button" id="btnFloatingUndo" class="ub-floating-undo hidden" title="Desfazer última ação (até 5 ações)">
     <span class="ub-undo-arrow">↩</span>
     <span class="ub-undo-text">Desfazer</span>
     <span id="floatingUndoCount" class="ub-undo-count">0</span>
   </button>
 
-  <script src="/i18n-auto.js?v=680"></script>
-  <script src="/app.js?v=680"></script>
-  <script src="/client-page-editor.js?v=680"></script>
-  <script src="/v34-upgrades.js?v=680"></script>
+  <script src="/i18n-auto.js?v=740"></script>
+  <script src="/app.js?v=740"></script>
+  <script src="/client-page-editor.js?v=740"></script>
+  <script src="/v34-upgrades.js?v=740"></script>
 </body>
 </html>

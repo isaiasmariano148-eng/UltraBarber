@@ -786,9 +786,23 @@
   }
 
   function renderStock() {
+    const isFreeExpired = Boolean(state.license && String(state.license.plan || '').toLowerCase() === 'free' && !state.license.in_trial);
     $('stockList').innerHTML = state.stock.length
-      ? state.stock.map((it) => {
+      ? state.stock.map((it, idx) => {
           const low = it.qty <= it.min_qty;
+          const lockedByPlan = isFreeExpired && idx >= 5;
+          if (lockedByPlan) {
+            return `
+            <div class="list-item" style="opacity:0.65;border-style:dashed;border-color:rgba(245,158,11,0.45);" title="Contrate um plano para desbloquear recursos">
+              <div class="item-main">
+                <div class="item-title">🔒 ${esc(it.name)} <span class="badge badge-warn">Bloqueado (Free)</span></div>
+                <div class="item-meta">Contrate um plano para desbloquear recursos extras · Qtd atual preservada: <strong>${it.qty}</strong></div>
+              </div>
+              <div class="item-actions">
+                <button class="btn btn-sm btn-primary" data-unlock-plan-tab="1" type="button" title="Contrate um plano para desbloquear recursos">🔓 Planos</button>
+              </div>
+            </div>`;
+          }
           return `
             <div class="list-item">
               <div class="item-main">
@@ -804,6 +818,12 @@
             </div>`;
         }).join('')
       : '<div class="muted">Nenhum produto cadastrado no estoque.</div>';
+    $('stockList').querySelectorAll('[data-unlock-plan-tab]').forEach((b) => {
+      b.addEventListener('click', () => {
+        showToast('Contrate um plano para desbloquear recursos e gerenciar produtos ilimitados!');
+        document.querySelector('.tab[data-tab="planos"]')?.click();
+      });
+    });
   }
 
   function renderPlans() {
@@ -887,6 +907,8 @@
     $('setPixCity').value = state.settings.pix_city || 'BRASIL';
     $('setOwnerWa').value = state.settings.owner_whatsapp || '';
     $('setWaWebhook').value = state.settings.whatsapp_webhook_url || '';
+    if ($('setWaCloudToken')) $('setWaCloudToken').value = state.settings.whatsapp_cloud_token || '';
+    if ($('setWaPhoneId')) $('setWaPhoneId').value = state.settings.whatsapp_phone_id || '';
   }
 
   $('setLogoFile').addEventListener('change', (e) => {
@@ -1170,6 +1192,8 @@
         pix_city: $('setPixCity').value,
         owner_whatsapp: $('setOwnerWa').value,
         whatsapp_webhook_url: $('setWaWebhook').value,
+        whatsapp_cloud_token: $('setWaCloudToken')?.value || '',
+        whatsapp_phone_id: $('setWaPhoneId')?.value || '',
         theme: $('themeSelect').value
       };
       if (state.pendingLogoData !== undefined) body.logo_data_url = state.pendingLogoData;
@@ -1262,7 +1286,7 @@
     } catch (err) { showToast(err.message); }
   });
 
-  $('btnCheckUpdate').addEventListener('click', async () => {
+  $('btnCheckUpdate')?.addEventListener('click', async () => {
     try {
       const res = await api('/api/system/check-update', { method: 'POST' });
       state.update = res.update;
@@ -3494,11 +3518,30 @@
     if (!box || !state.clients) return;
     const q = ($('clientSearch')?.value || '').trim().toLowerCase();
     const sortBy = $('clientSortSelect')?.value || 'recent';
-    let arr = state.clients.map((c, idx) => ({ ...c, _seq: idx + 1 }));
+    const nowMs = Date.now();
+    const THREE_MONTHS_MS = 90 * 24 * 60 * 60 * 1000;
+    let arr = state.clients.map((c, idx) => {
+      const refStr = c.last_visit_at || c.updated_at || c.created_at || '';
+      const refMs = refStr ? Date.parse(refStr) : 0;
+      const diffMs = refMs > 0 ? Math.max(0, nowMs - refMs) : THREE_MONTHS_MS + 1;
+      const monthsAgo = Math.max(1, Math.floor(diffMs / (30 * 24 * 60 * 60 * 1000)));
+      const isOff3m = diffMs > THREE_MONTHS_MS;
+      return { ...c, _seq: idx + 1, _isOff3m: isOff3m, _monthsAgo: monthsAgo };
+    });
     if (q) arr = arr.filter((c) => `${c._seq} ${c.name} ${c.phone || ''}`.toLowerCase().includes(q));
-    if (sortBy === 'name') arr.sort((a, b) => String(a.name).localeCompare(String(b.name), 'pt-BR'));
-    else if (sortBy === 'loyalty') arr.sort((a, b) => (b.total_visits ?? b.visits ?? 0) - (a.total_visits ?? a.visits ?? 0));
-    else arr.sort((a, b) => b.id - a.id);
+    if (sortBy === 'active3m') {
+      arr = arr.filter((c) => !c._isOff3m);
+      arr.sort((a, b) => String(a.name).localeCompare(String(b.name), 'pt-BR'));
+    } else if (sortBy === 'off3m') {
+      arr = arr.filter((c) => c._isOff3m);
+      arr.sort((a, b) => b._monthsAgo - a._monthsAgo);
+    } else if (sortBy === 'name') {
+      arr.sort((a, b) => String(a.name).localeCompare(String(b.name), 'pt-BR'));
+    } else if (sortBy === 'loyalty') {
+      arr.sort((a, b) => (b.total_visits ?? b.visits ?? 0) - (a.total_visits ?? a.visits ?? 0));
+    } else {
+      arr.sort((a, b) => b.id - a.id);
+    }
 
     const totalPages = Math.max(1, Math.ceil(arr.length / CLIENTS_PER_PAGE));
     if (clientsPage > totalPages) clientsPage = totalPages;
@@ -3516,20 +3559,32 @@
       const cancelDebtHtml = Number(c.cancel_debt_cents || 0) > 0
         ? ` · <strong style="color:#f87171;">Taxa cancelamento: ${fmtMoney(c.cancel_debt_cents)}</strong>`
         : '';
-      return `<div class="list-item">
+      const offBadgeHtml = c._isOff3m
+        ? ` <span class="badge" style="background:rgba(248,113,113,0.14);color:#fca5a5;border:1px solid rgba(248,113,113,0.35);" title="Última visita há ${c._monthsAgo} ${c._monthsAgo === 1 ? 'mês' : 'meses'}">Off (${c._monthsAgo}m)</span>`
+        : '';
+      return `<div class="list-item"${c._isOff3m ? ` title="Última visita há ${c._monthsAgo} ${c._monthsAgo === 1 ? 'mês' : 'meses'}"` : ''}>
         <div class="item-main" style="display:flex;align-items:center;">
           ${av}
           <div>
-            <div class="item-title">${num} — ${esc(c.name)} <span class="client-insignia ${ins.cls}">${ins.label}</span></div>
+            <div class="item-title">${num} — ${esc(c.name)} <span class="client-insignia ${ins.cls}">${ins.label}</span>${offBadgeHtml}</div>
             <div class="item-meta">${c.phone ? esc(formatBrPhone(c.phone)) : 'Sem WhatsApp'}${bd ? ` · Aniversário: ${esc(bd)}` : ''} · ${visitsCount} cortes${c.pending_cents > 0 ? ` · Fiado: ${fmtMoney(c.pending_cents)}` : ''}${cancelDebtHtml}</div>
           </div>
         </div>
         <div class="item-actions">
+          <button class="btn btn-sm" data-msg-cli="${c.id}" type="button" title="Enviar mensagem WhatsApp (Aniversário, Cobrança c/ Pix ou Outros)" style="border-color:rgba(16,185,129,0.45);color:#6ee7b7;">💬</button>
           <button class="btn btn-sm ${allowNoPrepay ? 'btn-ok' : ''}" data-toggle-prepay-auth="${c.id}" data-cur-allow="${allowNoPrepay ? '1' : '0'}" type="button" title="Autorizar agendar sem pagar antecipado">${allowNoPrepay ? '✓ Sem pré-pago' : 'Exige pré-pago'}</button>
           <button class="btn btn-sm" data-cli-history="${c.id}" type="button">Histórico</button>
         </div>
       </div>`;
     }).join('') : '<div class="muted">Nenhum cliente encontrado.</div>';
+
+    box.querySelectorAll('[data-msg-cli]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const cid = Number(btn.getAttribute('data-msg-cli'));
+        const cliObj = (state.clients || []).find((x) => Number(x.id) === cid);
+        if (cliObj && typeof window.openClientMsgModalV74 === 'function') window.openClientMsgModalV74(cliObj);
+      });
+    });
 
     box.querySelectorAll('[data-toggle-prepay-auth]').forEach((btn) => {
       btn.addEventListener('click', async () => {
@@ -5532,7 +5587,7 @@
         const h = await res.json();
         const ver = String(h.version || '6.6.8');
         const sig = `${ver}:${h.assets_hash || ''}`;
-        if (subEl) subEl.textContent = `v${ver} · ↻ Atualizar`;
+        if (subEl) subEl.textContent = `v${ver} · Atualização automática`;
         if (!_ubCurrentBuildSig) {
           _ubCurrentBuildSig = sig;
           if (manual) showToast(`✓ Você já está na versão mais recente (v${ver})!`);
@@ -5568,7 +5623,6 @@
         }
       });
     }
-    subEl?.addEventListener('click', () => checkLiveUpdate(true));
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') checkLiveUpdate(false);
     });
@@ -5910,6 +5964,12 @@
           if ($('editPartnerRole')) $('editPartnerRole').value = p.role || 'socio';
           if ($('editPartnerShare')) $('editPartnerShare').value = Number(p.share_pct || 0);
           if ($('editPartnerAuditView')) $('editPartnerAuditView').checked = Boolean(p.permissions?.audit_log_view);
+          if ($('editPartnerPermCaixa')) $('editPartnerPermCaixa').checked = Boolean(p.permissions?.caixa);
+          if ($('editPartnerPermCaixaSaida')) $('editPartnerPermCaixaSaida').checked = Boolean(p.permissions?.caixa_saida);
+          if ($('editPartnerPermEstoque')) $('editPartnerPermEstoque').checked = Boolean(p.permissions?.estoque);
+          if ($('editPartnerPermCadastros')) $('editPartnerPermCadastros').checked = Boolean(p.permissions?.cadastros);
+          if ($('editPartnerPermConfig')) $('editPartnerPermConfig').checked = Boolean(p.permissions?.config);
+          if ($('editPartnerPermDelCli')) $('editPartnerPermDelCli').checked = Boolean(p.permissions?.clientes_delete);
           if ($('editPartnerPermCodeText')) $('editPartnerPermCodeText').textContent = `Código Permanente: ${p.partner_code || '—'}`;
           $('editPartnerModal')?.classList.remove('hidden');
         });
@@ -7061,7 +7121,16 @@
             phone: $('editPartnerPhone')?.value.trim(),
             role: $('editPartnerRole')?.value,
             share_pct: Number($('editPartnerShare')?.value || 0),
-            permissions: { audit_log_view: Boolean($('editPartnerAuditView')?.checked) }
+            permissions: {
+              audit_log_view: Boolean($('editPartnerAuditView')?.checked),
+              caixa: Boolean($('editPartnerPermCaixa')?.checked),
+              caixa_entrada: Boolean($('editPartnerPermCaixa')?.checked),
+              caixa_saida: Boolean($('editPartnerPermCaixaSaida')?.checked),
+              estoque: Boolean($('editPartnerPermEstoque')?.checked),
+              cadastros: Boolean($('editPartnerPermCadastros')?.checked),
+              config: Boolean($('editPartnerPermConfig')?.checked),
+              clientes_delete: Boolean($('editPartnerPermDelCli')?.checked)
+            }
           })
         });
         $('editPartnerModal')?.classList.add('hidden');
@@ -7087,23 +7156,105 @@
       } catch (err) { showToast(err.message || 'Erro ao abrir WhatsApp.', true); }
     });
 
-    // Permanent Non-Deletable Categorized Audit Log
+    // Permanent Non-Deletable Categorized Audit Log + Manager Undo Partner Edit
     async function loadAuditLogsV71(cat = 'all') {
       const box = $('auditLogsListBox');
       if (!box) return;
       try {
         const r = await api(`/api/audit-logs?category=${encodeURIComponent(cat)}`);
         const logs = r.logs || [];
+        const isOwner = !state.user?.partner_id;
         box.innerHTML = logs.length
-          ? logs.map((l) => `<div class="list-item" style="padding:7px 9px;">
+          ? logs.map((l) => `<div class="list-item" style="padding:7px 9px;display:flex;justify-content:space-between;align-items:center;gap:8px;">
               <div>
                 <div class="item-title" style="font-size:0.8rem;">${esc(l.action)} <span class="badge">${esc(l.category)}</span></div>
                 <div class="item-meta" style="font-size:0.75rem;">${esc(String(l.created_at || '').slice(0, 16).replace('T', ' '))} · <strong>${esc(l.actor || 'Sistema')}</strong> · ${esc(l.details || '')}</div>
               </div>
+              ${isOwner && l.prev_snapshot_json ? `<button type="button" class="btn btn-sm" data-undo-audit="${l.id}" title="Reverter esta alteração mantendo o registro permanente">↩ Desfazer</button>` : ''}
             </div>`).join('')
           : '<div class="muted" style="font-size:0.8rem;">Nenhum registro nesta categoria ainda.</div>';
+        box.querySelectorAll('[data-undo-audit]').forEach((b) => {
+          b.addEventListener('click', async () => {
+            const aid = Number(b.getAttribute('data-undo-audit'));
+            try {
+              const res = await api(`/api/audit-logs/${aid}/undo`, { method: 'POST', body: '{}' });
+              showToast(res.message || '↩ Alteração revertida com sucesso!');
+              loadPartnersV29();
+              loadAuditLogsV71(cat);
+            } catch (err) { showToast(err.message || 'Erro ao desfazer alteração.', true); }
+          });
+        });
       } catch {}
     }
+
+    // Direct Client WhatsApp Message Modal (Aniversário, Cobrança c/ Pix, Outros)
+    let _activeMsgClientV74 = null;
+    let _activeMsgModeV74 = 'other';
+    function fillClientMsgTemplateV74(mode) {
+      _activeMsgModeV74 = mode;
+      const cli = _activeMsgClientV74;
+      if (!cli) return;
+      const shopName = state.settings?.shop_name || 'Nossa Barbearia';
+      const pixKey = state.settings?.pix_key || '(chave Pix não configurada)';
+      const chargeBox = $('clientMsgChargeBox');
+      if (chargeBox) chargeBox.classList.toggle('hidden', mode !== 'charge');
+      const ta = $('clientMsgText');
+      if (!ta) return;
+      if (mode === 'birthday') {
+        ta.value = `🎂 Feliz Aniversário, ${cli.name}! A equipe da ${shopName} deseja muitas felicidades, saúde e sucesso. Quando quiser comemorar com um visual renovado, estamos te esperando! ✂️✨`;
+      } else if (mode === 'charge') {
+        const valStr = ($('clientMsgChargeValue')?.value || '').trim() || (cli.pending_cents > 0 ? (cli.pending_cents / 100).toFixed(2).replace('.', ',') : '0,00');
+        if ($('clientMsgChargeValue') && !$('clientMsgChargeValue').value && cli.pending_cents > 0) {
+          $('clientMsgChargeValue').value = (cli.pending_cents / 100).toFixed(2).replace('.', ',');
+        }
+        ta.value = `Olá ${cli.name}! Passando para lembrar do valor em aberto na ${shopName}: R$ ${valStr}.\nVocê pode quitar via Pix usando a chave: ${pixKey}\nQualquer dúvida, estamos à disposição!`;
+      } else {
+        ta.value = `Olá ${cli.name}! Aqui é da ${shopName}. `;
+      }
+    }
+    window.openClientMsgModalV74 = function (cli) {
+      _activeMsgClientV74 = cli;
+      if ($('clientMsgTargetInfo')) {
+        $('clientMsgTargetInfo').textContent = `${cli.name} · ${cli.phone ? formatBrPhone(cli.phone) : 'Sem WhatsApp cadastrado'}`;
+      }
+      if ($('clientMsgStatus')) $('clientMsgStatus').textContent = '';
+      if ($('clientMsgChargeValue')) $('clientMsgChargeValue').value = cli.pending_cents > 0 ? (cli.pending_cents / 100).toFixed(2).replace('.', ',') : '';
+      fillClientMsgTemplateV74('other');
+      $('clientMsgModal')?.classList.remove('hidden');
+    };
+    document.querySelectorAll('[data-cmsg-mode]').forEach((b) => {
+      b.addEventListener('click', () => fillClientMsgTemplateV74(b.getAttribute('data-cmsg-mode')));
+    });
+    $('clientMsgChargeValue')?.addEventListener('input', () => {
+      if (_activeMsgModeV74 === 'charge') fillClientMsgTemplateV74('charge');
+    });
+    $('btnCloseClientMsgModal')?.addEventListener('click', () => $('clientMsgModal')?.classList.add('hidden'));
+    $('btnSendClientMsgNow')?.addEventListener('click', async () => {
+      if (!_activeMsgClientV74) return;
+      const msg = ($('clientMsgText')?.value || '').trim();
+      if (!msg) return showToast('Digite a mensagem antes de enviar.', true);
+      const st = $('clientMsgStatus');
+      if (st) st.textContent = 'Enviando mensagem...';
+      try {
+        const r = await api('/api/clients/send-message', {
+          method: 'POST',
+          body: JSON.stringify({ client_id: _activeMsgClientV74.id, mode: _activeMsgModeV74, message: msg })
+        });
+        if (r.direct_sent) {
+          if (st) st.textContent = '✅ Mensagem enviada automaticamente em segundo plano via WhatsApp API!';
+          showToast('✅ Mensagem entregue automaticamente via WhatsApp API!');
+        } else {
+          if (st) st.textContent = r.delivery_failed
+            ? '⚠️ Falha no envio automático (alerta registrado no sininho 🔔). Abrindo WhatsApp em 1 clique...'
+            : '📲 Abrindo WhatsApp em 1 clique com a mensagem pronta (configure a API em Configurações para envio automático).';
+          if (r.whatsapp_url) window.open(r.whatsapp_url, '_blank', 'noopener');
+          else showToast('Este cliente não possui WhatsApp cadastrado.', true);
+        }
+      } catch (err) {
+        if (st) st.textContent = err.message || 'Erro ao enviar.';
+        showToast(err.message || 'Erro ao enviar mensagem.', true);
+      }
+    });
     document.querySelectorAll('[data-audit-cat]').forEach((b) => {
       b.addEventListener('click', () => {
         document.querySelectorAll('[data-audit-cat]').forEach((x) => x.classList.remove('btn-primary'));

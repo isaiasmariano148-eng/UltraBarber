@@ -961,9 +961,22 @@
           <strong>${esc(c.name)}</strong> <span class="muted" style="font-size:0.75rem;">${esc(c.client_code || `#${c.id}`)}</span>
           <div class="muted" style="font-size:0.76rem;">${esc(c.phone || 'Sem telefone')} ${c.pending_cents > 0 ? `• <span style="color:#fca5a5;">Fiado: ${brl(c.pending_cents)}</span>` : ''}</div>
         </div>
-        <button type="button" class="btn btn-sm">Abrir Ficha →</button>
+        <div style="display:flex;gap:6px;align-items:center;">
+          <button type="button" class="btn btn-sm" data-quick-wa-cli="${c.id}" title="Enviar mensagem no WhatsApp (Aniversário, Cobrança c/ Pix ou Outros)" style="border-color:rgba(16,185,129,0.45);color:#6ee7b7;">💬</button>
+          <button type="button" class="btn btn-sm">Abrir Ficha →</button>
+        </div>
       </div>
     `).join('');
+    listEl.querySelectorAll('[data-quick-wa-cli]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const cid = Number(btn.getAttribute('data-quick-wa-cli'));
+        const cliObj = clients.find((x) => Number(x.id) === cid);
+        if (cliObj && typeof window.openClientMsgModalV74 === 'function') {
+          window.openClientMsgModalV74(cliObj);
+        }
+      });
+    });
     listEl.querySelectorAll('[data-open-cli]').forEach((row) => {
       row.onclick = () => openClientDossier(Number(row.dataset.openCli));
     });

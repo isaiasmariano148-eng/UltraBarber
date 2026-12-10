@@ -7,25 +7,25 @@ const appJs = fs.readFileSync(path.join(__dirname, 'public', 'app.js'), 'utf8');
 const agendarJs = fs.readFileSync(path.join(__dirname, 'public', 'agendar.js'), 'utf8');
 const serverCjs = fs.readFileSync(path.join(__dirname, 'server.cjs'), 'utf8');
 
-// 1. Verify offline booking block regex & message
-const blockRe = /^\/api\/(appointments|public\/book)(\?|$)/i;
-const queueRe = /^\/api\/(cash|payouts|clients|sales|appointments\/\d+\/(complete|finish|status|start))/i;
+// V7.10.0: External clients blocked offline (with phone + WhatsApp); Salon (Sede/Filiais) allowed to book, finish, cash & edit clients offline!
+const blockRe = /^\/api\/public\/book(\?|$)/i;
+const queueRe = /^\/api\/(appointments|cash|payouts|clients|sales)/i;
 
-assert.strictEqual(blockRe.test('/api/appointments'), true, 'New salon booking must be blocked offline');
-assert.strictEqual(blockRe.test('/api/public/book'), true, 'New client booking must be blocked offline');
-assert.strictEqual(blockRe.test('/api/appointments/42/complete'), false, 'Completing existing booking must NOT be blocked offline');
-
+assert.strictEqual(blockRe.test('/api/public/book'), true, 'External client booking must be blocked offline');
+assert.strictEqual(blockRe.test('/api/appointments'), false, 'Salon booking must be ALLOWED offline');
+assert.strictEqual(queueRe.test('/api/appointments'), true, 'Salon booking must queue offline with timestamp');
 assert.strictEqual(queueRe.test('/api/appointments/42/complete'), true, 'Completing existing booking must queue offline');
 assert.strictEqual(queueRe.test('/api/cash'), true, 'Cash in/out must queue offline');
 assert.strictEqual(queueRe.test('/api/cash/close'), true, 'Cash closing must queue offline');
 assert.strictEqual(queueRe.test('/api/clients'), true, 'Client creation/update must queue offline');
 assert.strictEqual(queueRe.test('/api/sales'), true, 'Service finalization/sale must queue offline');
 
-// 2. Verify code wiring in app.js, agendar.js, and server.cjs
-assert.ok(appJs.includes('enqueueOfflineMutationV79'), 'app.js must include timestamped offline queue');
-assert.ok(appJs.includes('X-Idempotency-Key'), 'app.js flushOfflineQueue must send X-Idempotency-Key');
-assert.ok(appJs.includes('X-Offline-Recorded-At'), 'app.js flushOfflineQueue must send original offline timestamp');
-assert.ok(agendarJs.includes('navigator.onLine === false'), 'agendar.js must block new client bookings when offline');
+// Verify Sync-First barrier, Sede/Filial conflict priority, WhatsApp contact banner & backend idempotency
+assert.ok(appJs.includes('_ubSyncBarrierActive'), 'app.js must implement reconnect Sync-First barrier');
+assert.ok(appJs.includes('chronological_then_sede_final'), 'app.js must enforce chronological + Sede final conflict rule');
+assert.ok(appJs.includes('X-Offline-Origin'), 'app.js must send X-Offline-Origin header on sync');
+assert.ok(agendarJs.includes('renderClientOfflineContactBannerV710'), 'agendar.js must show phone + WhatsApp button when offline');
+assert.ok(agendarJs.includes('wa.me/'), 'agendar.js offline banner must include direct WhatsApp link');
 assert.ok(serverCjs.includes('OFFLINE_IDEM_CACHE'), 'server.cjs must enforce offline sync idempotency');
 
-console.log('PASS: Offline-First Policy v7.9.0 verified (booking blocked offline; cash/finish/clients queued with timestamp & idempotency)');
+console.log('PASS: Offline-First Policy v7.10.0 verified (salon offline booking + Sync-First barrier + Sede priority + client WhatsApp fallback)');

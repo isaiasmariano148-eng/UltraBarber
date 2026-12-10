@@ -658,9 +658,41 @@
     if (confirmBtn) confirmBtn.onclick = submitBooking;
   }
 
-  async function submitBooking() {
+  function renderClientOfflineContactBannerV710() {
+  const isOff = typeof navigator !== 'undefined' && navigator.onLine === false;
+  let el = document.getElementById('agendarOfflineContactBanner');
+  const btn = $('btnConfirmBooking');
+  if (!isOff) {
+    if (el) el.style.display = 'none';
+    if (btn && state.booking?.scheduledAt) btn.disabled = false;
+    return;
+  }
+  const phoneRaw = String(state?.shop?.owner_whatsapp || state?.shop?.phone || '').trim();
+  const digits = phoneRaw.replace(/\D/g, '');
+  const waDigits = digits.length >= 10 && digits.length <= 11 ? `55${digits}` : digits;
+  const waMsg = encodeURIComponent(`Olá! A agenda online está offline no momento. Gostaria de verificar um horário disponível na ${state?.shop?.shop_name || 'barbearia'}.`);
+  const waUrl = waDigits ? `https://wa.me/${waDigits}?text=${waMsg}` : '';
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'agendarOfflineContactBanner';
+    el.style.cssText = 'position:sticky;top:0;z-index:9500;padding:12px 16px;background:linear-gradient(90deg,#78350f,#92400e);color:#fef3c7;border-bottom:1.5px solid #f59e0b;text-align:center;font-size:0.86rem;line-height:1.45;';
+    document.body.prepend(el);
+  }
+  el.style.display = 'block';
+  el.innerHTML = `
+    <div style="font-weight:800;margin-bottom:4px;">📡 Agenda online temporariamente offline</div>
+    <div>Por favor, entre em contato diretamente pelo telefone${phoneRaw ? ` <strong>${esc(phoneRaw)}</strong>` : ''} ou WhatsApp para verificar horários disponíveis:</div>
+    ${waUrl ? `<div style="margin-top:8px;"><a href="${esc(waUrl)}" target="_blank" rel="noopener" style="display:inline-block;padding:7px 14px;border-radius:999px;background:#16a34a;color:#fff;font-weight:800;text-decoration:none;">💬 Falar no WhatsApp agora</a></div>` : ''}
+  `;
+  if (btn) btn.disabled = true;
+}
+window.addEventListener('offline', renderClientOfflineContactBannerV710);
+window.addEventListener('online', renderClientOfflineContactBannerV710);
+setTimeout(renderClientOfflineContactBannerV710, 600);
+
+async function submitBooking() {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    alert('📡 Offline — aguarde a conexão e tente daqui a alguns instantes. Novas marcações precisam de internet para confirmar o horário em tempo real.');
+    renderClientOfflineContactBannerV710();
     return;
   }
     const name = ($('bkClientName')?.value || state.booking.clientName || '').trim();

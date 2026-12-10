@@ -15,9 +15,13 @@
     toastTimer = setTimeout(() => el.classList.add('hidden'), 4000);
   }
 
-  // V7.9.0: Offline-First Policy (block new bookings offline; allow ongoing service finish, cash in/out/closing & client edits with timestamped idempotent queue)
-  const OFFLINE_BLOCKED_BOOKING_RE = /^\/api\/(appointments|public\/book)(\?|$)/i;
-  const OFFLINE_QUEUEABLE_WRITE_RE = /^\/api\/(cash|payouts|clients|sales|appointments\/\d+\/(complete|finish|status|start))/i;
+  // V7.10.0: Offline-First Salon Authority Policy
+  // - External clients (/agendar) CANNOT book offline (shown phone + WhatsApp button).
+  // - Salon (Sede & Filiais) CAN book, finish services, run cash in/out/closing & edit clients offline!
+  // - On reconnect: Sync-First barrier flushes offline queue BEFORE unlocking new writes; chronological order with Sede final authority on rare same-record conflict.
+  const OFFLINE_BLOCKED_BOOKING_RE = /^\/api\/public\/book(\?|$)/i;
+  const OFFLINE_QUEUEABLE_WRITE_RE = /^\/api\/(appointments|cash|payouts|clients|sales)/i;
+  let _ubSyncBarrierActive = false;
 
   function _localTimeHHMM() {
     const d = new Date();
@@ -31,12 +35,16 @@
     const recordedAt = new Date().toISOString();
     const localTime = _localTimeHHMM();
     const idemKey = `ub_off_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+    const isBranchView = Boolean(state?.activeBranchId || document.body.classList.contains('is-branch-mode'));
+    const originScope = isBranchView ? 'filial' : 'sede';
     if (parsedBody && typeof parsedBody === 'object' && !Array.isArray(parsedBody)) {
       parsedBody.offline_meta = {
         recorded_at: recordedAt,
         recorded_local_time: localTime,
         idempotency_key: idemKey,
-        delay_notice: `Registrado offline às ${localTime}; sincronizado após reconexão.`
+        origin_scope: originScope,
+        conflict_rule: 'chronological_then_sede_final',
+        delay_notice: `Registrado offline (${originScope}) às ${localTime}; sincronizado após reconexão.`
       };
     }
     q.push({
@@ -45,12 +53,28 @@
       method: (opts.method || 'POST').toUpperCase(),
       body: parsedBody,
       recorded_at: recordedAt,
-      recorded_local_time: localTime
+      recorded_local_time: localTime,
+      origin_scope: originScope
     });
+    // Sort queue: chronological order, with Sede final validation on identical timestamps
+    q.sort((a, b) => String(a.recorded_at || '').localeCompare(String(b.recorded_at || '')) || (a.origin_scope === 'sede' ? 1 : -1));
     localStorage.setItem('ub_offline_queue', JSON.stringify(q));
+    // Optimistically reflect new salon booking in local calendar immediately while offline
+    if (/^\/api\/appointments(\?|$)/i.test(url) && (opts.method || 'POST').toUpperCase() === 'POST' && Array.isArray(state?.appointments)) {
+      state.appointments.push({
+        id: `offline_${Date.now()}`,
+        barber_id: Number(parsedBody.barber_id || 0),
+        service_id: Number(parsedBody.service_id || 0),
+        client_name: parsedBody.client_label || parsedBody.client_name || 'Cliente Balcão (Offline)',
+        scheduled_at: parsedBody.scheduled_at || recordedAt,
+        status: 'scheduled',
+        notes: `${parsedBody.notes || ''} [⏳ Offline ${localTime}]`.trim(),
+        _offline_pending: true
+      });
+    }
     updateOfflineBannerV79();
-    showToast(`⏳ Salvo offline às ${localTime} — será sincronizado automaticamente ao reconectar (pendentes: ${q.length}).`);
-    return { ok: true, offline_queued: true, recorded_at: recordedAt, recorded_local_time: localTime, idempotency_key: idemKey };
+    showToast(`⏳ Salvo localmente às ${localTime} (${originScope.toUpperCase()}) — será sincronizado automaticamente ao reconectar (pendentes: ${q.length}).`);
+    return { ok: true, offline_queued: true, recorded_at: recordedAt, recorded_local_time: localTime, origin_scope: originScope, idempotency_key: idemKey };
   }
 
   function updateOfflineBannerV79() {
@@ -58,7 +82,7 @@
     const isOff = typeof navigator !== 'undefined' && navigator.onLine === false;
     let pendingCount = 0;
     try { pendingCount = JSON.parse(localStorage.getItem('ub_offline_queue') || '[]').length; } catch {}
-    if (!isOff && pendingCount === 0) {
+    if (!isOff && pendingCount === 0 && !_ubSyncBarrierActive) {
       if (banner) banner.classList.add('hidden');
       document.body.classList.remove('ub-is-offline');
       return;
@@ -73,10 +97,10 @@
     banner.classList.remove('hidden');
     if (isOff) {
       document.body.classList.add('ub-is-offline');
-      banner.textContent = `📡 Modo Offline — Novas marcações bloqueadas até voltar a conexão. Atendimentos já marcados, Caixa e Clientes seguem funcionando (${pendingCount} pendente(s) para sincronizar).`;
-    } else {
+      banner.textContent = `📡 Modo Offline (Barbearia ativa) — Agenda externa pausada para clientes; você pode marcar no balcão, finalizar serviços, usar Caixa e Clientes normalmente (${pendingCount} pendente(s) para sincronizar).`;
+    } else if (_ubSyncBarrierActive || pendingCount > 0) {
       document.body.classList.remove('ub-is-offline');
-      banner.textContent = `🔄 Reconectado — sincronizando ${pendingCount} operação(ões) registradas offline (com horário original preservado)...`;
+      banner.textContent = `🔄 Conexão restabelecida — sincronizando ${pendingCount} operação(ões) offline com Sede/Filiais (aguarde alguns instantes antes de novas edições)...`;
     }
   }
 
@@ -85,9 +109,15 @@
     const isWrite = method !== 'GET' && method !== 'HEAD';
     const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
 
+    if (_ubSyncBarrierActive && isWrite && !opts._bypassSyncBarrier) {
+      const waitMsg = '🔄 Sincronizando alterações offline com a Sede/Filiais... aguarde 2 segundos e tente novamente.';
+      showToast(waitMsg);
+      throw new Error(waitMsg);
+    }
+
     if (isOffline && isWrite) {
       if (OFFLINE_BLOCKED_BOOKING_RE.test(url)) {
-        const msg = '📡 Offline — aguarde a conexão e tente daqui a alguns instantes (novas marcações exigem internet).';
+        const msg = '📡 Offline — aguarde a conexão e tente daqui a alguns instantes.';
         showToast(msg);
         throw new Error(msg);
       }
@@ -109,7 +139,7 @@
       const isNetErr = err && (err.name === 'TypeError' || /failed to fetch|network/i.test(String(err.message || '')));
       if (isNetErr && isWrite) {
         if (OFFLINE_BLOCKED_BOOKING_RE.test(url)) {
-          const msg = '📡 Offline — aguarde a conexão e tente daqui a alguns instantes (novas marcações exigem internet).';
+          const msg = '📡 Offline — aguarde a conexão e tente daqui a alguns instantes.';
           showToast(msg);
           throw new Error(msg);
         }
@@ -4861,7 +4891,11 @@
     async function flushOfflineQueue() {
       try {
         const q = JSON.parse(localStorage.getItem('ub_offline_queue') || '[]');
-        if (!q.length) { updateOfflineBannerV79(); return; }
+        if (!q.length) { _ubSyncBarrierActive = false; updateOfflineBannerV79(); return; }
+        _ubSyncBarrierActive = true;
+        updateOfflineBannerV79();
+        // Sort FIFO chronologically; Sede validates last on same-timestamp conflicts
+        q.sort((a, b) => String(a.recorded_at || '').localeCompare(String(b.recorded_at || '')) || (a.origin_scope === 'sede' ? 1 : -1));
         const remaining = [];
         let syncedCount = 0;
         for (const item of q) {
@@ -4872,7 +4906,8 @@
               headers: {
                 'Content-Type': 'application/json',
                 'X-Idempotency-Key': String(item.id || ''),
-                'X-Offline-Recorded-At': String(item.recorded_at || '')
+                'X-Offline-Recorded-At': String(item.recorded_at || ''),
+                'X-Offline-Origin': String(item.origin_scope || 'sede')
               },
               body: JSON.stringify(item.body || {})
             });
@@ -4883,12 +4918,18 @@
           }
         }
         localStorage.setItem('ub_offline_queue', JSON.stringify(remaining));
+        // Brief reconciliation delay before unlocking edits so Sede/Filiais & public slots reflect all synced changes
+        await new Promise((res) => setTimeout(res, 1200));
+        _ubSyncBarrierActive = false;
         updateOfflineBannerV79();
         if (syncedCount > 0) {
-          showToast(`✅ Conexão restabelecida — ${syncedCount} operação(ões) offline sincronizadas (horário original preservado)!`);
+          showToast(`✅ Conexão restabelecida — ${syncedCount} operação(ões) offline sincronizadas (horários e filiais atualizados)!`);
           if (typeof refreshAll === 'function') refreshAll().catch(() => {});
         }
-      } catch {}
+      } catch {
+        _ubSyncBarrierActive = false;
+        updateOfflineBannerV79();
+      }
     }
 
     async function pulseNexusBase() {

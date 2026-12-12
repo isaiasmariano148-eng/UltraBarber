@@ -26,6 +26,8 @@ assert.ok(appJs.includes('chronological_then_sede_final'), 'app.js must enforce 
 assert.ok(appJs.includes('X-Offline-Origin'), 'app.js must send X-Offline-Origin header on sync');
 assert.ok(agendarJs.includes('renderClientOfflineContactBannerV710'), 'agendar.js must show phone + WhatsApp button when offline');
 assert.ok(agendarJs.includes('wa.me/'), 'agendar.js offline banner must include direct WhatsApp link');
+assert.ok(appJs.includes('OFFLINE_LOCAL_SNAPSHOT'), 'app.js refreshAll must fall back to local snapshot cleanly offline');
+assert.ok(appJs.includes('ub_offline_snapshot'), 'app.js must persist offline snapshot of calendar/clients/cash');
 assert.ok(serverCjs.includes('OFFLINE_IDEM_CACHE'), 'server.cjs must enforce offline sync idempotency');
 
 console.log('PASS: Offline-First Policy v7.10.0 verified (salon offline booking + Sync-First barrier + Sede priority + client WhatsApp fallback)');

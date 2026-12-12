@@ -20,7 +20,7 @@
   // - Salon (Sede & Filiais) CAN book, finish services, run cash in/out/closing & edit clients offline!
   // - On reconnect: Sync-First barrier flushes offline queue BEFORE unlocking new writes; chronological order with Sede final authority on rare same-record conflict.
   const OFFLINE_BLOCKED_BOOKING_RE = /^\/api\/public\/book(\?|$)/i;
-  const OFFLINE_QUEUEABLE_WRITE_RE = /^\/api\/(appointments|cash|payouts|clients|sales)/i;
+  const OFFLINE_QUEUEABLE_WRITE_RE = /^\/api\/(appointments|cash|payouts|clients|sales|blocks)/i;
   let _ubSyncBarrierActive = false;
 
   function _localTimeHHMM() {
@@ -59,9 +59,9 @@
     // Sort queue: chronological order, with Sede final validation on identical timestamps
     q.sort((a, b) => String(a.recorded_at || '').localeCompare(String(b.recorded_at || '')) || (a.origin_scope === 'sede' ? 1 : -1));
     localStorage.setItem('ub_offline_queue', JSON.stringify(q));
-    // Optimistically reflect new salon booking in local calendar immediately while offline
+    // Optimistically reflect new salon booking / completion / cash / client edit in local UI state immediately while offline
     if (/^\/api\/appointments(\?|$)/i.test(url) && (opts.method || 'POST').toUpperCase() === 'POST' && Array.isArray(state?.appointments)) {
-      state.appointments.push({
+      const optAppt = {
         id: `offline_${Date.now()}`,
         barber_id: Number(parsedBody.barber_id || 0),
         service_id: Number(parsedBody.service_id || 0),
@@ -69,6 +69,22 @@
         scheduled_at: parsedBody.scheduled_at || recordedAt,
         status: 'scheduled',
         notes: `${parsedBody.notes || ''} [⏳ Offline ${localTime}]`.trim(),
+        _offline_pending: true
+      };
+      state.appointments.push(optAppt);
+      if (Array.isArray(state.allAppointments)) state.allAppointments.push(optAppt);
+    } else if (/^\/api\/appointments\/([^/]+)\/(complete|finish|mark-done)/i.test(url) && Array.isArray(state?.appointments)) {
+      const mId = url.match(/^\/api\/appointments\/([^/]+)\//i)?.[1];
+      state.appointments.forEach((a) => {
+        if (String(a.id) === String(mId)) { a.status = 'completed'; a._offline_pending = true; }
+      });
+    } else if (/^\/api\/cash(\?|$)/i.test(url) && (opts.method || 'POST').toUpperCase() === 'POST' && Array.isArray(state?.cash)) {
+      state.cash.unshift({
+        id: `offline_cash_${Date.now()}`,
+        type: parsedBody.type || 'in',
+        amount_cents: Number(parsedBody.amount_cents || 0),
+        description: `${parsedBody.description || 'Movimentação Caixa'} [⏳ Offline ${localTime}]`,
+        created_at: recordedAt,
         _offline_pending: true
       });
     }
@@ -1056,7 +1072,9 @@
       const qBoot = [dateParam, barberParam, clientQ].filter(Boolean).join('&');
 
       let dash;
+      const offlineModeNow = typeof navigator !== 'undefined' && navigator.onLine === false;
       try {
+        if (offlineModeNow) throw new Error('OFFLINE_LOCAL_SNAPSHOT');
         const boot = await api(`/api/bootstrap${qBoot ? '?' + qBoot : ''}`);
         dash = boot.dashboard;
         state.license = dash.license;
@@ -1072,36 +1090,88 @@
         state.payouts = boot.payouts || [];
         state.stock = boot.stock || [];
         state.plans = boot.plans || [];
+        try {
+          localStorage.setItem('ub_offline_snapshot', JSON.stringify({
+            saved_at: new Date().toISOString(),
+            dashboard: dash,
+            barbers: state.barbers,
+            services: state.services,
+            clients: state.clients,
+            cancel_debts: state.cancelDebts,
+            appointments: state.appointments,
+            all_appointments: state.allAppointments,
+            blocks: state.blocks,
+            sales: state.sales,
+            cash: state.cash,
+            payouts: state.payouts,
+            stock: state.stock,
+            plans: state.plans
+          }));
+        } catch {}
       } catch {
-        const qAppt = [dateParam, barberParam].filter(Boolean).join('&');
-        const [dRes, barbers, services, clients, appts, allApptsRes, blocks, sales, cash, payouts, stock, plansRes] = await Promise.all([
-          api('/api/dashboard'),
-          api('/api/barbers'),
-          api('/api/services'),
-          api(`/api/clients${clientQ ? '?' + clientQ : ''}`),
-          api(`/api/appointments${qAppt ? '?' + qAppt : ''}`),
-          qAppt ? api('/api/appointments') : Promise.resolve(null),
-          api('/api/blocks'),
-          api('/api/sales'),
-          api('/api/cash'),
-          api('/api/payouts'),
-          api('/api/inventory'),
-          api('/api/plans')
-        ]);
-        dash = dRes;
-        state.license = dash.license;
-        state.barbers = barbers.barbers;
-        state.services = services.services;
-        state.clients = clients.clients;
-        state.cancelDebts = clients.cancel_debts || [];
-        state.appointments = appts.appointments;
-        state.allAppointments = allApptsRes ? allApptsRes.appointments : appts.appointments;
-        state.blocks = blocks.blocks;
-        state.sales = sales.sales;
-        state.cash = cash.entries;
-        state.payouts = payouts.payouts;
-        state.stock = stock.items;
-        state.plans = plansRes.plans;
+        if (offlineModeNow) {
+          try {
+            const snap = JSON.parse(localStorage.getItem('ub_offline_snapshot') || 'null');
+            if (snap && snap.dashboard) {
+              dash = snap.dashboard;
+              if (!state.appointments.length && Array.isArray(snap.appointments)) state.appointments = snap.appointments;
+              if (!state.allAppointments?.length && Array.isArray(snap.all_appointments)) state.allAppointments = snap.all_appointments;
+              if (!state.barbers.length && Array.isArray(snap.barbers)) state.barbers = snap.barbers;
+              if (!state.services.length && Array.isArray(snap.services)) state.services = snap.services;
+              if (!state.clients.length && Array.isArray(snap.clients)) state.clients = snap.clients;
+              if (!state.cash.length && Array.isArray(snap.cash)) state.cash = snap.cash;
+              if (!state.blocks.length && Array.isArray(snap.blocks)) state.blocks = snap.blocks;
+              if (!state.stock.length && Array.isArray(snap.stock)) state.stock = snap.stock;
+              if (!state.plans.length && Array.isArray(snap.plans)) state.plans = snap.plans;
+              state.license = dash.license || state.license;
+            }
+          } catch {}
+        }
+        if (!dash) {
+          try {
+            const qAppt = [dateParam, barberParam].filter(Boolean).join('&');
+            const [dRes, barbers, services, clients, appts, allApptsRes, blocks, sales, cash, payouts, stock, plansRes] = await Promise.all([
+              api('/api/dashboard'),
+              api('/api/barbers'),
+              api('/api/services'),
+              api(`/api/clients${clientQ ? '?' + clientQ : ''}`),
+              api(`/api/appointments${qAppt ? '?' + qAppt : ''}`),
+              qAppt ? api('/api/appointments') : Promise.resolve(null),
+              api('/api/blocks'),
+              api('/api/sales'),
+              api('/api/cash'),
+              api('/api/payouts'),
+              api('/api/inventory'),
+              api('/api/plans')
+            ]);
+            dash = dRes;
+            state.license = dash.license;
+            state.barbers = barbers.barbers;
+            state.services = services.services;
+            state.clients = clients.clients;
+            state.cancelDebts = clients.cancel_debts || [];
+            state.appointments = appts.appointments;
+            state.allAppointments = allApptsRes ? allApptsRes.appointments : appts.appointments;
+            state.blocks = blocks.blocks;
+            state.sales = sales.sales;
+            state.cash = cash.entries;
+            state.payouts = payouts.payouts;
+            state.stock = stock.items;
+            state.plans = plansRes.plans;
+          } catch {
+            // Network down fallback: build lightweight dashboard metrics from in-memory / cached state so UI stays usable offline
+            dash = {
+              license: state.license || { effective_plan: 'free', status: 'offline' },
+              appointments_today: (state.appointments || []).length,
+              appointments_completed_today: (state.appointments || []).filter((a) => a.status === 'completed').length,
+              cash_today: { in_cents: 0, net_cents: 0 },
+              cash_month: { in_cents: 0 },
+              pending_sales: { total_cents: 0 },
+              total_clients: (state.clients || []).length,
+              low_stock_count: 0
+            };
+          }
+        }
       }
 
       $('kpiAppts').textContent = dash.appointments_today;

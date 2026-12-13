@@ -1,4 +1,10 @@
-# UltraBarber v2.0.0
+# UltraBarber Oficial
+
+[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/isaiasmariano148-eng/UltraBarber/badge)](https://scorecard.dev/viewer/?uri=github.com/isaiasmariano148-eng/UltraBarber)
+[![CodeQL SAST](https://github.com/isaiasmariano148-eng/UltraBarber/actions/workflows/codeql.yml/badge.svg)](https://github.com/isaiasmariano148-eng/UltraBarber/actions/workflows/codeql.yml)
+[![CI & GHCR Package](https://github.com/isaiasmariano148-eng/UltraBarber/actions/workflows/ci-security.yml/badge.svg)](https://github.com/isaiasmariano148-eng/UltraBarber/actions/workflows/ci-security.yml)
+![TLS 1.3 + HSTS Preload](https://img.shields.io/badge/HTTPS-TLS_1.3_%2B_HSTS_Preload-059669)
+![CSP Grade A+](https://img.shields.io/badge/Security_Headers-Grade_A%2B-10b981)
 
 **Gestão completa, segura e justa para barbearias — 100% funcional, zero dependências externas, Portal QR Exclusivo do Barbeiro, Comanda Multi-Item, 5 Temas e PWA Multiplataforma.**
 

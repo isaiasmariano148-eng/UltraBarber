@@ -761,46 +761,87 @@
     const places = ['1º Lugar', '2º Lugar', '3º Lugar'];
     const sampleBadges = ['/badges/badge-scissors.jpg', '/badges/badge-clipper.jpg', '/badges/badge-lion.jpg', '/badges/badge-crown.jpg'];
 
+    host.classList.add('top-clients-podium');
+    const bMedals = [
+      { cls: 'is-first', label: '🚀 1º LUGAR', stars: '★★★★★', tag: 'Destaque Ouro', defaultImg: '/podium-crown-1st.jpg' },
+      { cls: 'is-second', label: '🚀 2º LUGAR', stars: '★★★★☆', tag: 'Elite Esmeralda', defaultImg: '/podium-trophy-2nd.jpg' },
+      { cls: 'is-third', label: '🚀 3º LUGAR', stars: '★★★☆☆', tag: 'Destaque Bronze', defaultImg: '/podium-trophy-3rd.jpg' }
+    ];
     host.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:8px;">
-        <strong style="font-size:0.95rem;color:#fde68a;">🚀 Top 3 Barbeiros</strong>
-        <div style="display:flex;gap:4px;flex-wrap:wrap;">
-          <button type="button" class="btn btn-sm ${period === 'month' ? 'btn-primary' : ''}" data-bp="month">Mês</button>
-          <button type="button" class="btn btn-sm ${period === 'year' ? 'btn-primary' : ''}" data-bp="year">Ano</button>
+      <canvas class="tcp-fireworks-canvas" id="tcpBarbersConfettiCanvas" aria-hidden="true"></canvas>
+      <div class="tcp-head">
+        <div class="tcp-title">🔥 TOP 3 BARBEIROS</div>
+        <div class="tcp-controls">
+          <button type="button" class="btn btn-sm ${period === 'month' ? 'btn-primary' : ''}" data-bp="month">Do Mês</button>
+          <button type="button" class="btn btn-sm ${period === 'year' ? 'btn-primary' : ''}" data-bp="year">Do Ano</button>
           <button type="button" class="btn btn-sm ${metric === 'cuts' ? 'btn-primary' : ''}" data-bm="cuts">Atendimentos</button>
           <button type="button" class="btn btn-sm ${metric === 'revenue' ? 'btn-primary' : ''}" data-bm="revenue">Faturamento</button>
         </div>
       </div>
-      <div class="v34-barber-podium-grid ub-pyramid-grid">
+      <div class="tcp-grid">
         ${[0, 1, 2].map((i) => {
           const b = list[i];
-          return `
-            <div class="v34-flip-wrap v34-podium-flip" data-podium-flip="1">
-              <div class="v34-flip-inner">
-                <div class="v34-flip-face v34-flip-front v34-podium-slot v34-plaque-card rank-${i + 1}">
-                  <div class="ub-rocket-hero">${i === 0 ? '🚀' : (i === 1 ? '🥈🚀' : '🥉🚀')}</div>
-                  <div class="v34-podium-place">${places[i]}</div>
-                  <div class="v34-podium-name">${b ? esc(b.name) : '—'}</div>
-                  <div class="v34-podium-stat">${b ? (metric === 'cuts' ? `${b.period_cuts} cortes` : brl(b.period_revenue_cents)) : 'Sem registro'}</div>
-                  <div class="v34-flip-hint" style="margin-top:4px;">⇄ Clique p/ insígnias</div>
-                </div>
-                <div class="v34-flip-face v34-flip-back v34-podium-slot v34-plaque-card rank-${i + 1}">
-                  <div style="display:flex;justify-content:space-between;align-items:center;width:100%;">
-                    <strong style="font-size:0.72rem;color:#fde68a;">${b ? esc(b.name) : places[i]}</strong>
-                    <button type="button" class="v34-flip-icon-btn" style="width:20px;height:20px;font-size:0.68rem;">✕</button>
-                  </div>
-                  <div style="display:flex;justify-content:center;gap:4px;margin:4px 0;">
-                    ${sampleBadges.slice(0, 3).map((ic) => `<img src="${ic}" style="width:26px;height:26px;border-radius:6px;object-fit:cover;border:1px solid rgba(251,191,36,0.5);">`).join('')}
-                  </div>
-                  <div style="font-size:0.68rem;color:#cbd5e1;">${b ? `Destaque (${period === 'month' ? 'Mês' : 'Ano'}): ${b.period_cuts} atend. · ${brl(b.period_revenue_cents)}` : 'Aguardando atendimentos'}</div>
-                  ${b ? `<button type="button" class="btn btn-sm v34-buy-btn" data-podium-print="1" style="font-size:0.66rem;padding:3px 7px;margin-top:4px;">🖨 Imprimir</button>` : ''}
-                </div>
+          const m = bMedals[i];
+          const bName = b ? b.name : `${i + 1}º Lugar Disponível`;
+          const bSub = b ? (b.specialty || 'Barbeiro Profissional') : 'Aguardando atendimentos';
+          const bStat = b
+            ? (metric === 'cuts' ? `✂ ${b.period_cuts || 0} atendimentos` : `💰 ${brl(b.period_revenue_cents || 0)}`)
+            : '✂ 0 atendimentos';
+          const avSrc = (b && b.avatar_url) || m.defaultImg;
+          return `<div class="tcp-card ${m.cls}">
+            <div class="tcp-card-body">
+              <div class="tcp-badge">${m.label}</div>
+              <img src="${avSrc}" class="tcp-avatar tcp-avatar-emblem" alt="">
+              <div class="tcp-name">${esc(bName)}</div>
+              <div class="tcp-cut">✂ ${esc(bSub)}</div>
+              <div class="tcp-stars" aria-label="Avaliação">${m.stars}</div>
+              <div class="tcp-insignias">
+                <span class="tcp-insig-pill">${m.tag}</span>
               </div>
+              <div class="tcp-stat">${bStat}</div>
             </div>
-          `;
+          </div>`;
         }).join('')}
       </div>
     `;
+    // Live confetti + celebration sparks animation on Top 3 Barbeiros
+    const bCv = document.getElementById('tcpBarbersConfettiCanvas');
+    if (bCv && !bCv.dataset.anim) {
+      bCv.dataset.anim = '1';
+      const ctx = bCv.getContext('2d');
+      const colors = ['#fde047', '#2dd4bf', '#34d399', '#fb923c', '#38bdf8', '#f472b6'];
+      const parts = Array.from({ length: 28 }, () => ({
+        x: Math.random() * 420,
+        y: 260 + Math.random() * 140,
+        vx: (Math.random() - 0.5) * 0.9,
+        vy: -(0.7 + Math.random() * 1.4),
+        w: 4 + Math.random() * 4,
+        h: 3 + Math.random() * 3,
+        rot: Math.random() * 6.28,
+        vrot: (Math.random() - 0.5) * 0.12,
+        c: colors[Math.floor(Math.random() * colors.length)]
+      }));
+      const step = () => {
+        if (!document.body.contains(bCv)) return;
+        const W = bCv.clientWidth || 420;
+        const H = bCv.clientHeight || 420;
+        if (bCv.width !== W || bCv.height !== H) { bCv.width = W; bCv.height = H; }
+        ctx.clearRect(0, 0, W, H);
+        for (const p of parts) {
+          p.x += p.vx; p.y += p.vy; p.rot += p.vrot;
+          if (p.y < -12) { p.y = H + 10; p.x = Math.random() * W; }
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          ctx.rotate(p.rot);
+          ctx.globalAlpha = 0.72;
+          ctx.fillStyle = p.c;
+          ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+          ctx.restore();
+        }
+        requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    }
     host.querySelectorAll('[data-bp]').forEach((b) => { b.onclick = () => { host.dataset.period = b.dataset.bp; renderTop3BarbersPodium(); }; });
     host.querySelectorAll('[data-bm]').forEach((b) => { b.onclick = () => { host.dataset.metric = b.dataset.bm; renderTop3BarbersPodium(); }; });
     host.querySelectorAll('[data-podium-print]').forEach((b) => { b.addEventListener('click', () => window.print()); });
@@ -849,7 +890,7 @@
       <div class="v34-badges-20-strip">
         ${all20.map((b) => `
           <div class="v34-b20-item tier-${b.tier}" title="${esc(b.title)}">
-            <img src="${b.icon}" alt="${esc(b.title)}" loading="lazy" />
+            <img src="${b.icon}" alt="" />
             <span>${esc(b.title)}</span>
           </div>
         `).join('')}
@@ -920,9 +961,22 @@
           <strong>${esc(c.name)}</strong> <span class="muted" style="font-size:0.75rem;">${esc(c.client_code || `#${c.id}`)}</span>
           <div class="muted" style="font-size:0.76rem;">${esc(c.phone || 'Sem telefone')} ${c.pending_cents > 0 ? `• <span style="color:#fca5a5;">Fiado: ${brl(c.pending_cents)}</span>` : ''}</div>
         </div>
-        <button type="button" class="btn btn-sm">Abrir Ficha →</button>
+        <div style="display:flex;gap:6px;align-items:center;">
+          <button type="button" class="btn btn-sm" data-quick-wa-cli="${c.id}" title="Enviar mensagem no WhatsApp (Aniversário, Cobrança c/ Pix ou Outros)" style="border-color:rgba(16,185,129,0.45);color:#6ee7b7;">💬</button>
+          <button type="button" class="btn btn-sm">Abrir Ficha →</button>
+        </div>
       </div>
     `).join('');
+    listEl.querySelectorAll('[data-quick-wa-cli]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const cid = Number(btn.getAttribute('data-quick-wa-cli'));
+        const cliObj = clients.find((x) => Number(x.id) === cid);
+        if (cliObj && typeof window.openClientMsgModalV74 === 'function') {
+          window.openClientMsgModalV74(cliObj);
+        }
+      });
+    });
     listEl.querySelectorAll('[data-open-cli]').forEach((row) => {
       row.onclick = () => openClientDossier(Number(row.dataset.openCli));
     });

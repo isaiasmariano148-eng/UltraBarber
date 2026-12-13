@@ -4,6 +4,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const zlib = require('node:zlib');
 const { DatabaseSync } = require('node:sqlite');
 const { buildPixBrCode } = require('./pix-emv.cjs');
 const { generateQrSvg } = require('./qr-svg.cjs');
@@ -21,7 +22,7 @@ const {
 } = require('./license-guard.cjs');
 const os = require('node:os');
 
-const APP_VERSION = '6.8.1';
+const APP_VERSION = '7.10.1';
 const OWNER_FULL_MODE = process.env.UB_OWNER_FULL === '1';
 const SERVER_FINGERPRINT = crypto
   .createHash('sha256')
@@ -52,6 +53,9 @@ const VALID_PAY_METHODS = ['pix', 'dinheiro', 'cartao_debito', 'cartao_credito',
 fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
 let db = new DatabaseSync(DB_PATH);
 db.exec('PRAGMA journal_mode = WAL;');
+db.exec('PRAGMA synchronous = NORMAL;');
+db.exec('PRAGMA cache_size = -16000;');
+db.exec('PRAGMA temp_store = MEMORY;');
 db.exec('PRAGMA foreign_keys = ON;');
 
 // --- Cloud Persistence Vault & Real Auth Email OTP (Supabase São Paulo sa-east-1 — 24/7 independent of local PC) ---
@@ -101,7 +105,12 @@ async function sendRealRecoveryEmail(email, shopName) {
           apikey: UB_SUPABASE_ANON_KEY,
           Authorization: `Bearer ${UB_SUPABASE_ANON_KEY}`
         },
-        body: JSON.stringify({ email: cleanEmail, create_user: true }),
+        body: JSON.stringify({
+          email: cleanEmail,
+          create_user: true,
+          data: { app_name: 'UltraBarber', shop_name: shopName || 'Sua Barbearia' },
+          options: { emailRedirectTo: 'https://ultrabarber-oficial.vercel.app' }
+        }),
         signal: AbortSignal.timeout(10000)
       });
       if (r.ok) {
@@ -317,6 +326,29 @@ CREATE TABLE IF NOT EXISTS password_reset_tokens (
   used_at TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL,
   FOREIGN KEY (uid) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS cash_closings (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  uid INTEGER NOT NULL,
+  closing_date TEXT NOT NULL,
+  summary_json TEXT NOT NULL DEFAULT '{}',
+  closed_by_name TEXT NOT NULL DEFAULT '',
+  closed_by_code TEXT NOT NULL DEFAULT '',
+  auto_closed INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  UNIQUE(uid, closing_date),
+  FOREIGN KEY (uid) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS client_phone_pins (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  uid INTEGER NOT NULL,
+  phone TEXT NOT NULL,
+  pin_hash TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  verified_at TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
@@ -659,6 +691,13 @@ ensureColumn('barbers', 'email', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('barbers', 'cpf', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('appointments', 'cancel_reason', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('appointments', 'canceled_at', 'TEXT DEFAULT NULL');
+ensureColumn('appointments', 'cancel_requested_at', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('appointments', 'cancel_request_reason', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('appointments', 'client_declined_cancel', 'INTEGER NOT NULL DEFAULT 0');
+ensureColumn('appointments', 'client_confirmed_executed', 'INTEGER DEFAULT NULL');
+ensureColumn('appointments', 'client_rating', 'INTEGER DEFAULT NULL');
+ensureColumn('appointments', 'client_review_comment', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('appointments', 'client_reviewed_at', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('sales', 'payment_link_token', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('sales', 'last_reminder_sent_at', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('shop_settings', 'public_slug', "TEXT NOT NULL DEFAULT ''");
@@ -731,6 +770,15 @@ ensureColumn('shop_settings', 'cancel_fee_enabled', 'INTEGER NOT NULL DEFAULT 0'
 ensureColumn('shop_settings', 'cancel_fee_type', "TEXT NOT NULL DEFAULT 'fixed'");
 ensureColumn('shop_settings', 'cancel_fee_cents', 'INTEGER NOT NULL DEFAULT 0');
 ensureColumn('shop_settings', 'cancel_fee_pct', 'INTEGER NOT NULL DEFAULT 0');
+ensureColumn('shop_settings', 'cancel_show_to_client', 'INTEGER NOT NULL DEFAULT 1');
+ensureColumn('shop_settings', 'allow_basic_booking', 'INTEGER NOT NULL DEFAULT 1');
+ensureColumn('shop_settings', 'auto_cash_close', 'INTEGER NOT NULL DEFAULT 0');
+ensureColumn('shop_settings', 'auto_cash_close_period', "TEXT NOT NULL DEFAULT 'day'");
+ensureColumn('shop_settings', 'auto_cash_close_day', 'INTEGER NOT NULL DEFAULT 1');
+ensureColumn('shop_settings', 'whatsapp_cloud_token', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('shop_settings', 'whatsapp_phone_id', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('clients', 'phone_verified', 'INTEGER NOT NULL DEFAULT 0');
+ensureColumn('audit_logs', 'prev_snapshot_json', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('clients', 'allow_booking_without_prepay', 'INTEGER NOT NULL DEFAULT 0');
 
 db.exec(`
@@ -870,6 +918,11 @@ CREATE TABLE IF NOT EXISTS shop_units (
 CREATE INDEX IF NOT EXISTS idx_inventory_uid_barcode ON inventory(uid, barcode);
 CREATE INDEX IF NOT EXISTS idx_sales_pay_token ON sales(payment_link_token);
 CREATE INDEX IF NOT EXISTS idx_units_uid ON shop_units(uid);
+CREATE INDEX IF NOT EXISTS idx_sessions_token ON sessions(token);
+CREATE INDEX IF NOT EXISTS idx_barbers_uid_active ON barbers(uid, active);
+CREATE INDEX IF NOT EXISTS idx_services_uid_active ON services(uid, active);
+CREATE INDEX IF NOT EXISTS idx_partners_uid_active ON partners(uid, active);
+CREATE INDEX IF NOT EXISTS idx_appts_uid_status_sched ON appointments(uid, status, scheduled_at);
 `);
 
 // --- Helpers ---
@@ -953,8 +1006,19 @@ function sendJson(res, status, data, extraHeaders = {}) {
   securityHeaders(res, 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
   for (const [k, v] of Object.entries(extraHeaders)) res.setHeader(k, v);
+  const raw = JSON.stringify(data);
+  const ae = String((res.req && res.req.headers && res.req.headers['accept-encoding']) || '');
+  if (raw.length > 1024 && /\bgzip\b/i.test(ae)) {
+    try {
+      const gz = zlib.gzipSync(raw, { level: 4 });
+      res.setHeader('Content-Encoding', 'gzip');
+      res.setHeader('Vary', 'Accept-Encoding');
+      res.writeHead(status);
+      return res.end(gz);
+    } catch {}
+  }
   res.writeHead(status);
-  res.end(JSON.stringify(data));
+  res.end(raw);
 }
 
 function readJsonBody(req) {
@@ -987,6 +1051,7 @@ function isSameOrigin(req) {
   try { return new URL(origin).host === host; } catch { return false; }
 }
 
+const OFFLINE_IDEM_CACHE = new Map(); // X-Idempotency-Key -> timestamp (prevents duplicate offline sync writes)
 const UB_SESSION_SECRET = String(process.env.UB_VAULT_SECRET || process.env.GOOGLE_CLIENT_SECRET || 'ub-session-hmac-stable-v1');
 
 function signSessionToken(prefix, payloadObj) {
@@ -1027,13 +1092,30 @@ function getSessionUser(req) {
     db.prepare('DELETE FROM sessions WHERE token = ?').run(token);
     return null;
   }
-  // Stateless HMAC fallback: NEVER logs out active users when a new version deploys on Vercel!
+  // Stateless HMAC fallback: NEVER logs out active users when a new version deploys or cold-boots on Vercel!
   if (!row) {
     const parsed = verifySessionToken(token, 's1');
     if (!parsed || !parsed.u) return null;
     let uRow = db.prepare('SELECT id, email, name, shop_name, plan, password_hash FROM users WHERE id = ?').get(parsed.u);
     if (!uRow && parsed.e) {
       uRow = db.prepare('SELECT id, email, name, shop_name, plan, password_hash FROM users WHERE lower(email) = ?').get(String(parsed.e).toLowerCase());
+    }
+    if (!uRow && parsed.e) {
+      // Auto-rehydrate user row on cold Vercel lambda from HMAC-verified session token (zero 401 Auth required!)
+      try {
+        const cleanEmail = String(parsed.e).toLowerCase();
+        const fallbackName = String(parsed.n || cleanEmail.split('@')[0] || 'Gerente').slice(0, 80);
+        const fallbackShop = String(parsed.s || 'Minha Barbearia').slice(0, 100);
+        const info = db.prepare('INSERT OR IGNORE INTO users (email, name, shop_name, password_hash, plan, email_verified, google_linked, onboarding_completed, created_at) VALUES (?, ?, ?, ?, ?, 1, 1, 0, ?)')
+          .run(cleanEmail, fallbackName, fallbackShop, hashSecret(crypto.randomBytes(16).toString('hex')), 'free', nowIso());
+        uRow = db.prepare('SELECT id, email, name, shop_name, plan, password_hash FROM users WHERE lower(email) = ?').get(cleanEmail);
+        if (uRow) {
+          seedStarterData(uRow.id, fallbackName, fallbackShop, true);
+          const codeToUse = String(parsed.c || '').trim() || generateEasyShopCode();
+          db.prepare("UPDATE shop_settings SET shop_access_code = ? WHERE uid = ? AND (shop_access_code IS NULL OR shop_access_code = '')").run(codeToUse, uRow.id);
+          ensureLicenseRow(uRow.id, uRow.plan || 'free');
+        }
+      } catch {}
     }
     if (!uRow) return null;
     row = { ...uRow, expires_at: parsed.exp, partner_id: parsed.p || null };
@@ -1096,18 +1178,28 @@ function getBarberSession(req) {
 
 function createOwnerSession(uid, req, partnerId = null) {
   const exp = Date.now() + SESSION_TTL_MS;
-  const uRow = db.prepare('SELECT email FROM users WHERE id = ?').get(uid);
-  const token = signSessionToken('s1', { u: uid, e: uRow?.email || '', p: partnerId || null, exp });
+  const uRow = db.prepare('SELECT email, name, shop_name FROM users WHERE id = ?').get(uid);
+  const sRow = db.prepare('SELECT shop_access_code FROM shop_settings WHERE uid = ?').get(uid);
+  const token = signSessionToken('s1', {
+    u: uid,
+    e: uRow?.email || '',
+    n: uRow?.name || '',
+    s: uRow?.shop_name || '',
+    c: sRow?.shop_access_code || '',
+    p: partnerId || null,
+    exp
+  });
   db.prepare('INSERT OR REPLACE INTO sessions (token, uid, expires_at, partner_id) VALUES (?, ?, ?, ?)').run(token, uid, exp, partnerId);
   const isHttps = req.headers['x-forwarded-proto'] === 'https';
-  return `ub_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}${isHttps ? '; Secure' : ''}`;
+  // SameSite=Lax is REQUIRED for Google OAuth cross-site redirects and Android TWA session persistence!
+  return `ub_session=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}${isHttps ? '; Secure' : ''}`;
 }
 
 function createBarberSession(uid, barberId, req) {
   const token = crypto.randomBytes(32).toString('hex');
   db.prepare('INSERT INTO barber_sessions (token, uid, barber_id, expires_at) VALUES (?, ?, ?, ?)').run(token, uid, barberId, Date.now() + SESSION_TTL_MS);
   const isHttps = req.headers['x-forwarded-proto'] === 'https';
-  return `ub_barber_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}${isHttps ? '; Secure' : ''}`;
+  return `ub_barber_session=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}${isHttps ? '; Secure' : ''}`;
 }
 
 function verifyAdminPin(user, pinInput) {
@@ -2063,6 +2155,8 @@ const server = http.createServer(async (req, res) => {
           cancel_fee_type: s.cancel_fee_type === 'percent' ? 'percent' : 'fixed',
           cancel_fee_cents: Math.max(0, toInt(s.cancel_fee_cents, 0)),
           cancel_fee_pct: Math.max(0, Math.min(100, toInt(s.cancel_fee_pct, 0))),
+          cancel_show_to_client: s.cancel_show_to_client !== 0,
+          allow_basic_booking: s.allow_basic_booking !== 0,
           daily_booking_limit: getPlanDailyBookingCap(ownerRow.plan).maxPerDay,
           third_booking_requires_prepay: getPlanDailyBookingCap(ownerRow.plan).thirdRequiresPrepay,
           amenities
@@ -2549,6 +2643,119 @@ const server = http.createServer(async (req, res) => {
       const token = parseCookies(req).ub_client_session;
       if (token) db.prepare('DELETE FROM client_sessions WHERE token = ?').run(token);
       return sendJson(res, 200, { ok: true }, { 'Set-Cookie': 'ub_client_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0' });
+    }
+
+    if (pathname === '/api/public/appointment/respond-cancel' && method === 'POST') {
+      const body = await readJsonBody(req);
+      const apptId = toInt(body.appointment_id, 0);
+      const accept = Boolean(body.accept);
+      const appt = db.prepare('SELECT * FROM appointments WHERE id = ?').get(apptId);
+      if (!appt) return sendJson(res, 404, { error: 'Agendamento não encontrado.' });
+      const shopRow = db.prepare('SELECT owner_whatsapp, phone, shop_name FROM shop_settings WHERE uid = ?').get(appt.uid) || {};
+      const shopPhone = shopRow.owner_whatsapp || shopRow.phone || '';
+      const wasPrepaid = String(appt.prepay_status || '').toLowerCase() === 'pago' || String(appt.prepay_status || '').toLowerCase() === 'pix';
+      const ts = nowIso();
+      if (accept) {
+        db.prepare("UPDATE appointments SET status = 'cancelado', canceled_at = ?, cancel_reason = 'Cancelado pelo cliente após solicitação da barbearia' WHERE id = ?").run(ts, apptId);
+        db.prepare("INSERT INTO owner_alerts (uid, kind, title, details, barber_id, read_flag, created_at) VALUES (?, 'booking', ?, ?, ?, 0, ?)")
+          .run(appt.uid, `✅ Cliente aceitou cancelamento: ${appt.client_label}`, `Horário ${appt.scheduled_at} cancelado sem taxa após solicitação da barbearia.${wasPrepaid ? ' (Pré-pago: providenciar estorno)' : ''}`, appt.barber_id, ts);
+        await syncVaultToSupabase();
+        return sendJson(res, 200, {
+          ok: true,
+          canceled: true,
+          was_prepaid: wasPrepaid,
+          shop_phone: shopPhone,
+          message: wasPrepaid
+            ? `Serviço cancelado sem taxa. O dinheiro será estornado pela barbearia — guarde seu comprovante como garantia e entre em contato no número da barbearia: ${shopPhone || 'consulte no rodapé'}.`
+            : 'Serviço cancelado com sucesso (sem taxa).'
+        });
+      }
+      db.prepare('UPDATE appointments SET client_declined_cancel = 1 WHERE id = ?').run(apptId);
+      db.prepare("INSERT INTO owner_alerts (uid, kind, title, details, barber_id, read_flag, created_at) VALUES (?, 'booking', ?, ?, ?, 0, ?)")
+        .run(appt.uid, `⚠ Cliente manteve a marcação: ${appt.client_label}`, `O cliente optou por NÃO cancelar o horário ${appt.scheduled_at}. Registro salvo.`, appt.barber_id, ts);
+      await syncVaultToSupabase();
+      return sendJson(res, 200, {
+        ok: true,
+        canceled: false,
+        message: 'Sua marcação foi mantida conforme sua escolha (ficou registrado que a barbearia solicitou o cancelamento e você optou por manter).'
+      });
+    }
+
+    if (pathname === '/api/public/appointment/rate' && method === 'POST') {
+      const body = await readJsonBody(req);
+      const apptId = toInt(body.appointment_id, 0);
+      const executed = body.executed === false ? 0 : 1;
+      const rating = Math.max(1, Math.min(5, toInt(body.rating, 5)));
+      const comment = cleanStr(body.comment || '', 400);
+      const appt = db.prepare('SELECT * FROM appointments WHERE id = ?').get(apptId);
+      if (!appt) return sendJson(res, 404, { error: 'Atendimento não encontrado.' });
+      const ts = nowIso();
+      db.prepare('UPDATE appointments SET client_confirmed_executed = ?, client_rating = ?, client_review_comment = ?, client_reviewed_at = ? WHERE id = ?')
+        .run(executed, rating, comment, ts, apptId);
+      db.prepare("INSERT INTO owner_alerts (uid, kind, title, details, barber_id, read_flag, created_at) VALUES (?, 'review', ?, ?, ?, 0, ?)")
+        .run(appt.uid, `⭐ Nova avaliação (${rating}★): ${appt.client_label}`, `Executado: ${executed ? 'Sim' : 'Não'}${comment ? ' · Comentário: ' + comment : ''}`, appt.barber_id, ts);
+      await syncVaultToSupabase();
+      return sendJson(res, 200, {
+        ok: true,
+        executed: Boolean(executed),
+        rating,
+        comment,
+        message: '✅ Avaliação e comentário enviados com sucesso!'
+      });
+    }
+
+    // Client one-time Phone Verification PIN (fast confirmation on /agendar)
+    if (pathname === '/api/public/client/send-phone-pin' && method === 'POST') {
+      if (!checkAuthRateLimit(getClientIp(req))) return sendJson(res, 429, { error: 'Aguarde alguns instantes.' });
+      const body = await readJsonBody(req);
+      const shopUid = toInt(body.uid, 0);
+      const rawPhone = cleanStr(body.phone || '', 30);
+      const digits = rawPhone.replace(/\D/g, '');
+      if (digits.length < 10 || digits.length > 15) {
+        return sendJson(res, 400, { error: 'Digite um número de telefone válido com DDD/DDI (10 a 15 dígitos).' });
+      }
+      const pin = String(crypto.randomInt(100000, 999999));
+      const ts = nowIso();
+      const exp = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+      db.prepare('INSERT INTO client_phone_pins (uid, phone, pin_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)')
+        .run(shopUid, digits, hashSecret(pin), exp, ts);
+      const shopRow = shopUid ? db.prepare('SELECT whatsapp_webhook_url, shop_name FROM shop_settings WHERE uid = ?').get(shopUid) : null;
+      let waDispatched = false;
+      if (shopRow && shopRow.whatsapp_webhook_url && /^https?:\/\//i.test(shopRow.whatsapp_webhook_url)) {
+        try {
+          const r = await fetch(shopRow.whatsapp_webhook_url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ event: 'phone_verify_pin', phone: digits, pin, message: `Seu código de verificação ${shopRow.shop_name || 'UltraBarber'}: ${pin}` }),
+            signal: AbortSignal.timeout(5000)
+          });
+          waDispatched = r.ok;
+        } catch {}
+      }
+      return sendJson(res, 200, {
+        ok: true,
+        wa_dispatched: waDispatched,
+        instant_pin: waDispatched ? undefined : pin,
+        message: waDispatched
+          ? 'Código de 6 dígitos enviado para o seu WhatsApp! Cole o código abaixo para confirmar seu número.'
+          : `Código gerado para confirmação rápida: ${pin} — digite abaixo para validar seu telefone uma única vez.`
+      });
+    }
+
+    if (pathname === '/api/public/client/verify-phone-pin' && method === 'POST') {
+      const body = await readJsonBody(req);
+      const shopUid = toInt(body.uid, 0);
+      const digits = cleanStr(body.phone || '', 30).replace(/\D/g, '');
+      const pin = cleanStr(body.pin || '', 12).replace(/\s+/g, '');
+      const row = db.prepare("SELECT * FROM client_phone_pins WHERE uid = ? AND phone = ? AND verified_at = '' ORDER BY id DESC LIMIT 1").get(shopUid, digits);
+      if (!row || new Date(row.expires_at).getTime() < Date.now() || !verifySecret(pin, row.pin_hash)) {
+        return sendJson(res, 401, { error: 'Código inválido ou expirado. Solicite um novo PIN.' });
+      }
+      const ts = nowIso();
+      db.prepare('UPDATE client_phone_pins SET verified_at = ? WHERE id = ?').run(ts, row.id);
+      db.prepare("UPDATE clients SET phone_verified = 1 WHERE uid = ? AND replace(replace(replace(replace(phone,'(',''),')',''),'-',''),' ','') LIKE ?").run(shopUid, `%${digits.slice(-9)}`);
+      await syncVaultToSupabase();
+      return sendJson(res, 200, { ok: true, verified: true, message: '✅ Telefone verificado com sucesso! Nas próximas visitas basta escolher a data e o horário.' });
     }
 
     // --- Owner Auth ---
@@ -3220,6 +3427,19 @@ const server = http.createServer(async (req, res) => {
     // --- OWNER AUTHENTICATED API ---
     if (pathname.startsWith('/api/')) {
       const user = getSessionUser(req);
+      // V7.9.0: Offline-sync idempotency guard (prevents duplicate cash/sale/client writes if network flickers)
+      const idemKey = String(req.headers['x-idempotency-key'] || '').trim().slice(0, 120);
+      if (idemKey && user && !['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+        const scopedKey = `${user.id}:${method}:${pathname}:${idemKey}`;
+        if (OFFLINE_IDEM_CACHE.has(scopedKey)) {
+          return sendJson(res, 200, { ok: true, deduplicated: true, idempotency_key: idemKey });
+        }
+        OFFLINE_IDEM_CACHE.set(scopedKey, Date.now());
+        if (OFFLINE_IDEM_CACHE.size > 2000) {
+          const oldest = OFFLINE_IDEM_CACHE.keys().next().value;
+          if (oldest) OFFLINE_IDEM_CACHE.delete(oldest);
+        }
+      }
       if (!user) return sendJson(res, 401, { error: 'AUTH_REQUIRED' });
       const uid = user.id;
 
@@ -3274,6 +3494,107 @@ const server = http.createServer(async (req, res) => {
       // Block mutating operational calls if fraud_blocked
       if (license.fraud_blocked && !['GET', 'HEAD'].includes(method) && pathname !== '/api/system/check-update') {
         return sendJson(res, 423, { error: license.notice, incident_code: license.incident_code });
+      }
+
+      // Unified Ultra-Fast Bootstrap (replaces 12 parallel roundtrips with 1 gzipped call!)
+      if (pathname === '/api/bootstrap' && method === 'GET') {
+        const today = nowIso().slice(0, 10);
+        const monthPrefix = today.slice(0, 7);
+        const dateFilter = cleanStr(parsedUrl.searchParams.get('date') || '', 10);
+        const barberFilter = toInt(parsedUrl.searchParams.get('barber_id'), 0);
+        const clientQ = cleanStr(parsedUrl.searchParams.get('q') || '', 80).toLowerCase();
+
+        const apptsToday = db.prepare("SELECT COUNT(*) AS c FROM appointments WHERE uid = ? AND substr(scheduled_at,1,10) = ? AND status != 'cancelado'").get(uid, today).c;
+        const apptsCompletedToday = db.prepare("SELECT COUNT(*) AS c FROM appointments WHERE uid = ? AND substr(scheduled_at,1,10) = ? AND status = 'concluido'").get(uid, today).c;
+        const cashToday = db.prepare(
+          `SELECT COALESCE(SUM(CASE WHEN type='entrada' THEN amount_cents ELSE 0 END), 0) AS in_cents,
+                  COALESCE(SUM(CASE WHEN type='saida' THEN amount_cents ELSE 0 END), 0) AS out_cents,
+                  COALESCE(SUM(commission_cents), 0) AS comm_cents
+           FROM cash_entries WHERE uid = ? AND substr(occurred_at,1,10) = ?`
+        ).get(uid, today);
+        const cashMonth = db.prepare(
+          `SELECT COALESCE(SUM(CASE WHEN type='entrada' THEN amount_cents ELSE 0 END), 0) AS in_cents,
+                  COALESCE(SUM(CASE WHEN type='saida' THEN amount_cents ELSE 0 END), 0) AS out_cents,
+                  COALESCE(SUM(commission_cents), 0) AS comm_cents
+           FROM cash_entries WHERE uid = ? AND substr(occurred_at,1,7) = ?`
+        ).get(uid, monthPrefix);
+        const totalClients = db.prepare('SELECT COUNT(*) AS c FROM clients WHERE uid = ?').get(uid).c;
+        const lowStockCount = db.prepare('SELECT COUNT(*) AS c FROM inventory WHERE uid = ? AND qty <= min_qty').get(uid).c;
+        const pendingSales = db.prepare("SELECT COUNT(*) AS c, COALESCE(SUM(total_cents), 0) AS total_cents FROM sales WHERE uid = ? AND payment_status = 'pendente'").get(uid);
+        const allBarbersForDash = db.prepare('SELECT id, barber_code, name, commission_pct, active, deleted_at FROM barbers WHERE uid = ? ORDER BY active DESC, id ASC').all(uid);
+        const commissionsByBarber = allBarbersForDash.map((b) => ({ ...b, ...getBarberBalances(uid, b.id) }));
+
+        const barbers = db.prepare(
+          'SELECT id, barber_code, name, specialty, phone, pix_key, commission_pct, portal_token, active, deleted_at, created_at FROM barbers WHERE uid = ? ORDER BY active DESC, id ASC'
+        ).all(uid);
+        const services = db.prepare('SELECT * FROM services WHERE uid = ? AND active = 1 ORDER BY id ASC').all(uid);
+
+        const rawClients = db.prepare('SELECT * FROM clients WHERE uid = ? ORDER BY name ASC').all(uid);
+        const clients = clientQ
+          ? rawClients.filter((c) => `${c.name || ''} ${c.phone || ''}`.toLowerCase().includes(clientQ))
+          : rawClients;
+        const cancelDebts = db.prepare("SELECT * FROM client_cancel_debts WHERE uid = ? AND status = 'pendente' ORDER BY id DESC").all(uid);
+
+        const allAppointments = db.prepare(
+          `SELECT a.*, b.name AS barber_name, b.barber_code, s.name AS service_name, c.name AS client_name
+           FROM appointments a
+           LEFT JOIN barbers b ON b.id = a.barber_id
+           LEFT JOIN services s ON s.id = a.service_id
+           LEFT JOIN clients c ON c.id = a.client_id
+           WHERE a.uid = ?
+           ORDER BY a.scheduled_at DESC LIMIT 300`
+        ).all(uid);
+        const appointments = (dateFilter || barberFilter)
+          ? allAppointments.filter((a) => (!dateFilter || String(a.scheduled_at || '').startsWith(dateFilter)) && (!barberFilter || Number(a.barber_id) === barberFilter))
+          : allAppointments;
+
+        const blocks = db.prepare(
+          `SELECT bl.*, b.name AS barber_name FROM schedule_blocks bl LEFT JOIN barbers b ON b.id = bl.barber_id WHERE bl.uid = ? ORDER BY bl.start_at DESC LIMIT 120`
+        ).all(uid);
+        const sales = db.prepare(
+          `SELECT s.*, b.name AS barber_name, c.name AS client_name
+           FROM sales s
+           LEFT JOIN barbers b ON b.id = s.barber_id
+           LEFT JOIN clients c ON c.id = s.client_id
+           WHERE s.uid = ?
+           ORDER BY s.created_at DESC LIMIT 200`
+        ).all(uid);
+        const cashEntries = db.prepare(
+          `SELECT ce.*, b.name AS barber_name FROM cash_entries ce LEFT JOIN barbers b ON b.id = ce.barber_id WHERE ce.uid = ? ORDER BY ce.occurred_at DESC, ce.id DESC LIMIT 250`
+        ).all(uid);
+        const payouts = db.prepare(
+          `SELECT p.*, b.name AS barber_name, b.barber_code FROM commission_payouts p LEFT JOIN barbers b ON b.id = p.barber_id WHERE p.uid = ? ORDER BY p.created_at DESC LIMIT 120`
+        ).all(uid);
+        const stockItems = db.prepare('SELECT * FROM inventory WHERE uid = ? ORDER BY name ASC').all(uid);
+
+        return sendJson(res, 200, {
+          ok: true,
+          dashboard: {
+            ok: true,
+            today,
+            license,
+            appointments_today: apptsToday,
+            appointments_completed_today: apptsCompletedToday,
+            cash_today: { in_cents: cashToday.in_cents, out_cents: cashToday.out_cents, commission_cents: cashToday.comm_cents, net_cents: cashToday.in_cents - cashToday.out_cents },
+            cash_month: { in_cents: cashMonth.in_cents, out_cents: cashMonth.out_cents, commission_cents: cashMonth.comm_cents, net_cents: cashMonth.in_cents - cashMonth.out_cents },
+            pending_sales: pendingSales,
+            total_clients: totalClients,
+            low_stock_count: lowStockCount,
+            commissions_by_barber: commissionsByBarber
+          },
+          barbers,
+          services,
+          clients,
+          cancel_debts: cancelDebts,
+          appointments,
+          all_appointments: allAppointments,
+          blocks,
+          sales,
+          cash: cashEntries,
+          payouts,
+          stock: stockItems,
+          plans: PLANS_CATALOG
+        });
       }
 
       // Dashboard Summary
@@ -3360,6 +3681,8 @@ const server = http.createServer(async (req, res) => {
         const brandColor = /^#[0-9a-fA-F]{6}$/.test(String(body.brand_highlight_color || '')) ? body.brand_highlight_color : (cur && cur.brand_highlight_color) || '#d4a64a';
         const ownerWa = cleanStr(body.owner_whatsapp ?? (cur && cur.owner_whatsapp), 30);
         const waWebhook = cleanStr(body.whatsapp_webhook_url ?? (cur && cur.whatsapp_webhook_url), 240);
+        const waCloudToken = cleanStr(body.whatsapp_cloud_token ?? (cur && cur.whatsapp_cloud_token), 400);
+        const waPhoneId = cleanStr(body.whatsapp_phone_id ?? (cur && cur.whatsapp_phone_id), 80);
         let logoData = cur ? cur.logo_data_url : '';
         if (typeof body.logo_data_url === 'string') {
           if (body.logo_data_url === '' || /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/.test(body.logo_data_url)) {
@@ -3397,10 +3720,12 @@ const server = http.createServer(async (req, res) => {
         const cancelFeeType = body.cancel_fee_type === 'percent' ? 'percent' : (body.cancel_fee_type === 'fixed' ? 'fixed' : ((cur && cur.cancel_fee_type) || 'fixed'));
         const cancelFeeCents = body.cancel_fee_cents !== undefined ? Math.max(0, toInt(body.cancel_fee_cents, 0)) : Math.max(0, toInt(cur && cur.cancel_fee_cents, 0));
         const cancelFeePct = body.cancel_fee_pct !== undefined ? Math.max(0, Math.min(100, toInt(body.cancel_fee_pct, 0))) : Math.max(0, Math.min(100, toInt(cur && cur.cancel_fee_pct, 0)));
+        const cancelShowToClient = body.cancel_show_to_client !== undefined ? (body.cancel_show_to_client ? 1 : 0) : ((cur && cur.cancel_show_to_client === 0) ? 0 : 1);
+        const allowBasicBooking = body.allow_basic_booking !== undefined ? (body.allow_basic_booking ? 1 : 0) : ((cur && cur.allow_basic_booking === 0) ? 0 : 1);
         const ts = nowIso();
         db.prepare(
-          `UPDATE shop_settings SET shop_name=?, phone=?, address=?, pix_key=?, pix_merchant_name=?, pix_city=?, loyalty_target=?, theme=?, open_hour=?, close_hour=?, logo_data_url=?, brand_highlight_color=?, owner_whatsapp=?, whatsapp_webhook_url=?, public_slug=?, amenities_json=?, show_unavailable_amenities=?, client_show_prices=?, client_prepay_enabled=?, client_prepay_required=?, cancel_notice_hours=?, min_advance_min=?, prepay_rule_mode=?, client_can_cancel=?, cancel_deadline_unit=?, cancel_deadline_value=?, cancel_fee_enabled=?, cancel_fee_type=?, cancel_fee_cents=?, cancel_fee_pct=?, client_can_pick_barber=?, card_gateway_provider=?, card_checkout_url=?, owner_is_barber=?, whatsapp_greeting_msg=?, profit_calc_basis=?, profit_deduct_commissions=?, updated_at=? WHERE uid=?`
-        ).run(shopName, phone, address, pixKey, pixMerchant, pixCity, loyaltyTarget, theme, openHour, closeHour, logoData, brandColor, ownerWa, waWebhook, publicSlug, amenitiesJson, showUnavailAm, clientShowPrices, clientPrepay, prepayRuleMode !== 'nenhum' ? 1 : 0, cancelNoticeHours, minAdvanceMin, prepayRuleMode, clientCanCancel, cancelDeadlineUnit, cancelDeadlineValue, cancelFeeEnabled, cancelFeeType, cancelFeeCents, cancelFeePct, clientCanPickBarber, cardProvider, cardUrl, ownerIsBarber, waGreeting, profitBasis, profitDeductComm, ts, uid);
+          `UPDATE shop_settings SET shop_name=?, phone=?, address=?, pix_key=?, pix_merchant_name=?, pix_city=?, loyalty_target=?, theme=?, open_hour=?, close_hour=?, logo_data_url=?, brand_highlight_color=?, owner_whatsapp=?, whatsapp_webhook_url=?, whatsapp_cloud_token=?, whatsapp_phone_id=?, public_slug=?, amenities_json=?, show_unavailable_amenities=?, client_show_prices=?, client_prepay_enabled=?, client_prepay_required=?, cancel_notice_hours=?, min_advance_min=?, prepay_rule_mode=?, client_can_cancel=?, cancel_deadline_unit=?, cancel_deadline_value=?, cancel_fee_enabled=?, cancel_fee_type=?, cancel_fee_cents=?, cancel_fee_pct=?, cancel_show_to_client=?, allow_basic_booking=?, client_can_pick_barber=?, card_gateway_provider=?, card_checkout_url=?, owner_is_barber=?, whatsapp_greeting_msg=?, profit_calc_basis=?, profit_deduct_commissions=?, updated_at=? WHERE uid=?`
+        ).run(shopName, phone, address, pixKey, pixMerchant, pixCity, loyaltyTarget, theme, openHour, closeHour, logoData, brandColor, ownerWa, waWebhook, waCloudToken, waPhoneId, publicSlug, amenitiesJson, showUnavailAm, clientShowPrices, clientPrepay, prepayRuleMode !== 'nenhum' ? 1 : 0, cancelNoticeHours, minAdvanceMin, prepayRuleMode, clientCanCancel, cancelDeadlineUnit, cancelDeadlineValue, cancelFeeEnabled, cancelFeeType, cancelFeeCents, cancelFeePct, cancelShowToClient, allowBasicBooking, clientCanPickBarber, cardProvider, cardUrl, ownerIsBarber, waGreeting, profitBasis, profitDeductComm, ts, uid);
         db.prepare('UPDATE users SET shop_name = ? WHERE id = ?').run(shopName, uid);
         if (ownerIsBarber) {
           const hasOwnerBarber = db.prepare('SELECT id FROM barbers WHERE uid = ? AND lower(name) = lower(?) AND active = 1').get(uid, user.name);
@@ -3460,13 +3785,14 @@ const server = http.createServer(async (req, res) => {
       // --- PROFILE & ONBOARDING API (Personal + Barbershop + Plan-Tiered Pix Keys + Email Verification) ---
       if (pathname === '/api/profile' && method === 'GET') {
         const uRow = db.prepare('SELECT id, email, name, shop_name, plan, email_verified, google_linked, onboarding_completed, recovery_email, phone, recovery_phone, cpf, birth_date, onboarding_draft_json, code_reveal_locked FROM users WHERE id = ?').get(uid) || {};
-        const sRow = db.prepare('SELECT shop_name, address, maps_url, owner_whatsapp, phone, phone_is_pix, pix_key, extra_pix_keys_json, bank_account_info, card_checkout_url, whatsapp_greeting_msg, public_slug FROM shop_settings WHERE uid = ?').get(uid) || {};
+        const sRow = db.prepare('SELECT shop_name, shop_access_code, address, maps_url, owner_whatsapp, phone, phone_is_pix, pix_key, extra_pix_keys_json, bank_account_info, card_checkout_url, whatsapp_greeting_msg, public_slug FROM shop_settings WHERE uid = ?').get(uid) || {};
         const planKey = String(uRow.plan || 'free').toLowerCase();
         const maxPix = planKey.includes('enterprise') || planKey.includes('master') ? 5 : (planKey.includes('pro') ? 3 : (planKey.includes('plus') ? 2 : 1));
         let extraPix = [];
         try { extraPix = JSON.parse(sRow.extra_pix_keys_json || '[]'); } catch {}
         let draft = {};
         try { draft = JSON.parse(uRow.onboarding_draft_json || '{}'); } catch {}
+        const showInitialCode = Number(uRow.onboarding_completed) !== 1 || Number(uRow.google_linked) === 1;
         return sendJson(res, 200, {
           ok: true,
           profile: {
@@ -3475,6 +3801,7 @@ const server = http.createServer(async (req, res) => {
             email_verified: Number(uRow.email_verified) === 1,
             google_linked: Number(uRow.google_linked) === 1,
             onboarding_completed: Number(uRow.onboarding_completed) === 1,
+            shop_access_code: showInitialCode ? (sRow.shop_access_code || '') : '',
             recovery_email: uRow.recovery_email || '',
             phone: uRow.phone || '',
             recovery_phone: uRow.recovery_phone || '',
@@ -4166,6 +4493,35 @@ function expireStaleExclusiveAppointments(uid) {
         return sendJson(res, 200, { ok: true, appointments: enriched });
       }
 
+      if (pathname === '/api/appointments/request-cancel-all' && method === 'POST') {
+        const body = await readJsonBody(req);
+        const scope = body.scope === 'all' ? 'all' : 'today';
+        const reason = cleanStr(body.reason || 'Motivo de força maior: peço gentilmente que considere o cancelamento do horário. Quem pagou antecipado terá estorno garantido mediante comprovante.', 400);
+        const pwd = String(body.password || '');
+        const reqCode = cleanStr(body.access_code || '', 30).toUpperCase();
+        const shopRow = db.prepare('SELECT shop_access_code, owner_whatsapp, phone FROM shop_settings WHERE uid = ?').get(uid) || {};
+        if (!reqCode || reqCode !== String(shopRow.shop_access_code || '').toUpperCase() || !verifySecret(pwd, user.password_hash)) {
+          return sendJson(res, 403, { error: 'Informe corretamente sua senha de gerente e seu Código Único para enviar a solicitação de cancelamento aos clientes.' });
+        }
+        const ts = nowIso();
+        const todayStr = localDateStr();
+        const sqlWhere = scope === 'today'
+          ? "uid = ? AND status IN ('agendado','confirmado','em_execucao') AND substr(scheduled_at, 1, 10) = ?"
+          : "uid = ? AND status IN ('agendado','confirmado','em_execucao') AND substr(scheduled_at, 1, 10) >= ?";
+        const affected = db.prepare(`SELECT id FROM appointments WHERE ${sqlWhere}`).all(uid, todayStr);
+        if (!affected.length) {
+          return sendJson(res, 404, { error: 'Nenhum serviço em aberto encontrado para o período selecionado.' });
+        }
+        db.prepare(`UPDATE appointments SET cancel_requested_at = ?, cancel_request_reason = ?, client_declined_cancel = 0 WHERE ${sqlWhere}`).run(ts, reason, uid, todayStr);
+        logAudit(uid, user.email, 'REQUEST_CANCEL_ALL', 'appointments', affected.length, `Solicitação enviada (${scope}): ${reason.slice(0, 80)}`);
+        await syncVaultToSupabase();
+        return sendJson(res, 200, {
+          ok: true,
+          notified_count: affected.length,
+          message: `📢 Solicitação enviada para ${affected.length} atendimento(s)! Os clientes receberão o alerta no link deles para confirmar ou manter a marcação (os serviços NÃO foram cancelados automaticamente).`
+        });
+      }
+
       if (pathname === '/api/appointments' && method === 'POST') {
         const body = await readJsonBody(req);
         const barberId = toInt(body.barber_id, 0);
@@ -4173,9 +4529,17 @@ function expireStaleExclusiveAppointments(uid) {
         const isExclusive = Boolean(body.is_exclusive);
         const isImmediate = Boolean(body.immediate) || (isExclusive && !cleanStr(body.scheduled_at, 25));
         const scheduledAt = isImmediate ? localDateTimeStr() : cleanStr(body.scheduled_at, 25);
-        const barber = db.prepare('SELECT * FROM barbers WHERE id = ? AND uid = ? AND active = 1').get(barberId, uid);
-        const service = db.prepare('SELECT * FROM services WHERE id = ? AND uid = ?').get(serviceId, uid);
-        if (!barber || !service) return sendJson(res, 404, { error: 'Barbeiro ativo ou serviço não encontrado.' });
+        let barber = barberId ? db.prepare('SELECT * FROM barbers WHERE id = ? AND uid = ? AND active = 1').get(barberId, uid) : null;
+        if (!barber) barber = db.prepare('SELECT * FROM barbers WHERE uid = ? AND active = 1 ORDER BY id ASC LIMIT 1').get(uid);
+        let service = serviceId ? db.prepare('SELECT * FROM services WHERE id = ? AND uid = ?').get(serviceId, uid) : null;
+        if (!service && body.allow_custom_service) {
+          service = db.prepare("SELECT * FROM services WHERE uid = ? AND lower(name) = 'serviço avulso / personalizado' LIMIT 1").get(uid);
+          if (!service) {
+            const insSvc = db.prepare("INSERT INTO services (uid, name, price_cents, duration_min, active, created_at) VALUES (?, 'Serviço Avulso / Personalizado', 0, 30, 1, ?)").run(uid, nowIso());
+            service = db.prepare('SELECT * FROM services WHERE id = ?').get(Number(insSvc.lastInsertRowid));
+          }
+        }
+        if (!barber || !service) return sendJson(res, 404, { error: 'Cadastre ao menos um barbeiro ativo antes de incluir marcações.' });
 
         let clientId = null;
         let clientLabel = cleanStr(body.client_label || 'Cliente 01', 80);
@@ -4222,10 +4586,12 @@ function expireStaleExclusiveAppointments(uid) {
           }
         }
 
-        const durationMin = Math.max(5, toInt(body.duration_min, service.duration_min));
-        const priceCents = body.price_cents !== undefined ? Math.max(0, toInt(body.price_cents, service.price_cents)) : service.price_cents;
+        const resolvedBarberId = Number(barber.id);
+        const resolvedServiceId = Number(service.id);
+        const durationMin = Math.max(5, toInt(body.duration_min, service.duration_min || 30));
+        const priceCents = body.price_cents !== undefined ? Math.max(0, toInt(body.price_cents, service.price_cents || 0)) : (Number(service.price_cents) || 0);
         if (!isExclusive) {
-          const conflict = hasBarberConflict(uid, barberId, startMs, startMs + durationMin * 60000);
+          const conflict = hasBarberConflict(uid, resolvedBarberId, startMs, startMs + durationMin * 60000);
           if (conflict.conflict) {
             return sendJson(res, 409, {
               error: conflict.type === 'block' ? `Horário bloqueado para ${barber.name}: ${conflict.reason}.` : `Conflito de horário: ${barber.name} já tem atendimento nesse intervalo.`,
@@ -4240,7 +4606,7 @@ function expireStaleExclusiveAppointments(uid) {
             `INSERT INTO appointments (uid, barber_id, client_id, client_label, client_phone, service_id, scheduled_at, duration_min, price_cents, commission_pct, status, is_exclusive, booked_via, notes, created_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
           )
-          .run(uid, barberId, clientId, clientLabel, clientPhone, serviceId, scheduledAt, durationMin, priceCents, barber.commission_pct, initialStatus, isExclusive ? 1 : 0, bookedVia, cleanStr(body.notes, 200), nowIso());
+          .run(uid, resolvedBarberId, clientId, clientLabel || 'Cliente Avulso', clientPhone || '', resolvedServiceId, scheduledAt, durationMin, priceCents, Number(barber.commission_pct ?? 50), initialStatus, isExclusive ? 1 : 0, bookedVia, cleanStr(body.notes || '', 200), nowIso());
         dispatchOptionalWhatsappWebhook(uid, 'appointment_created', { barber: barber.name, client: clientLabel, service: service.name, scheduled_at: scheduledAt, is_exclusive: isExclusive });
         return sendJson(res, 201, { ok: true, appointment: db.prepare('SELECT * FROM appointments WHERE id = ?').get(Number(info.lastInsertRowid)) });
       }
@@ -4972,6 +5338,322 @@ function expireStaleExclusiveAppointments(uid) {
         return sendJson(res, 200, { ok: true, message: 'Senha do Gerente atualizada com sucesso!' });
       }
 
+      // --- DAILY / MONTHLY / ANNUAL CASH CLOSING (Manual + Automático) ---
+      if (pathname === '/api/cash/auto-close-config' && method === 'PUT') {
+        const body = await readJsonBody(req);
+        const enabled = body.enabled ? 1 : 0;
+        const period = ['day', 'month', 'year'].includes(body.period) ? body.period : 'day';
+        const dayOfMonth = Math.max(1, Math.min(28, toInt(body.day_of_month, 1)));
+        db.prepare('UPDATE shop_settings SET auto_cash_close = ?, auto_cash_close_period = ?, auto_cash_close_day = ?, updated_at = ? WHERE uid = ?')
+          .run(enabled, period, dayOfMonth, nowIso(), uid);
+        await syncVaultToSupabase();
+        const label = period === 'year' ? 'Anual (dia 01/01)' : (period === 'month' ? `Mensal (dia ${dayOfMonth})` : 'Diário');
+        return sendJson(res, 200, { ok: true, enabled: Boolean(enabled), period, day_of_month: dayOfMonth, message: enabled ? `✅ Fechamento de caixa automático ${label} ligado!` : 'Fechamento automático desativado (modo manual).' });
+      }
+
+      if (pathname === '/api/clients/send-message' && method === 'POST') {
+        const body = await readJsonBody(req);
+        const cid = toInt(body.client_id, 0);
+        const mode = cleanStr(body.mode || 'other', 20);
+        const msgText = cleanStr(body.message || '', 600);
+        const cli = db.prepare('SELECT * FROM clients WHERE id = ? AND uid = ?').get(cid, uid);
+        if (!cli) return sendJson(res, 404, { error: 'Cliente não encontrado.' });
+        if (!msgText) return sendJson(res, 400, { error: 'Digite a mensagem antes de enviar.' });
+        const shopRow = db.prepare('SELECT whatsapp_webhook_url, whatsapp_cloud_token, whatsapp_phone_id, shop_access_code FROM shop_settings WHERE uid = ?').get(uid) || {};
+        const digits = String(cli.phone || '').replace(/\D/g, '');
+        const fullPhone = digits.length >= 10 ? (digits.startsWith('55') ? digits : '55' + digits) : '';
+        let directSent = false;
+        let deliveryFailed = false;
+        let deliveryNote = '';
+        // 1) Official Meta WhatsApp Business Cloud API (if configured)
+        if (shopRow.whatsapp_cloud_token && shopRow.whatsapp_phone_id && fullPhone) {
+          try {
+            const r = await fetch(`https://graph.facebook.com/v20.0/${encodeURIComponent(shopRow.whatsapp_phone_id)}/messages`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${shopRow.whatsapp_cloud_token}` },
+              body: JSON.stringify({ messaging_product: 'whatsapp', to: fullPhone, type: 'text', text: { body: msgText } }),
+              signal: AbortSignal.timeout(7000)
+            });
+            directSent = r.ok;
+            if (!r.ok) { deliveryFailed = true; deliveryNote = `Cloud API HTTP ${r.status}`; }
+          } catch { deliveryFailed = true; deliveryNote = 'Cloud API timeout'; }
+        }
+        // 2) Custom Webhook / Evolution / Z-API (if configured and not yet sent)
+        if (!directSent && shopRow.whatsapp_webhook_url && /^https?:\/\//i.test(shopRow.whatsapp_webhook_url)) {
+          try {
+            const r = await fetch(shopRow.whatsapp_webhook_url, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ event: `client_msg_${mode}`, client_name: cli.name, phone: fullPhone || cli.phone, message: msgText }),
+              signal: AbortSignal.timeout(6000)
+            });
+            directSent = r.ok;
+            if (!r.ok) { deliveryFailed = true; deliveryNote = `Webhook HTTP ${r.status}`; }
+          } catch { deliveryFailed = true; deliveryNote = 'Webhook timeout'; }
+        }
+        const ts = nowIso();
+        if (deliveryFailed) {
+          db.prepare("INSERT INTO owner_alerts (uid, kind, title, details, read_flag, created_at) VALUES (?, 'security', ?, ?, 0, ?)")
+            .run(uid, `⚠ Falha no envio automático WhatsApp (${cli.name})`, `Não houve confirmação de entrega (${deliveryNote}). Verifique sua API/Webhook em Configurações.`, ts);
+        }
+        const waUrl = fullPhone ? `https://wa.me/${fullPhone}?text=${encodeURIComponent(msgText)}` : '';
+        logAudit(uid, `${user.name || user.email} [${shopRow.shop_access_code || 'GERENTE'}]`, 'CLIENT_MESSAGE', 'client', cid, `Mensagem (${mode}) para ${cli.name} [${directSent ? 'ENTREGUE AUTO' : (deliveryFailed ? 'FALHA API' : 'LINK PRONTO')}]: ${msgText.slice(0, 80)}`);
+        await syncVaultToSupabase();
+        return sendJson(res, 200, {
+          ok: true,
+          direct_sent: directSent,
+          delivery_failed: deliveryFailed,
+          whatsapp_url: waUrl,
+          message: directSent
+            ? `✅ Mensagem enviada e confirmada automaticamente para ${cli.name}!`
+            : (deliveryFailed ? `⚠ A API do WhatsApp falhou (${deliveryNote}) — alerta registrado no sininho. Você pode enviar pelo botão rápido.` : `✅ Mensagem registrada para ${cli.name}! Conecte a API do WhatsApp em Configurações (3 passos) para envio 100% automático.`)
+        });
+      }
+
+      // Barber email change requiring BOTH Manager password AND Barber PIN/password
+      const barberEmailChangeMatch = pathname.match(/^\/api\/barbers\/(\d+)\/change-email$/);
+      if (barberEmailChangeMatch && method === 'PUT') {
+        const bid = Number(barberEmailChangeMatch[1]);
+        const barber = db.prepare('SELECT * FROM barbers WHERE id = ? AND uid = ?').get(bid, uid);
+        if (!barber) return sendJson(res, 404, { error: 'Barbeiro não encontrado.' });
+        const body = await readJsonBody(req);
+        const newEmail = cleanStr(body.new_email || '', 120).trim().toLowerCase();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(newEmail)) return sendJson(res, 400, { error: 'Informe um e-mail válido.' });
+        if (!verifySecret(String(body.manager_password || ''), user.password_hash)) {
+          return sendJson(res, 403, { error: 'Senha do Gerente incorreta.' });
+        }
+        if (!verifySecret(String(body.barber_password || ''), barber.pin_hash)) {
+          return sendJson(res, 403, { error: 'Para alterar o e-mail do barbeiro, é obrigatória também a senha/PIN do próprio barbeiro.' });
+        }
+        db.prepare('UPDATE barbers SET email = ? WHERE id = ? AND uid = ?').run(newEmail, bid, uid);
+        logAudit(uid, `${user.name || user.email}`, 'CHANGE_BARBER_EMAIL', 'barber', bid, `E-mail do barbeiro ${barber.name} alterado para ${newEmail} (confirmado com senha do gerente + senha do barbeiro)`);
+        await syncVaultToSupabase();
+        return sendJson(res, 200, { ok: true, message: `✅ E-mail de ${barber.name} atualizado com dupla confirmação!` });
+      }
+
+      // Manager Undo Partner Edit (restores previous snapshot & logs permanently who made and who undid it)
+      const undoAuditMatch = pathname.match(/^\/api\/audit-logs\/(\d+)\/undo$/);
+      if (undoAuditMatch && method === 'POST') {
+        if (user.partner_id) return sendJson(res, 403, { error: 'Apenas o Gerente Principal pode desfazer edições.' });
+        const aid = Number(undoAuditMatch[1]);
+        const row = db.prepare('SELECT * FROM audit_logs WHERE id = ? AND uid = ?').get(aid, uid);
+        if (!row || !row.prev_snapshot_json) return sendJson(res, 404, { error: 'Registro anterior não disponível para reversão.' });
+        const snap = JSON.parse(row.prev_snapshot_json);
+        if (row.entity_type === 'partner' && snap.id) {
+          db.prepare('UPDATE partners SET name = ?, phone = ?, role = ?, share_pct = ?, permissions_json = ? WHERE id = ? AND uid = ?')
+            .run(snap.name, snap.phone || '', snap.role, Number(snap.share_pct || 0), snap.permissions_json || '{}', snap.id, uid);
+          const shopRow = db.prepare('SELECT shop_access_code FROM shop_settings WHERE uid = ?').get(uid) || {};
+          logAudit(uid, `${user.name || user.email} [${shopRow.shop_access_code || 'GERENTE'}]`, 'UNDO_PARTNER_EDIT', 'partner', snap.id, `Desfez edição feita em ${row.created_at} por ${row.actor} (registro #${aid})`);
+          await syncVaultToSupabase();
+          return sendJson(res, 200, { ok: true, message: '↩ Edição revertida com sucesso e registrada no histórico permanente!' });
+        }
+        return sendJson(res, 400, { error: 'Este tipo de registro não suporta reversão automática.' });
+      }
+
+      if (pathname === '/api/cash/closing-summary' && method === 'GET') {
+        const period = ['day', 'month', 'year'].includes(parsedUrl.searchParams.get('period')) ? parsedUrl.searchParams.get('period') : 'day';
+        const rawDate = cleanStr(parsedUrl.searchParams.get('date') || localDateStr(), 12);
+        const prefix = period === 'year' ? rawDate.slice(0, 4) : (period === 'month' ? rawDate.slice(0, 7) : rawDate.slice(0, 10));
+        const targetDate = prefix;
+        const paidSales = db.prepare(`
+          SELECT s.*, b.name AS barber_name, b.barber_code, c.name AS client_name
+          FROM sales s
+          LEFT JOIN barbers b ON b.id = s.barber_id
+          LEFT JOIN clients c ON c.id = s.client_id
+          WHERE s.uid = ? AND s.payment_status = 'pago' AND COALESCE(s.paid_at, s.created_at) LIKE ?
+          ORDER BY s.id DESC
+        `).all(uid, `${prefix}%`);
+
+        const byMethod = { dinheiro: 0, pix: 0, cartao_debito: 0, cartao_credito: 0, outros: 0 };
+        let dailyPaidSalesCents = 0;
+        let fiadoReceivedTodayCents = 0;
+        const fiadoReceivedItems = [];
+        const crossDayFinalizedItems = [];
+        const byBarberMap = {};
+
+        for (const s of paidSales) {
+          const amt = Number(s.total_cents || 0);
+          const m = VALID_PAY_METHODS.includes(s.payment_method) ? s.payment_method : 'outros';
+          byMethod[m] = (byMethod[m] || 0) + amt;
+          const createdDay = String(s.created_at || '').slice(0, 10);
+          if (createdDay && createdDay !== targetDate) {
+            fiadoReceivedTodayCents += amt;
+            fiadoReceivedItems.push({ id: s.id, client_name: s.client_name || s.client_label || 'Cliente', origin_date: createdDay, amount_cents: amt, method: m });
+            crossDayFinalizedItems.push({ id: s.id, client_name: s.client_name || s.client_label || 'Cliente', origin_date: createdDay, amount_cents: amt, method: m });
+          } else {
+            dailyPaidSalesCents += amt;
+          }
+          const bKey = s.barber_name || 'Barbearia';
+          if (!byBarberMap[bKey]) byBarberMap[bKey] = { barber_name: bKey, count: 0, total_cents: 0 };
+          byBarberMap[bKey].count += 1;
+          byBarberMap[bKey].total_cents += amt;
+        }
+
+        const fiadoNewRows = db.prepare(`
+          SELECT s.id, s.total_cents, s.client_label, c.name AS client_name, s.due_date, s.created_at
+          FROM sales s LEFT JOIN clients c ON c.id = s.client_id
+          WHERE s.uid = ? AND s.payment_status = 'pendente' AND s.created_at LIKE ?
+          ORDER BY s.id DESC
+        `).all(uid, `${prefix}%`);
+        const fiadoNewTodayCents = fiadoNewRows.reduce((acc, r) => acc + Number(r.total_cents || 0), 0);
+
+        const cashRows = db.prepare('SELECT * FROM cash_entries WHERE uid = ? AND created_at LIKE ?').all(uid, `${prefix}%`);
+        const manualInCents = cashRows.filter((e) => e.entry_type === 'entrada').reduce((a, b) => a + Number(b.amount_cents || 0), 0);
+        const manualOutCents = cashRows.filter((e) => e.entry_type === 'saida').reduce((a, b) => a + Number(b.amount_cents || 0), 0);
+
+        const payoutsRows = db.prepare('SELECT amount_cents FROM barber_payouts WHERE uid = ? AND paid_at LIKE ?').all(uid, `${prefix}%`);
+        const payoutsCents = payoutsRows.reduce((a, b) => a + Number(b.amount_cents || 0), 0);
+
+        const unfinalizedRows = db.prepare(`
+          SELECT a.id, a.client_label, a.scheduled_at, a.price_cents, s.name AS service_name, b.name AS barber_name
+          FROM appointments a
+          LEFT JOIN services s ON s.id = a.service_id
+          LEFT JOIN barbers b ON b.id = a.barber_id
+          WHERE a.uid = ? AND a.status IN ('agendado','confirmado','em_execucao') AND a.scheduled_at LIKE ?
+          ORDER BY a.scheduled_at ASC
+        `).all(uid, `${prefix}%`);
+
+        const totalInCents = dailyPaidSalesCents + fiadoReceivedTodayCents + manualInCents;
+        const totalOutCents = manualOutCents + payoutsCents;
+        const netCashCents = totalInCents - totalOutCents;
+
+        const existingClose = db.prepare('SELECT * FROM cash_closings WHERE uid = ? AND closing_date = ?').get(uid, targetDate);
+        const yDate = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+        const ySalesCnt = db.prepare("SELECT COUNT(*) AS c FROM sales WHERE uid = ? AND substr(created_at, 1, 10) = ?").get(uid, yDate).c;
+        const yClosed = db.prepare('SELECT id FROM cash_closings WHERE uid = ? AND closing_date = ?').get(uid, yDate);
+        const autoCfg = db.prepare('SELECT auto_cash_close, auto_cash_close_period, auto_cash_close_day FROM shop_settings WHERE uid = ?').get(uid) || {};
+
+        return sendJson(res, 200, {
+          ok: true,
+          period,
+          date: targetDate,
+          auto_config: {
+            enabled: Number(autoCfg.auto_cash_close) === 1,
+            period: autoCfg.auto_cash_close_period || 'day',
+            day_of_month: Number(autoCfg.auto_cash_close_day || 1)
+          },
+          summary: {
+            sales_count: paidSales.length,
+            daily_paid_sales_cents: dailyPaidSalesCents,
+            fiado_received_today_cents: fiadoReceivedTodayCents,
+            fiado_received_items: fiadoReceivedItems,
+            fiado_new_today_cents: fiadoNewTodayCents,
+            fiado_new_items: fiadoNewRows,
+            manual_in_cents: manualInCents,
+            manual_out_cents: manualOutCents,
+            payouts_cents: payoutsCents,
+            total_in_cents: totalInCents,
+            total_out_cents: totalOutCents,
+            net_cash_cents: netCashCents,
+            by_method: byMethod,
+            by_barber: Object.values(byBarberMap),
+            unfinalized_items: unfinalizedRows,
+            cross_day_finalized_items: crossDayFinalizedItems,
+            already_closed: Boolean(existingClose),
+            closed_at: existingClose ? existingClose.created_at : null,
+            closed_by: existingClose ? `${existingClose.closed_by_name} (${existingClose.closed_by_code})` : null,
+            unclosed_yesterday: Boolean(ySalesCnt > 0 && !yClosed),
+            yesterday_date: yDate
+          }
+        });
+      }
+
+      if (pathname === '/api/cash/close' && method === 'POST') {
+        const body = await readJsonBody(req);
+        const targetDate = cleanStr(body.date || localDateStr(), 12);
+        const shopRow = db.prepare('SELECT shop_access_code FROM shop_settings WHERE uid = ?').get(uid) || {};
+        const actorCode = user.partner_id ? `EQP-${String(user.partner_id).padStart(4, '0')}` : (shopRow.shop_access_code || 'GERENTE');
+        const ts = nowIso();
+        db.prepare(`
+          INSERT INTO cash_closings (uid, closing_date, summary_json, closed_by_name, closed_by_code, auto_closed, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(uid, closing_date) DO UPDATE SET summary_json = EXCLUDED.summary_json, closed_by_name = EXCLUDED.closed_by_name, closed_by_code = EXCLUDED.closed_by_code, created_at = EXCLUDED.created_at
+        `).run(uid, targetDate, JSON.stringify(body.summary || {}).slice(0, 12000), user.name || 'Gerente', actorCode, body.auto_closed ? 1 : 0, ts);
+        logAudit(uid, `${user.name || user.email} [${actorCode}]`, 'CASH_CLOSE', 'cash', 0, `Fechamento de caixa do dia ${targetDate} confirmado (efetivado por sessão/senha)`);
+        await syncVaultToSupabase();
+        return sendJson(res, 200, { ok: true, message: `✅ Fechamento de caixa de ${targetDate.split('-').reverse().join('/')} salvo e registrado no histórico permanente!` });
+      }
+
+      // --- PERMANENT NON-DELETABLE AUDIT LOGS (Categorized + Self-Account Visibility) ---
+      if (pathname === '/api/audit-logs' && method === 'GET') {
+        const cat = cleanStr(parsedUrl.searchParams.get('category') || 'all', 20).toLowerCase();
+        const isOwner = !user.partner_id;
+        const canSeeAll = isOwner || Boolean(user.permissions && user.permissions.audit_log_view);
+        let rows = db.prepare('SELECT * FROM audit_logs WHERE uid = ? ORDER BY id DESC LIMIT 200').all(uid);
+        if (!canSeeAll) {
+          const myEmail = String(user.email || '').toLowerCase();
+          const myName = String(user.name || '').toLowerCase();
+          rows = rows.filter((r) => String(r.details || '').toLowerCase().includes(myEmail) || String(r.details || '').toLowerCase().includes(myName) || String(r.actor || '').toLowerCase().includes(myEmail));
+        }
+        const classify = (r) => {
+          const act = String(r.action || '').toUpperCase();
+          if (/CASH|PAYOUT|SALE|FINANC|REFUND|CLOSE/.test(act)) return 'finance';
+          if (/PIN|PASSWORD|PWD|RECOVER|RESET|LOGIN|REVOKE|EMAIL/.test(act)) return 'security';
+          return 'records';
+        };
+        const enriched = rows.map((r) => ({ ...r, category: classify(r) }));
+        const filtered = cat === 'all' ? enriched : enriched.filter((r) => r.category === cat);
+        return sendJson(res, 200, { ok: true, can_see_all: canSeeAll, logs: filtered });
+      }
+
+      const partnerEditMatch = pathname.match(/^\/api\/partners\/(\d+)$/);
+      if (partnerEditMatch && method === 'PUT') {
+        const pid = Number(partnerEditMatch[1]);
+        const curP = db.prepare('SELECT * FROM partners WHERE id = ? AND uid = ? AND active = 1').get(pid, uid);
+        if (!curP) return sendJson(res, 404, { error: 'Sócio/Subgerente não encontrado.' });
+        const body = await readJsonBody(req);
+        const name = cleanStr(body.name || curP.name, 80);
+        const phone = cleanStr(body.phone ?? curP.phone, 30);
+        const role = ['gerente', 'subgerente_local', 'subgerente_geral', 'socio', 'socio_gerente', 'caixa'].includes(body.role) ? body.role : curP.role;
+        const sharePct = body.share_pct !== undefined ? Math.max(0, Math.min(100, Number(body.share_pct) || 0)) : curP.share_pct;
+        let curPerms = {};
+        try { curPerms = JSON.parse(curP.permissions_json || '{}'); } catch {}
+        const nextPerms = {
+          ...curPerms,
+          ...(body.permissions || {}),
+          audit_log_view: Boolean(body.permissions?.audit_log_view ?? curPerms.audit_log_view)
+        };
+        const prevSnap = JSON.stringify({
+          id: curP.id,
+          name: curP.name,
+          phone: curP.phone || '',
+          role: curP.role,
+          share_pct: Number(curP.share_pct || 0),
+          permissions_json: curP.permissions_json || '{}'
+        });
+        db.prepare('UPDATE partners SET name = ?, phone = ?, role = ?, share_pct = ?, permissions_json = ? WHERE id = ? AND uid = ?')
+          .run(name, phone, role, sharePct, JSON.stringify(nextPerms), pid, uid);
+        const shopRow = db.prepare('SELECT shop_access_code FROM shop_settings WHERE uid = ?').get(uid) || {};
+        db.prepare('INSERT INTO audit_logs (uid, actor, action, entity_type, entity_id, details, prev_snapshot_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+          .run(uid, `${user.name || user.email} [${shopRow.shop_access_code || 'GERENTE'}]`, 'UPDATE_PARTNER', 'partner', pid, `Cadastro de ${name} (${curP.email}) editado (cargo: ${role}, efetivado por sessão/senha)`, prevSnap, nowIso());
+        await syncVaultToSupabase();
+        return sendJson(res, 200, { ok: true, message: '✅ Dados do sócio/subgerente atualizados (código único mantido inalterado).' });
+      }
+
+      const partnerResendCodeMatch = pathname.match(/^\/api\/partners\/(\d+)\/resend-code$/);
+      if (partnerResendCodeMatch && method === 'POST') {
+        const pid = Number(partnerResendCodeMatch[1]);
+        const partner = db.prepare('SELECT * FROM partners WHERE id = ? AND uid = ? AND active = 1').get(pid, uid);
+        if (!partner) return sendJson(res, 404, { error: 'Sócio/Subgerente não encontrado.' });
+        const body = await readJsonBody(req);
+        const viaEmail = body.via_email !== false;
+        const prefix = String(partner.role || '').startsWith('subgerente') ? 'SUB' : (partner.role === 'caixa' ? 'CXA' : 'SOC');
+        const permanentCode = `${prefix}-${String(partner.id).padStart(4, '0')}`;
+        const shopRow = db.prepare('SELECT shop_name, shop_access_code FROM shop_settings WHERE uid = ?').get(uid) || {};
+        let emailSent = false;
+        if (viaEmail && partner.email) {
+          const proto = String(req.headers['x-forwarded-proto'] || (process.env.VERCEL === '1' ? 'https' : 'http')).split(',')[0].trim();
+          const hostHdr = String(req.headers['x-forwarded-host'] || req.headers.host || 'ultrabarber-oficial.vercel.app').split(',')[0].trim();
+          const mailRes = await sendWelcomeVerificationEmail(partner.email, partner.name, shopRow.shop_name || user.shop_name, permanentCode, `${proto}://${hostHdr}/`);
+          emailSent = Boolean(mailRes.ok);
+        }
+        const digits = String(partner.phone || '').replace(/\D/g, '');
+        const waMsg = `Olá ${partner.name}! Reenviando seu Código Único permanente de acesso na *${shopRow.shop_name || user.shop_name}*: *${permanentCode}* (use junto com seu e-mail ${partner.email} e sua senha pessoal).`;
+        const waUrl = digits.length >= 10 ? `https://wa.me/${digits.startsWith('55') ? digits : '55' + digits}?text=${encodeURIComponent(waMsg)}` : '';
+        logAudit(uid, `${user.name || user.email} [${shopRow.shop_access_code || 'GERENTE'}]`, 'RESEND_PARTNER_CODE', 'partner', pid, `Código permanente ${permanentCode} reenviado para ${partner.name} (${partner.email})`);
+        return sendJson(res, 200, { ok: true, permanent_code: permanentCode, email_sent: emailSent, whatsapp_url: waUrl, message: `Código permanente (${permanentCode}) pronto para envio!` });
+      }
+
       if (pathname === '/api/partners' && method === 'GET') {
         const shopRow = db.prepare('SELECT shop_access_code FROM shop_settings WHERE uid = ?').get(uid) || {};
         const rows = db.prepare('SELECT id, name, email, phone, role, permissions_json, share_pct, unit_id, pwd_reset_requested_at, active, created_at FROM partners WHERE uid = ? AND active = 1 ORDER BY id DESC').all(uid);
@@ -5084,7 +5766,13 @@ function expireStaleExclusiveAppointments(uid) {
     return sendJson(res, 405, { error: 'METHOD_NOT_ALLOWED' });
   } catch (err) {
     const status = err && err.status ? err.status : 500;
-    return sendJson(res, status, { error: err.message || 'INTERNAL_SERVER_ERROR' });
+    const rawMsg = String((err && err.message) || 'INTERNAL_SERVER_ERROR');
+    if (/NOT NULL constraint failed|FOREIGN KEY constraint failed|SQLITE_CONSTRAINT/i.test(rawMsg)) {
+      return sendJson(res, 400, {
+        error: 'Faltam dados obrigatórios para concluir esta ação. Verifique se o nome do cliente, o profissional e o horário estão preenchidos corretamente e tente novamente.'
+      });
+    }
+    return sendJson(res, status, { error: rawMsg });
   }
 });
 

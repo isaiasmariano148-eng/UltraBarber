@@ -1,0 +1,10 @@
+const fs = require('node:fs');
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const source = fs.readFileSync(__dirname + '/server.cjs', 'utf8');
+const helper = source.match(/^function escapeHtml\(value\) \{[\s\S]*?^\}/m);
+assert.ok(helper, 'Missing HTML escaping helper');
+const escapeHtml = vm.runInNewContext(helper[0] + '\n escapeHtml');
+assert.equal(escapeHtml('A & B <tag> "quoted"'), 'A &amp; B &lt;tag&gt; &quot;quoted&quot;');
+assert.equal(escapeHtml(null), '');
+console.log('PASS HTML escaping helper');

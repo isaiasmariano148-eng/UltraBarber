@@ -15,15 +15,156 @@
     toastTimer = setTimeout(() => el.classList.add('hidden'), 4000);
   }
 
-  async function api(url, opts = {}) {
-    const res = await fetch(url, {
-      credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
-      ...opts
+  // V7.10.0: Offline-First Salon Authority Policy
+  // - External clients (/agendar) CANNOT book offline (shown phone + WhatsApp button).
+  // - Salon (Sede & Filiais) CAN book, finish services, run cash in/out/closing & edit clients offline!
+  // - On reconnect: Sync-First barrier flushes offline queue BEFORE unlocking new writes; chronological order with Sede final authority on rare same-record conflict.
+  const OFFLINE_BLOCKED_BOOKING_RE = /^\/api\/public\/book(\?|$)/i;
+  const OFFLINE_QUEUEABLE_WRITE_RE = /^\/api\/(appointments|cash|payouts|clients|sales|blocks)/i;
+  let _ubSyncBarrierActive = false;
+
+  function _localTimeHHMM() {
+    const d = new Date();
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  }
+
+  function enqueueOfflineMutationV79(url, opts) {
+    const q = JSON.parse(localStorage.getItem('ub_offline_queue') || '[]');
+    let parsedBody = {};
+    try { parsedBody = typeof opts.body === 'string' ? JSON.parse(opts.body) : (opts.body || {}); } catch {}
+    const recordedAt = new Date().toISOString();
+    const localTime = _localTimeHHMM();
+    const idemKey = `ub_off_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+    const isBranchView = Boolean(state?.activeBranchId || document.body.classList.contains('is-branch-mode'));
+    const originScope = isBranchView ? 'filial' : 'sede';
+    if (parsedBody && typeof parsedBody === 'object' && !Array.isArray(parsedBody)) {
+      parsedBody.offline_meta = {
+        recorded_at: recordedAt,
+        recorded_local_time: localTime,
+        idempotency_key: idemKey,
+        origin_scope: originScope,
+        conflict_rule: 'chronological_then_sede_final',
+        delay_notice: `Registrado offline (${originScope}) às ${localTime}; sincronizado após reconexão.`
+      };
+    }
+    q.push({
+      id: idemKey,
+      path: url,
+      method: (opts.method || 'POST').toUpperCase(),
+      body: parsedBody,
+      recorded_at: recordedAt,
+      recorded_local_time: localTime,
+      origin_scope: originScope
     });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || `Erro HTTP ${res.status}`);
-    return data;
+    // Sort queue: chronological order, with Sede final validation on identical timestamps
+    q.sort((a, b) => String(a.recorded_at || '').localeCompare(String(b.recorded_at || '')) || (a.origin_scope === 'sede' ? 1 : -1));
+    localStorage.setItem('ub_offline_queue', JSON.stringify(q));
+    // Optimistically reflect new salon booking / completion / cash / client edit in local UI state immediately while offline
+    if (/^\/api\/appointments(\?|$)/i.test(url) && (opts.method || 'POST').toUpperCase() === 'POST' && Array.isArray(state?.appointments)) {
+      const optAppt = {
+        id: `offline_${Date.now()}`,
+        barber_id: Number(parsedBody.barber_id || 0),
+        service_id: Number(parsedBody.service_id || 0),
+        client_name: parsedBody.client_label || parsedBody.client_name || 'Cliente Balcão (Offline)',
+        scheduled_at: parsedBody.scheduled_at || recordedAt,
+        status: 'scheduled',
+        notes: `${parsedBody.notes || ''} [⏳ Offline ${localTime}]`.trim(),
+        _offline_pending: true
+      };
+      state.appointments.push(optAppt);
+      if (Array.isArray(state.allAppointments)) state.allAppointments.push(optAppt);
+    } else if (/^\/api\/appointments\/([^/]+)\/(complete|finish|mark-done)/i.test(url) && Array.isArray(state?.appointments)) {
+      const mId = url.match(/^\/api\/appointments\/([^/]+)\//i)?.[1];
+      state.appointments.forEach((a) => {
+        if (String(a.id) === String(mId)) { a.status = 'completed'; a._offline_pending = true; }
+      });
+    } else if (/^\/api\/cash(\?|$)/i.test(url) && (opts.method || 'POST').toUpperCase() === 'POST' && Array.isArray(state?.cash)) {
+      state.cash.unshift({
+        id: `offline_cash_${Date.now()}`,
+        type: parsedBody.type || 'in',
+        amount_cents: Number(parsedBody.amount_cents || 0),
+        description: `${parsedBody.description || 'Movimentação Caixa'} [⏳ Offline ${localTime}]`,
+        created_at: recordedAt,
+        _offline_pending: true
+      });
+    }
+    updateOfflineBannerV79();
+    showToast(`⏳ Salvo localmente às ${localTime} (${originScope.toUpperCase()}) — será sincronizado automaticamente ao reconectar (pendentes: ${q.length}).`);
+    return { ok: true, offline_queued: true, recorded_at: recordedAt, recorded_local_time: localTime, origin_scope: originScope, idempotency_key: idemKey };
+  }
+
+  function updateOfflineBannerV79() {
+    let banner = $('ubOfflinePolicyBanner');
+    const isOff = typeof navigator !== 'undefined' && navigator.onLine === false;
+    let pendingCount = 0;
+    try { pendingCount = JSON.parse(localStorage.getItem('ub_offline_queue') || '[]').length; } catch {}
+    if (!isOff && pendingCount === 0 && !_ubSyncBarrierActive) {
+      if (banner) banner.classList.add('hidden');
+      document.body.classList.remove('ub-is-offline');
+      return;
+    }
+    if (!banner) {
+      banner = document.createElement('div');
+      banner.id = 'ubOfflinePolicyBanner';
+      banner.setAttribute('role', 'status');
+      banner.style.cssText = 'position:sticky;top:0;z-index:9400;padding:8px 14px;font-size:0.82rem;font-weight:700;text-align:center;background:linear-gradient(90deg,#78350f,#92400e);color:#fef3c7;border-bottom:1px solid #f59e0b;';
+      document.body.prepend(banner);
+    }
+    banner.classList.remove('hidden');
+    if (isOff) {
+      document.body.classList.add('ub-is-offline');
+      banner.textContent = `📡 Modo Offline (Barbearia ativa) — Agenda externa pausada para clientes; você pode marcar no balcão, finalizar serviços, usar Caixa e Clientes normalmente (${pendingCount} pendente(s) para sincronizar).`;
+    } else if (_ubSyncBarrierActive || pendingCount > 0) {
+      document.body.classList.remove('ub-is-offline');
+      banner.textContent = `🔄 Conexão restabelecida — sincronizando ${pendingCount} operação(ões) offline com Sede/Filiais (aguarde alguns instantes antes de novas edições)...`;
+    }
+  }
+
+  async function api(url, opts = {}) {
+    const method = String(opts.method || 'GET').toUpperCase();
+    const isWrite = method !== 'GET' && method !== 'HEAD';
+    const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+
+    if (_ubSyncBarrierActive && isWrite && !opts._bypassSyncBarrier) {
+      const waitMsg = '🔄 Sincronizando alterações offline com a Sede/Filiais... aguarde 2 segundos e tente novamente.';
+      showToast(waitMsg);
+      throw new Error(waitMsg);
+    }
+
+    if (isOffline && isWrite) {
+      if (OFFLINE_BLOCKED_BOOKING_RE.test(url)) {
+        const msg = '📡 Offline — aguarde a conexão e tente daqui a alguns instantes.';
+        showToast(msg);
+        throw new Error(msg);
+      }
+      if (OFFLINE_QUEUEABLE_WRITE_RE.test(url)) {
+        return enqueueOfflineMutationV79(url, opts);
+      }
+    }
+
+    try {
+      const res = await fetch(url, {
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
+        ...opts
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `Erro HTTP ${res.status}`);
+      return data;
+    } catch (err) {
+      const isNetErr = err && (err.name === 'TypeError' || /failed to fetch|network/i.test(String(err.message || '')));
+      if (isNetErr && isWrite) {
+        if (OFFLINE_BLOCKED_BOOKING_RE.test(url)) {
+          const msg = '📡 Offline — aguarde a conexão e tente daqui a alguns instantes.';
+          showToast(msg);
+          throw new Error(msg);
+        }
+        if (OFFLINE_QUEUEABLE_WRITE_RE.test(url)) {
+          return enqueueOfflineMutationV79(url, opts);
+        }
+      }
+      throw err;
+    }
   }
 
   const state = {
@@ -388,7 +529,7 @@
   function renderCart() {
     const el = $('cartItemsList');
     if (!state.cart.length) {
-      el.innerHTML = '<div class="muted">Clique nos serviços ou produtos ao lado para montar a comanda.</div>';
+      el.innerHTML = '<div style="color:#fde68a;background:rgba(16,185,129,0.16);border:1px solid rgba(16,185,129,0.5);border-radius:10px;padding:8px 11px;font-size:0.82rem;font-weight:700;">✨ Escolha os serviços ou produtos acima para incluir no atendimento e o dia e horário abaixo.</div>';
       $('cartTotalDisplay').textContent = 'R$ 0,00';
       return;
     }
@@ -589,32 +730,85 @@
     if (btn) btn.setAttribute('aria-pressed', willShow ? 'true' : 'false');
   });
 
+  let agendaViewMode = 'upcoming';
   function renderAppointments() {
-    const sorted = [...(state.appointments || [])].sort(
-      (a, b) => String(a.scheduled_at || '').localeCompare(String(b.scheduled_at || '')) || (Number(a.id) - Number(b.id))
+    const todayIso = getTodayLocalIso();
+    const raw = [...(state.appointments || [])];
+    const filtered = raw.filter((a) => {
+      if (agendaViewMode === 'history') {
+        return a.status === 'concluido';
+      }
+      return (a.status === 'agendado' || a.status === 'confirmado' || a.status === 'em_execucao') && String(a.scheduled_at || '').slice(0, 10) >= todayIso;
+    });
+    const sorted = filtered.sort((a, b) =>
+      agendaViewMode === 'history'
+        ? String(b.scheduled_at || '').localeCompare(String(a.scheduled_at || ''))
+        : String(a.scheduled_at || '').localeCompare(String(b.scheduled_at || '')) || (Number(a.id) - Number(b.id))
     );
     $('appointmentsList').innerHTML = sorted.length
       ? sorted.map((a) => {
-          const isOpen = (a.status === 'agendado' || a.status === 'confirmado' || a.status === 'em_execucao');
           const exBadge = a.is_exclusive ? '<span class="badge badge-gold" style="margin-right:6px;">★ EXCLUSIVO</span>' : '';
-          const statusTag = a.status === 'em_execucao' ? '<span class="badge badge-ok" style="margin-right:6px;">⚡ EM EXECUÇÃO</span>' : '';
-          const actions = isOpen
-            ? `<button class="btn btn-sm btn-ok" data-complete="${a.id}" type="button">✓ Concluir</button>
-               ${a.whatsapp_url ? `<a class="btn btn-sm" href="${esc(a.whatsapp_url)}" target="_blank" rel="noopener">WhatsApp Cliente</a>` : ''}
-               ${a.owner_alert_url ? `<a class="btn btn-sm" href="${esc(a.owner_alert_url)}" target="_blank" rel="noopener">Alertar Dono</a>` : ''}
+          const statusTag = a.status === 'em_execucao'
+            ? '<span class="badge badge-ok" style="margin-right:6px;">⚡ EM EXECUÇÃO</span>'
+            : (a.cancel_requested_at ? '<span class="badge" style="margin-right:6px;background:rgba(245,158,11,0.2);color:#fde68a;">📢 Cancel. solicitado</span>' : '');
+          const ratingHtml = a.client_rating
+            ? `<div class="muted" style="font-size:0.78rem;color:#fde68a;margin-top:3px;">${'⭐'.repeat(Number(a.client_rating))} (${a.client_confirmed_executed === 0 ? 'Não executado' : 'Executado'})${a.client_review_comment ? ' — "' + esc(a.client_review_comment) + '"' : ''}</div>`
+            : '';
+          const actions = agendaViewMode === 'upcoming'
+            ? `${a.whatsapp_url ? `<a class="btn btn-sm" href="${esc(a.whatsapp_url)}" target="_blank" rel="noopener" style="border-color:rgba(16,185,129,0.5);color:#6ee7b7;">💬 WhatsApp</a>` : ''}
                <button class="btn btn-sm btn-danger" data-cancel="${a.id}" type="button">Cancelar</button>`
-            : `<span class="badge ${a.status === 'concluido' ? 'badge-ok' : 'badge-danger'}">${esc(a.status.toUpperCase())}</span>`;
+            : `<span class="badge badge-ok">FINALIZADO</span>`;
           return `
             <div class="list-item">
               <div class="item-main">
                 <div class="item-title">${exBadge}${statusTag}${esc(a.scheduled_at.replace('T', ' '))} · ${esc(a.client_name)} — ${esc(a.service_name)}</div>
                 <div class="item-meta">Barbeiro [${esc(a.barber_code)}] ${esc(a.barber_name)} · ${fmtMoney(a.price_cents)} ${a.notes ? '· ' + esc(a.notes) : ''}</div>
+                ${ratingHtml}
               </div>
               <div class="item-actions">${actions}</div>
             </div>`;
         }).join('')
-      : '<div class="muted">Nenhum agendamento encontrado.</div>';
+      : `<div class="muted">${agendaViewMode === 'history' ? 'Nenhum atendimento finalizado encontrado neste filtro.' : 'Nenhum atendimento próximo agendado.'}</div>`;
   }
+  $('btnAgendaModeUpcoming')?.addEventListener('click', () => {
+    agendaViewMode = 'upcoming';
+    $('btnAgendaModeUpcoming')?.classList.add('btn-primary');
+    $('btnAgendaModeHistory')?.classList.remove('btn-primary');
+    renderAppointments();
+  });
+  $('btnAgendaModeHistory')?.addEventListener('click', () => {
+    agendaViewMode = 'history';
+    $('btnAgendaModeHistory')?.classList.add('btn-primary');
+    $('btnAgendaModeUpcoming')?.classList.remove('btn-primary');
+    renderAppointments();
+  });
+  $('btnOpenMassCancelModal')?.addEventListener('click', () => {
+    $('massCancelErr')?.classList.add('hidden');
+    if ($('massCancelPassword')) $('massCancelPassword').value = '';
+    $('massCancelRequestModal')?.classList.remove('hidden');
+  });
+  $('btnCloseMassCancel')?.addEventListener('click', () => $('massCancelRequestModal')?.classList.add('hidden'));
+  $('massCancelRequestForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errEl = $('massCancelErr');
+    errEl?.classList.add('hidden');
+    try {
+      const r = await api('/api/appointments/request-cancel-all', {
+        method: 'POST',
+        body: JSON.stringify({
+          scope: $('massCancelScope')?.value || 'today',
+          reason: $('massCancelReason')?.value || '',
+          access_code: ($('massCancelAccessCode')?.value || '').trim().toUpperCase(),
+          password: $('massCancelPassword')?.value || ''
+        })
+      });
+      $('massCancelRequestModal')?.classList.add('hidden');
+      showToast(r.message || '📢 Solicitação enviada aos clientes!');
+      await refreshAll();
+    } catch (err) {
+      if (errEl) { errEl.textContent = err.message || 'Erro ao enviar solicitação.'; errEl.classList.remove('hidden'); }
+    }
+  });
 
   function renderBlocks() {
     $('blocksList').innerHTML = state.blocks.length
@@ -733,9 +927,23 @@
   }
 
   function renderStock() {
+    const isFreeExpired = Boolean(state.license && String(state.license.plan || '').toLowerCase() === 'free' && !state.license.in_trial);
     $('stockList').innerHTML = state.stock.length
-      ? state.stock.map((it) => {
+      ? state.stock.map((it, idx) => {
           const low = it.qty <= it.min_qty;
+          const lockedByPlan = isFreeExpired && idx >= 5;
+          if (lockedByPlan) {
+            return `
+            <div class="list-item" style="opacity:0.65;border-style:dashed;border-color:rgba(245,158,11,0.45);" title="Contrate um plano para desbloquear recursos">
+              <div class="item-main">
+                <div class="item-title">🔒 ${esc(it.name)} <span class="badge badge-warn">Bloqueado (Free)</span></div>
+                <div class="item-meta">Contrate um plano para desbloquear recursos extras · Qtd atual preservada: <strong>${it.qty}</strong></div>
+              </div>
+              <div class="item-actions">
+                <button class="btn btn-sm btn-primary" data-unlock-plan-tab="1" type="button" title="Contrate um plano para desbloquear recursos">🔓 Planos</button>
+              </div>
+            </div>`;
+          }
           return `
             <div class="list-item">
               <div class="item-main">
@@ -751,6 +959,12 @@
             </div>`;
         }).join('')
       : '<div class="muted">Nenhum produto cadastrado no estoque.</div>';
+    $('stockList').querySelectorAll('[data-unlock-plan-tab]').forEach((b) => {
+      b.addEventListener('click', () => {
+        showToast('Contrate um plano para desbloquear recursos e gerenciar produtos ilimitados!');
+        document.querySelector('.tab[data-tab="planos"]')?.click();
+      });
+    });
   }
 
   function renderPlans() {
@@ -834,6 +1048,8 @@
     $('setPixCity').value = state.settings.pix_city || 'BRASIL';
     $('setOwnerWa').value = state.settings.owner_whatsapp || '';
     $('setWaWebhook').value = state.settings.whatsapp_webhook_url || '';
+    if ($('setWaCloudToken')) $('setWaCloudToken').value = state.settings.whatsapp_cloud_token || '';
+    if ($('setWaPhoneId')) $('setWaPhoneId').value = state.settings.whatsapp_phone_id || '';
   }
 
   $('setLogoFile').addEventListener('change', (e) => {
@@ -845,63 +1061,143 @@
     reader.readAsDataURL(file);
   });
 
-  // --- Data Loader ---
+  // --- Data Loader (Deduplicated Single-Call Bootstrap — 12x fewer requests!) ---
+  let _refreshInFlightV75 = null;
   async function refreshAll() {
-    const dateParam = $('filterDate').value ? `date=${encodeURIComponent($('filterDate').value)}` : '';
-    const barberParam = $('filterBarber').value ? `barber_id=${encodeURIComponent($('filterBarber').value)}` : '';
-    const qAppt = [dateParam, barberParam].filter(Boolean).join('&');
+    if (_refreshInFlightV75) return _refreshInFlightV75;
+    _refreshInFlightV75 = (async () => {
+      const dateParam = $('filterDate').value ? `date=${encodeURIComponent($('filterDate').value)}` : '';
+      const barberParam = $('filterBarber').value ? `barber_id=${encodeURIComponent($('filterBarber').value)}` : '';
+      const clientQ = $('clientSearch').value ? `q=${encodeURIComponent($('clientSearch').value)}` : '';
+      const qBoot = [dateParam, barberParam, clientQ].filter(Boolean).join('&');
 
-    const [dash, barbers, services, clients, appts, allApptsRes, blocks, sales, cash, payouts, stock, plansRes] = await Promise.all([
-      api('/api/dashboard'),
-      api('/api/barbers'),
-      api('/api/services'),
-      api(`/api/clients${$('clientSearch').value ? '?q=' + encodeURIComponent($('clientSearch').value) : ''}`),
-      api(`/api/appointments${qAppt ? '?' + qAppt : ''}`),
-      qAppt ? api('/api/appointments') : Promise.resolve(null),
-      api('/api/blocks'),
-      api('/api/sales'),
-      api('/api/cash'),
-      api('/api/payouts'),
-      api('/api/inventory'),
-      api('/api/plans')
-    ]);
+      let dash;
+      const offlineModeNow = typeof navigator !== 'undefined' && navigator.onLine === false;
+      try {
+        if (offlineModeNow) throw new Error('OFFLINE_LOCAL_SNAPSHOT');
+        const boot = await api(`/api/bootstrap${qBoot ? '?' + qBoot : ''}`);
+        dash = boot.dashboard;
+        state.license = dash.license;
+        state.barbers = boot.barbers || [];
+        state.services = boot.services || [];
+        state.clients = boot.clients || [];
+        state.cancelDebts = boot.cancel_debts || [];
+        state.appointments = boot.appointments || [];
+        state.allAppointments = boot.all_appointments || boot.appointments || [];
+        state.blocks = boot.blocks || [];
+        state.sales = boot.sales || [];
+        state.cash = boot.cash || [];
+        state.payouts = boot.payouts || [];
+        state.stock = boot.stock || [];
+        state.plans = boot.plans || [];
+        try {
+          localStorage.setItem('ub_offline_snapshot', JSON.stringify({
+            saved_at: new Date().toISOString(),
+            dashboard: dash,
+            barbers: state.barbers,
+            services: state.services,
+            clients: state.clients,
+            cancel_debts: state.cancelDebts,
+            appointments: state.appointments,
+            all_appointments: state.allAppointments,
+            blocks: state.blocks,
+            sales: state.sales,
+            cash: state.cash,
+            payouts: state.payouts,
+            stock: state.stock,
+            plans: state.plans
+          }));
+        } catch {}
+      } catch {
+        if (offlineModeNow) {
+          try {
+            const snap = JSON.parse(localStorage.getItem('ub_offline_snapshot') || 'null');
+            if (snap && snap.dashboard) {
+              dash = snap.dashboard;
+              if (!state.appointments.length && Array.isArray(snap.appointments)) state.appointments = snap.appointments;
+              if (!state.allAppointments?.length && Array.isArray(snap.all_appointments)) state.allAppointments = snap.all_appointments;
+              if (!state.barbers.length && Array.isArray(snap.barbers)) state.barbers = snap.barbers;
+              if (!state.services.length && Array.isArray(snap.services)) state.services = snap.services;
+              if (!state.clients.length && Array.isArray(snap.clients)) state.clients = snap.clients;
+              if (!state.cash.length && Array.isArray(snap.cash)) state.cash = snap.cash;
+              if (!state.blocks.length && Array.isArray(snap.blocks)) state.blocks = snap.blocks;
+              if (!state.stock.length && Array.isArray(snap.stock)) state.stock = snap.stock;
+              if (!state.plans.length && Array.isArray(snap.plans)) state.plans = snap.plans;
+              state.license = dash.license || state.license;
+            }
+          } catch {}
+        }
+        if (!dash) {
+          try {
+            const qAppt = [dateParam, barberParam].filter(Boolean).join('&');
+            const [dRes, barbers, services, clients, appts, allApptsRes, blocks, sales, cash, payouts, stock, plansRes] = await Promise.all([
+              api('/api/dashboard'),
+              api('/api/barbers'),
+              api('/api/services'),
+              api(`/api/clients${clientQ ? '?' + clientQ : ''}`),
+              api(`/api/appointments${qAppt ? '?' + qAppt : ''}`),
+              qAppt ? api('/api/appointments') : Promise.resolve(null),
+              api('/api/blocks'),
+              api('/api/sales'),
+              api('/api/cash'),
+              api('/api/payouts'),
+              api('/api/inventory'),
+              api('/api/plans')
+            ]);
+            dash = dRes;
+            state.license = dash.license;
+            state.barbers = barbers.barbers;
+            state.services = services.services;
+            state.clients = clients.clients;
+            state.cancelDebts = clients.cancel_debts || [];
+            state.appointments = appts.appointments;
+            state.allAppointments = allApptsRes ? allApptsRes.appointments : appts.appointments;
+            state.blocks = blocks.blocks;
+            state.sales = sales.sales;
+            state.cash = cash.entries;
+            state.payouts = payouts.payouts;
+            state.stock = stock.items;
+            state.plans = plansRes.plans;
+          } catch {
+            // Network down fallback: build lightweight dashboard metrics from in-memory / cached state so UI stays usable offline
+            dash = {
+              license: state.license || { effective_plan: 'free', status: 'offline' },
+              appointments_today: (state.appointments || []).length,
+              appointments_completed_today: (state.appointments || []).filter((a) => a.status === 'completed').length,
+              cash_today: { in_cents: 0, net_cents: 0 },
+              cash_month: { in_cents: 0 },
+              pending_sales: { total_cents: 0 },
+              total_clients: (state.clients || []).length,
+              low_stock_count: 0
+            };
+          }
+        }
+      }
 
-    state.license = dash.license;
-    state.barbers = barbers.barbers;
-    state.services = services.services;
-    state.clients = clients.clients;
-    state.cancelDebts = clients.cancel_debts || [];
-    state.appointments = appts.appointments;
-    state.allAppointments = allApptsRes ? allApptsRes.appointments : appts.appointments;
-    state.blocks = blocks.blocks;
-    state.sales = sales.sales;
-    state.cash = cash.entries;
-    state.payouts = payouts.payouts;
-    state.stock = stock.items;
-    state.plans = plansRes.plans;
+      $('kpiAppts').textContent = dash.appointments_today;
+      $('kpiApptsSub').textContent = `${dash.appointments_completed_today} concluídos hoje`;
+      $('kpiCashToday').textContent = fmtMoney(dash.cash_today.in_cents);
+      $('kpiCashTodaySub').textContent = `Líquido: ${fmtMoney(dash.cash_today.net_cents)}`;
+      $('kpiCashMonth').textContent = fmtMoney(dash.cash_month.in_cents);
+      $('kpiPendingSales').textContent = `Pendentes (Fiado): ${fmtMoney(dash.pending_sales.total_cents)}`;
+      $('kpiClients').textContent = dash.total_clients;
+      $('kpiStockAlert').textContent = dash.low_stock_count > 0 ? `⚠ ${dash.low_stock_count} baixo(s)` : 'Estoque OK';
 
-    $('kpiAppts').textContent = dash.appointments_today;
-    $('kpiApptsSub').textContent = `${dash.appointments_completed_today} concluídos hoje`;
-    $('kpiCashToday').textContent = fmtMoney(dash.cash_today.in_cents);
-    $('kpiCashTodaySub').textContent = `Líquido: ${fmtMoney(dash.cash_today.net_cents)}`;
-    $('kpiCashMonth').textContent = fmtMoney(dash.cash_month.in_cents);
-    $('kpiPendingSales').textContent = `Pendentes (Fiado): ${fmtMoney(dash.pending_sales.total_cents)}`;
-    $('kpiClients').textContent = dash.total_clients;
-    $('kpiStockAlert').textContent = dash.low_stock_count > 0 ? `⚠ ${dash.low_stock_count} baixo(s)` : 'Estoque OK';
-
-    renderStatusBanner();
-    renderSelectsAndChips();
-    renderSales();
-    renderAppointments();
-    renderBlocks();
-    renderClients();
-    renderCashAndCommissions(dash);
-    renderTeamAndServices();
-    renderStock();
-    renderPlans();
-    if (typeof renderDayServicesV32 === 'function') renderDayServicesV32();
-    if (typeof renderMonthlyCalendar === 'function') renderMonthlyCalendar();
-    if (typeof renderComandaScheduleSlots === 'function') renderComandaScheduleSlots();
+      renderStatusBanner();
+      renderSelectsAndChips();
+      renderSales();
+      renderAppointments();
+      renderBlocks();
+      renderClients();
+      renderCashAndCommissions(dash);
+      renderTeamAndServices();
+      renderStock();
+      renderPlans();
+      if (typeof renderDayServicesV32 === 'function') renderDayServicesV32();
+      if (typeof renderMonthlyCalendar === 'function') renderMonthlyCalendar();
+      if (typeof renderComandaScheduleSlots === 'function') renderComandaScheduleSlots();
+    })().finally(() => { _refreshInFlightV75 = null; });
+    return _refreshInFlightV75;
   }
 
   // --- Form Submissions ---
@@ -1117,6 +1413,8 @@
         pix_city: $('setPixCity').value,
         owner_whatsapp: $('setOwnerWa').value,
         whatsapp_webhook_url: $('setWaWebhook').value,
+        whatsapp_cloud_token: $('setWaCloudToken')?.value || '',
+        whatsapp_phone_id: $('setWaPhoneId')?.value || '',
         theme: $('themeSelect').value
       };
       if (state.pendingLogoData !== undefined) body.logo_data_url = state.pendingLogoData;
@@ -1209,7 +1507,7 @@
     } catch (err) { showToast(err.message); }
   });
 
-  $('btnCheckUpdate').addEventListener('click', async () => {
+  $('btnCheckUpdate')?.addEventListener('click', async () => {
     try {
       const res = await api('/api/system/check-update', { method: 'POST' });
       state.update = res.update;
@@ -1782,11 +2080,11 @@
     });
   }
 
-  // Seasonal Christmas Hat on "B" of Barber + Slow Falling/Accumulating/Fading Snow (Dec 20–26 auto, + preview now)
+  // Seasonal Christmas Hat on "B" of Barber + Snow strictly Dec 20–31 (never outside holiday window)
   function initSeasonalChristmas() {
     const now = new Date();
     const isDecWindow = now.getMonth() === 11 && now.getDate() >= 20 && now.getDate() <= 31;
-    if (!isDecWindow && !v21OwnerDesktopBypass && !V21_PREVIEW_SEASONAL) return;
+    if (!isDecWindow) return;
     $('ubSantaHat')?.classList.remove('hidden');
     const cv = $('ubSnowCanvas');
     if (cv) cv.classList.remove('hidden');
@@ -3110,11 +3408,10 @@
       const dow = new Date(calYear, calMonth, day).getDay();
       const dayAppts = allAppts.filter((a) => String(a.scheduled_at || '').startsWith(iso) && a.status !== 'cancelado' && a.status !== 'concluido');
       const isClosed = closedDays.has(iso);
-      const isOff = dow === 0 && !dayAppts.length && !isClosed;
-      const isFull = isClosed || dayAppts.length >= slotsForDay.length;
-      const cls = isPast ? 'is-past' : (isOff ? 'is-off' : (isFull ? 'is-full' : 'is-free'));
+      const hasBookings = dayAppts.length > 0;
+      const cls = isPast ? 'is-past' : (isClosed ? 'is-full' : (hasBookings ? 'is-free has-bookings' : 'is-free'));
       const sel = (!isPast && iso === calSelectedISO) ? ' is-selected' : '';
-      const sub = isPast ? 'Passado' : (isClosed ? 'Fechado' : (isOff ? 'Folga' : `${dayAppts.length}/${slotsForDay.length}`));
+      const sub = isPast ? 'Passado' : (isClosed ? 'Fechado' : (hasBookings ? `🔥 ${dayAppts.length} marc.` : 'Livre'));
       html += `<button type="button" class="cal-day ${cls}${sel}" ${isPast ? 'disabled aria-disabled="true"' : `data-cal-day="${iso}"`}><span>${day}</span><small>${sub}</small></button>`;
     }
     grid.innerHTML = html;
@@ -3156,11 +3453,13 @@
       const slotMin = hh * 60 + mm;
       const isTooSoonOrPast = isToday && slotMin < (nowMin + minAdvMin);
       const busy = busySet.has(hm);
-      const disabled = busy || isTooSoonOrPast;
-      const titleAttr = isTooSoonOrPast ? 'title="Horário já passou ou está abaixo da antecedência mínima"' : (busy ? 'title="Horário já ocupado"' : '');
-      return `<button type="button" class="slot-chip ${disabled ? 'is-busy' : ''}" ${titleAttr} ${disabled ? 'disabled' : `data-pick-slot="${iso}T${hm}"`}>${hm}</button>`;
+      if (busy) {
+        return `<button type="button" class="slot-chip is-occupied" title="Horário ocupado — clique para ver quem marcou" data-view-busy-slot="${iso}T${hm}">✕ ${hm}</button>`;
+      }
+      return `<button type="button" class="slot-chip ${isTooSoonOrPast ? 'is-busy' : ''}" ${isTooSoonOrPast ? 'title="Horário já passou ou está abaixo da antecedência mínima" disabled' : `data-pick-slot="${iso}T${hm}"`}>${hm}</button>`;
     }).join('');
     slotsEl.innerHTML = renderedSlots;
+    $('calSlotInfoBox')?.classList.add('hidden');
   }
 
   $('btnCalPrev')?.addEventListener('click', () => {
@@ -3176,6 +3475,32 @@
     if (b) openCalendarDay(b.dataset.calDay);
   });
   $('calSlotsGrid')?.addEventListener('click', (e) => {
+    const busyBtn = e.target.closest('[data-view-busy-slot]');
+    if (busyBtn) {
+      const slotIso = busyBtn.dataset.viewBusySlot;
+      const allAppts = state.allAppointments || state.appointments || [];
+      const matches = allAppts.filter((a) => String(a.scheduled_at || '').startsWith(slotIso) && a.status !== 'cancelado' && a.status !== 'concluido');
+      const box = $('calSlotInfoBox');
+      if (box && matches.length) {
+        box.innerHTML = matches.map((a) => {
+          const phoneDigits = String(a.client_phone || '').replace(/\D/g, '');
+          const waMsg = encodeURIComponent(`Olá ${a.client_name || a.client_label || ''}! Sobre seu horário marcado em ${slotIso.replace('T', ' às ')} (${a.service_name || 'Atendimento'}).`);
+          const waHref = phoneDigits.length >= 10 ? `https://wa.me/${phoneDigits.startsWith('55') ? phoneDigits : '55' + phoneDigits}?text=${waMsg}` : '';
+          return `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+            <div>
+              <div style="font-weight:800;color:#fde68a;">📌 Marcação em ${esc(slotIso.replace('T', ' às '))}</div>
+              <div style="font-size:0.86rem;margin-top:2px;"><strong>Cliente:</strong> ${esc(a.client_name || a.client_label || 'Cliente Avulso')} ${a.client_phone ? `· ${esc(a.client_phone)}` : ''}</div>
+              <div class="muted" style="font-size:0.8rem;">Serviço: ${esc(a.service_name || 'Avulso')} · Barbeiro: ${esc(a.barber_name || '—')} · ${fmtMoney(a.price_cents || 0)}</div>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              ${waHref ? `<a class="btn btn-sm btn-primary" href="${waHref}" target="_blank" rel="noopener">💬 Enviar WhatsApp</a>` : ''}
+            </div>
+          </div>`;
+        }).join('<hr style="border-color:rgba(255,255,255,0.1);margin:8px 0;">');
+        box.classList.remove('hidden');
+      }
+      return;
+    }
     const b = e.target.closest('[data-pick-slot]');
     if (!b || !$('apptDateTime')) return;
     $('apptDateTime').value = b.dataset.pickSlot;
@@ -3414,11 +3739,30 @@
     if (!box || !state.clients) return;
     const q = ($('clientSearch')?.value || '').trim().toLowerCase();
     const sortBy = $('clientSortSelect')?.value || 'recent';
-    let arr = state.clients.map((c, idx) => ({ ...c, _seq: idx + 1 }));
+    const nowMs = Date.now();
+    const THREE_MONTHS_MS = 90 * 24 * 60 * 60 * 1000;
+    let arr = state.clients.map((c, idx) => {
+      const refStr = c.last_visit_at || c.updated_at || c.created_at || '';
+      const refMs = refStr ? Date.parse(refStr) : 0;
+      const diffMs = refMs > 0 ? Math.max(0, nowMs - refMs) : THREE_MONTHS_MS + 1;
+      const monthsAgo = Math.max(1, Math.floor(diffMs / (30 * 24 * 60 * 60 * 1000)));
+      const isOff3m = diffMs > THREE_MONTHS_MS;
+      return { ...c, _seq: idx + 1, _isOff3m: isOff3m, _monthsAgo: monthsAgo };
+    });
     if (q) arr = arr.filter((c) => `${c._seq} ${c.name} ${c.phone || ''}`.toLowerCase().includes(q));
-    if (sortBy === 'name') arr.sort((a, b) => String(a.name).localeCompare(String(b.name), 'pt-BR'));
-    else if (sortBy === 'loyalty') arr.sort((a, b) => (b.total_visits ?? b.visits ?? 0) - (a.total_visits ?? a.visits ?? 0));
-    else arr.sort((a, b) => b.id - a.id);
+    if (sortBy === 'active3m') {
+      arr = arr.filter((c) => !c._isOff3m);
+      arr.sort((a, b) => String(a.name).localeCompare(String(b.name), 'pt-BR'));
+    } else if (sortBy === 'off3m') {
+      arr = arr.filter((c) => c._isOff3m);
+      arr.sort((a, b) => b._monthsAgo - a._monthsAgo);
+    } else if (sortBy === 'name') {
+      arr.sort((a, b) => String(a.name).localeCompare(String(b.name), 'pt-BR'));
+    } else if (sortBy === 'loyalty') {
+      arr.sort((a, b) => (b.total_visits ?? b.visits ?? 0) - (a.total_visits ?? a.visits ?? 0));
+    } else {
+      arr.sort((a, b) => b.id - a.id);
+    }
 
     const totalPages = Math.max(1, Math.ceil(arr.length / CLIENTS_PER_PAGE));
     if (clientsPage > totalPages) clientsPage = totalPages;
@@ -3436,20 +3780,32 @@
       const cancelDebtHtml = Number(c.cancel_debt_cents || 0) > 0
         ? ` · <strong style="color:#f87171;">Taxa cancelamento: ${fmtMoney(c.cancel_debt_cents)}</strong>`
         : '';
-      return `<div class="list-item">
+      const offBadgeHtml = c._isOff3m
+        ? ` <span class="badge" style="background:rgba(248,113,113,0.14);color:#fca5a5;border:1px solid rgba(248,113,113,0.35);" title="Última visita há ${c._monthsAgo} ${c._monthsAgo === 1 ? 'mês' : 'meses'}">Off (${c._monthsAgo}m)</span>`
+        : '';
+      return `<div class="list-item"${c._isOff3m ? ` title="Última visita há ${c._monthsAgo} ${c._monthsAgo === 1 ? 'mês' : 'meses'}"` : ''}>
         <div class="item-main" style="display:flex;align-items:center;">
           ${av}
           <div>
-            <div class="item-title">${num} — ${esc(c.name)} <span class="client-insignia ${ins.cls}">${ins.label}</span></div>
+            <div class="item-title">${num} — ${esc(c.name)} <span class="client-insignia ${ins.cls}">${ins.label}</span>${offBadgeHtml}</div>
             <div class="item-meta">${c.phone ? esc(formatBrPhone(c.phone)) : 'Sem WhatsApp'}${bd ? ` · Aniversário: ${esc(bd)}` : ''} · ${visitsCount} cortes${c.pending_cents > 0 ? ` · Fiado: ${fmtMoney(c.pending_cents)}` : ''}${cancelDebtHtml}</div>
           </div>
         </div>
         <div class="item-actions">
+          <button class="btn btn-sm" data-msg-cli="${c.id}" type="button" title="Enviar mensagem WhatsApp (Aniversário, Cobrança c/ Pix ou Outros)" style="border-color:rgba(16,185,129,0.45);color:#6ee7b7;">💬</button>
           <button class="btn btn-sm ${allowNoPrepay ? 'btn-ok' : ''}" data-toggle-prepay-auth="${c.id}" data-cur-allow="${allowNoPrepay ? '1' : '0'}" type="button" title="Autorizar agendar sem pagar antecipado">${allowNoPrepay ? '✓ Sem pré-pago' : 'Exige pré-pago'}</button>
           <button class="btn btn-sm" data-cli-history="${c.id}" type="button">Histórico</button>
         </div>
       </div>`;
     }).join('') : '<div class="muted">Nenhum cliente encontrado.</div>';
+
+    box.querySelectorAll('[data-msg-cli]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const cid = Number(btn.getAttribute('data-msg-cli'));
+        const cliObj = (state.clients || []).find((x) => Number(x.id) === cid);
+        if (cliObj && typeof window.openClientMsgModalV74 === 'function') window.openClientMsgModalV74(cliObj);
+      });
+    });
 
     box.querySelectorAll('[data-toggle-prepay-auth]').forEach((btn) => {
       btn.addEventListener('click', async () => {
@@ -4070,33 +4426,49 @@
   getClientInsignia = (visits) => {
     const n = Number(visits || 0);
     const tier = INSIGNIA_TIERS_V211.find((t) => n >= t.min) || INSIGNIA_TIERS_V211[INSIGNIA_TIERS_V211.length - 1];
-    const style = `--rank-bg:${tier.bg};--rank-border:${tier.border};--rank-glow:${tier.glow};--rank-text:${tier.text};`;
+    const style = `--rank-bg:${tier.bg};--rank-border:${tier.border};--rank-glow:${tier.glow};--rank-text:${tier.text};padding:3px 6px;`;
     return {
-      cls: `${tier.fx}" style="${style}" data-insignia-key="${tier.name}" data-insignia-visits="${n}" title="Clique para ver detalhes da conquista ${tier.name}`,
-      label: `<span class="ub-rank-frame">${tier.icon}</span><span>${tier.name}</span>`
+      cls: `${tier.fx}" style="${style}" data-insignia-key="${tier.name}" data-insignia-visits="${n}" title="Insígnia ${tier.name} — clique para ver detalhes e imprimir certificado`,
+      label: `<span class="ub-rank-frame">${tier.icon}</span>`
     };
   };
 
-  // Global click handler: clicking ANY insignia opens its achievement explanation modal!
+  // Global click handler: clicking ANY insignia opens its achievement explanation + full client certificate print!
   document.addEventListener('click', (e) => {
     const badge = e.target.closest?.('[data-insignia-key]');
     if (!badge) return;
     e.stopPropagation();
     const key = badge.getAttribute('data-insignia-key');
     const vCount = Number(badge.getAttribute('data-insignia-visits') || 0);
+    const rowTitle = badge.closest('.list-item')?.querySelector('.item-title')?.childNodes?.[0]?.textContent?.trim() || '';
+    const clientName = badge.getAttribute('data-insignia-client') || rowTitle || 'Cliente VIP';
     const tier = INSIGNIA_TIERS_V211.find((t) => t.name === key);
     if (!tier) return;
+    const earnedTiers = INSIGNIA_TIERS_V211.filter((t) => vCount >= t.min).reverse();
     const style = `--rank-bg:${tier.bg};--rank-border:${tier.border};--rank-glow:${tier.glow};--rank-text:${tier.text};`;
-    if ($('detailModalTitle')) $('detailModalTitle').textContent = `🏆 Conquista: ${tier.name}`;
+    if ($('detailModalTitle')) $('detailModalTitle').textContent = `🏆 Conquistas de ${clientName}`;
     if ($('detailModalBody')) {
       $('detailModalBody').innerHTML = `
         <div style="text-align:center;padding:12px 6px;">
-          <div style="display:inline-flex;transform:scale(2.1);margin:14px 0 22px;">
+          <div style="font-size:1.15rem;font-weight:900;color:#fde047;margin-bottom:4px;">${esc(clientName)}</div>
+          <div style="display:inline-flex;transform:scale(1.8);margin:12px 0 18px;">
             <span class="client-insignia ${tier.fx}" style="${style}"><span class="ub-rank-frame">${tier.icon}</span><span>${tier.name}</span></span>
           </div>
-          <p style="font-size:0.96rem;font-weight:700;margin:0 0 6px;color:#f8fafc;">${esc(tier.desc)}</p>
-          <p class="muted" style="font-size:0.82rem;margin:0;">Meta desta patente: <strong>${tier.min === 0 ? 'Cadastro inicial (0 cortes)' : `A partir de ${tier.min} ${tier.min === 1 ? 'corte/serviço' : 'cortes/serviços'}`}</strong>${vCount > 0 ? ` · Total atual: <strong>${vCount}</strong>` : ''}</p>
+          <p style="font-size:0.92rem;font-weight:700;margin:0 0 6px;color:#f8fafc;">${esc(tier.desc)}</p>
+          <p class="muted" style="font-size:0.8rem;margin:0 0 12px;">Total de atendimentos: <strong>${vCount}</strong> · Conquistas desbloqueadas: <strong>${earnedTiers.length}</strong></p>
+          <button type="button" id="btnPrintClientCertV73" class="btn btn-primary btn-sm">🖨 Imprimir Certificado de Conquistas</button>
         </div>`;
+      const pBtn = $('btnPrintClientCertV73');
+      if (pBtn) {
+        pBtn.onclick = () => {
+          const shopNm = (state.settings && state.settings.shop_name) || 'UltraBarber';
+          const w = window.open('', '_blank', 'width=680,height=840');
+          if (!w) return;
+          w.document.write(`<html><head><title>Certificado de Conquistas — ${esc(clientName)}</title><style>body{font-family:system-ui,sans-serif;padding:28px;color:#0f172a;text-align:center}.box{border:3px double #ca8a04;border-radius:16px;padding:26px;max-width:560px;margin:0 auto}.cli{font-size:28px;font-weight:900;color:#0f172a;margin:10px 0 4px}.shop{font-size:14px;color:#64748b;text-transform:uppercase;letter-spacing:2px}.list{text-align:left;margin-top:18px;border-top:1px solid #e2e8f0;padding-top:14px}.row{display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px dashed #e2e8f0}.ico{width:28px;height:28px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;background:#0f172a;flex-shrink:0}.ico svg{width:18px;height:18px}</style></head><body><div class="box"><div class="shop">${esc(shopNm)} · Certificado Oficial de Insígnias</div><div class="cli">${esc(clientName)}</div><div style="font-size:13px;color:#475569;">Total de atendimentos registrados: <strong>${vCount}</strong></div><div class="list">${earnedTiers.map((et) => `<div class="row"><span class="ico">${et.icon}</span><div><strong style="font-size:14px;">${esc(et.name)}</strong><div style="font-size:12px;color:#475569;">${esc(et.desc)}</div></div></div>`).join('')}</div><div style="margin-top:18px;font-size:11px;color:#94a3b8;">Emitido em ${new Date().toLocaleDateString('pt-BR')} · UltraBarber</div></div></body></html>`);
+          w.document.close();
+          w.print();
+        };
+      }
     }
     openModal('modalDetail');
   });
@@ -4170,16 +4542,7 @@
     const d = now.getDate();      // 1..31
     const y = now.getFullYear();
 
-    if (v21OwnerDesktopBypass) {
-      // Live owner demo mode: shows BOTH Christmas Offer + New Year Fireworks preview simultaneously!
-      pill.textContent = '🎄 OFERTA ESPECIAL DE NATAL · ATÉ 25% OFF';
-      if (nyYear) nyYear.textContent = `Feliz ${m === 12 ? y + 1 : y}`;
-      nyBox?.classList.remove('hidden');
-      startFireworksCanvasV210($('hppFireworksCanvas'));
-      return;
-    }
-
-    // Production strict automatic calendar rules:
+    // Strict automatic calendar rules (same on desktop and production):
     if (m === 12) {
       pill.textContent = '🎄 OFERTA ESPECIAL DE NATAL · ATÉ 25% OFF';
       nyBox?.classList.add('hidden');
@@ -4598,22 +4961,45 @@
     async function flushOfflineQueue() {
       try {
         const q = JSON.parse(localStorage.getItem('ub_offline_queue') || '[]');
-        if (!q.length) return;
+        if (!q.length) { _ubSyncBarrierActive = false; updateOfflineBannerV79(); return; }
+        _ubSyncBarrierActive = true;
+        updateOfflineBannerV79();
+        // Sort FIFO chronologically; Sede validates last on same-timestamp conflicts
+        q.sort((a, b) => String(a.recorded_at || '').localeCompare(String(b.recorded_at || '')) || (a.origin_scope === 'sede' ? 1 : -1));
         const remaining = [];
+        let syncedCount = 0;
         for (const item of q) {
           try {
             const r = await fetch(item.path, {
               method: item.method || 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              credentials: 'same-origin',
+              headers: {
+                'Content-Type': 'application/json',
+                'X-Idempotency-Key': String(item.id || ''),
+                'X-Offline-Recorded-At': String(item.recorded_at || ''),
+                'X-Offline-Origin': String(item.origin_scope || 'sede')
+              },
               body: JSON.stringify(item.body || {})
             });
-            if (!r.ok) remaining.push(item);
+            if (r.ok || r.status === 409) syncedCount++;
+            else remaining.push(item);
           } catch {
             remaining.push(item);
           }
         }
         localStorage.setItem('ub_offline_queue', JSON.stringify(remaining));
-      } catch {}
+        // Brief reconciliation delay before unlocking edits so Sede/Filiais & public slots reflect all synced changes
+        await new Promise((res) => setTimeout(res, 1200));
+        _ubSyncBarrierActive = false;
+        updateOfflineBannerV79();
+        if (syncedCount > 0) {
+          showToast(`✅ Conexão restabelecida — ${syncedCount} operação(ões) offline sincronizadas (horários e filiais atualizados)!`);
+          if (typeof refreshAll === 'function') refreshAll().catch(() => {});
+        }
+      } catch {
+        _ubSyncBarrierActive = false;
+        updateOfflineBannerV79();
+      }
     }
 
     async function pulseNexusBase() {
@@ -4645,9 +5031,14 @@
     }
 
     window.addEventListener('online', () => {
+      updateOfflineBannerV79();
       retryDelay = 15000;
       pulseNexusBase();
     });
+    window.addEventListener('offline', () => {
+      updateOfflineBannerV79();
+    });
+    updateOfflineBannerV79();
     setTimeout(pulseNexusBase, 15000);
   }
 
@@ -5436,7 +5827,7 @@
         const h = await res.json();
         const ver = String(h.version || '6.6.8');
         const sig = `${ver}:${h.assets_hash || ''}`;
-        if (subEl) subEl.textContent = `v${ver} · ↻ Atualizar`;
+        if (subEl) subEl.textContent = `v${ver} · Atualização automática`;
         if (!_ubCurrentBuildSig) {
           _ubCurrentBuildSig = sig;
           if (manual) showToast(`✓ Você já está na versão mais recente (v${ver})!`);
@@ -5472,13 +5863,12 @@
         }
       });
     }
-    subEl?.addEventListener('click', () => checkLiveUpdate(true));
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') checkLiveUpdate(false);
     });
     window.addEventListener('focus', () => checkLiveUpdate(false));
     checkLiveUpdate(false);
-    setInterval(() => checkLiveUpdate(false), 25000);
+    setInterval(() => { if (!document.hidden) checkLiveUpdate(false); }, 45000);
   }
 
   let _comandaSelectedSlot = '';
@@ -5620,22 +6010,22 @@
     $('btnComandaStartExclusive')?.addEventListener('click', async () => {
       const info = resolveComandaSelection();
       if (info.missingClient) {
-        showToast('Informe quem será atendido: selecione um cliente cadastrado ou digite o nome do cliente.', true);
+        showToast('Inclua ao menos o nome do cliente (e o serviço, se desejar) para confirmar o atendimento.', true);
         if ($('saleClientLabel') && !$('saleClientLabel').disabled) $('saleClientLabel').focus();
         else $('saleClientSearch')?.focus();
         return;
       }
-      if (!info.barberId || !info.serviceId) return showToast('Selecione um barbeiro e pelo menos um serviço primeiro.', true);
       try {
         await api('/api/appointments', {
           method: 'POST',
           body: JSON.stringify({
-            barber_id: info.barberId,
-            service_id: info.serviceId,
+            barber_id: info.barberId || undefined,
+            service_id: info.serviceId || undefined,
+            allow_custom_service: !info.serviceId,
             client_id: info.clientId,
             client_label: info.clientLabel,
             client_phone: info.clientPhone,
-            notes: info.notes ? `[Exclusivo] ${info.notes}` : 'Atendimento Exclusivo Imediato',
+            notes: info.notes ? `[Exclusivo] ${info.notes}` : (info.serviceId ? 'Atendimento Exclusivo Imediato' : 'Atendimento Exclusivo Avulso / Personalizado'),
             is_exclusive: true,
             immediate: true
           })
@@ -5654,24 +6044,24 @@
     $('btnComandaConfirmSchedule')?.addEventListener('click', async () => {
       const info = resolveComandaSelection();
       if (info.missingClient) {
-        showToast('Informe quem será atendido: selecione um cliente cadastrado ou digite o nome do cliente.', true);
+        showToast('Inclua ao menos o nome do cliente (e o serviço, se desejar) para confirmar a marcação.', true);
         if ($('saleClientLabel') && !$('saleClientLabel').disabled) $('saleClientLabel').focus();
         else $('saleClientSearch')?.focus();
         return;
       }
-      if (!_comandaSelectedSlot) return showToast('Escolha um horário disponível primeiro.', true);
-      if (!info.barberId || !info.serviceId) return showToast('Selecione um barbeiro e pelo menos um serviço primeiro.', true);
+      if (!_comandaSelectedSlot) return showToast('Escolha o dia e o horário disponível abaixo primeiro.', true);
       try {
         await api('/api/appointments', {
           method: 'POST',
           body: JSON.stringify({
-            barber_id: info.barberId,
-            service_id: info.serviceId,
+            barber_id: info.barberId || undefined,
+            service_id: info.serviceId || undefined,
+            allow_custom_service: !info.serviceId,
             client_id: info.clientId,
             client_label: info.clientLabel,
             client_phone: info.clientPhone,
             scheduled_at: _comandaSelectedSlot,
-            notes: info.notes
+            notes: info.notes || (!info.serviceId ? 'Atendimento Avulso / Personalizado' : '')
           })
         });
         const bookedDate = _comandaSelectedSlot.slice(0, 10);
@@ -5682,7 +6072,8 @@
         _daySvcDateStr = bookedDate;
         if ($('daySvcDate')) $('daySvcDate').value = bookedDate;
         await refreshAll();
-        showToast(`📅 Horário marcado para ${info.clientLabel} em ${bookedDate.split('-').reverse().join('/')} às ${bookedHm}!`);
+        const avulsoNote = !info.serviceId ? ' Será reservado automaticamente 30 minutos para esse atendimento.' : '';
+        showToast(`📅 Horário marcado para ${info.clientLabel} em ${bookedDate.split('-').reverse().join('/')} às ${bookedHm}!${avulsoNote}`);
       } catch (err) {
         showToast(err.message || 'Erro ao confirmar marcação.', true);
       }
@@ -5767,7 +6158,10 @@
         box.innerHTML = '<div class="muted" style="font-size:0.82rem;">Nenhum sócio, subgerente ou operador de caixa cadastrado ainda.</div>';
         return;
       }
-      box.innerHTML = list.map((p) => {
+      const roleOrder = { socio_gerente: 1, socio: 2, subgerente_geral: 3, subgerente_local: 4, caixa: 5 };
+      const sortedList = [...list].sort((a, b) => (roleOrder[a.role] || 9) - (roleOrder[b.role] || 9));
+      window._partnersCacheV71 = sortedList;
+      box.innerHTML = sortedList.map((p) => {
         const roleLabels = {
           socio_gerente: 'Sócio-Gerente · Acesso Total',
           socio: 'Sócio',
@@ -5784,7 +6178,8 @@
               p.permissions?.caixa_saida ? `Saída Caixa (${p.permissions?.caixa_auth_mode === 'direta' ? 'Direta' : 'c/ Senha'})` : '',
               p.permissions?.estoque ? 'Estoque' : '',
               p.permissions?.cadastros ? 'Cadastros' : '',
-              p.permissions?.config ? 'Config' : ''
+              p.permissions?.config ? 'Config' : '',
+              p.permissions?.audit_log_view ? 'Ver Registro Geral' : ''
             ].filter(Boolean).join(', ') || 'Apenas Comanda/Agenda';
         const codeTag = p.partner_code ? `<span class="badge" style="font-family:monospace;">${esc(p.partner_code)}</span>` : '';
         return `<div class="list-item">
@@ -5793,10 +6188,32 @@
             <div class="item-meta">${esc(p.email)}${p.phone ? ` · ${esc(p.phone)}` : ''} · Permissões: ${esc(perms)}</div>
           </div>
           <div class="item-actions">
+            <button type="button" class="btn btn-sm" data-edit-partner="${p.id}">✏️ Editar / Reenviar Código</button>
             <button type="button" class="btn btn-sm btn-danger" data-del-partner="${p.id}">Revogar</button>
           </div>
         </div>`;
       }).join('');
+      box.querySelectorAll('[data-edit-partner]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const pid = Number(b.getAttribute('data-edit-partner'));
+          const p = (window._partnersCacheV71 || []).find((x) => Number(x.id) === pid);
+          if (!p) return;
+          if ($('editPartnerId')) $('editPartnerId').value = p.id;
+          if ($('editPartnerName')) $('editPartnerName').value = p.name || '';
+          if ($('editPartnerPhone')) $('editPartnerPhone').value = p.phone || '';
+          if ($('editPartnerRole')) $('editPartnerRole').value = p.role || 'socio';
+          if ($('editPartnerShare')) $('editPartnerShare').value = Number(p.share_pct || 0);
+          if ($('editPartnerAuditView')) $('editPartnerAuditView').checked = Boolean(p.permissions?.audit_log_view);
+          if ($('editPartnerPermCaixa')) $('editPartnerPermCaixa').checked = Boolean(p.permissions?.caixa);
+          if ($('editPartnerPermCaixaSaida')) $('editPartnerPermCaixaSaida').checked = Boolean(p.permissions?.caixa_saida);
+          if ($('editPartnerPermEstoque')) $('editPartnerPermEstoque').checked = Boolean(p.permissions?.estoque);
+          if ($('editPartnerPermCadastros')) $('editPartnerPermCadastros').checked = Boolean(p.permissions?.cadastros);
+          if ($('editPartnerPermConfig')) $('editPartnerPermConfig').checked = Boolean(p.permissions?.config);
+          if ($('editPartnerPermDelCli')) $('editPartnerPermDelCli').checked = Boolean(p.permissions?.clientes_delete);
+          if ($('editPartnerPermCodeText')) $('editPartnerPermCodeText').textContent = `Código Permanente: ${p.partner_code || '—'}`;
+          $('editPartnerModal')?.classList.remove('hidden');
+        });
+      });
       box.querySelectorAll('[data-del-partner]').forEach((b) => {
         b.addEventListener('click', async () => {
           await api(`/api/partners/${b.getAttribute('data-del-partner')}`, { method: 'DELETE' });
@@ -6210,10 +6627,18 @@
     } catch {}
     await _origBoot();
     try {
-      const savedTab = sessionStorage.getItem('ub_restore_tab');
+      let savedTab = sessionStorage.getItem('ub_restore_tab');
       if (savedTab) {
         sessionStorage.removeItem('ub_restore_tab');
+        if (savedTab === 'estoque') savedTab = 'equipe';
+        if (savedTab === 'agenda') savedTab = 'comanda';
         document.querySelector(`.tab-btn[data-tab="${savedTab}"]`)?.click();
+      }
+      // Guard: never leave app screen blank with zero visible tab panels
+      const visiblePanel = document.querySelector('#appView .tab-panel:not(.hidden)');
+      if (!visiblePanel) {
+        document.querySelector('.tab-btn[data-tab="comanda"]')?.click();
+        $('panel-comanda')?.classList.remove('hidden');
       }
     } catch {}
     document.body.classList.toggle('is-auth-screen', !$('authView')?.classList.contains('hidden'));
@@ -6316,6 +6741,26 @@
           ? 'Você já está logado! Preencha os dados abaixo para liberar o painel completo (seu progresso é pré-salvo automaticamente).'
           : 'Gerencie seus dados pessoais, verificação de e-mail, código único, Pix e dados da barbearia.';
       }
+      // Pre-populate email & badge immediately from state.user so it NEVER gets stuck on "Verificando..."
+      if (state.user) {
+        if ($('profPrimaryEmail')) $('profPrimaryEmail').textContent = state.user.email || '';
+        const bInit = $('profEmailStatusBadge');
+        if (bInit) {
+          const isVer = state.user.email_verified !== false;
+          bInit.textContent = isVer ? '✅ Verificado' : '⚠ Não verificado';
+          bInit.className = isVer ? 'badge ok' : 'badge';
+        }
+      }
+      // Country-aware Document & Payment labels (BR vs PT/EU vs US vs Intl)
+      const geoCountry = (window.UB_GEO_BILLING && window.UB_GEO_BILLING.country) || 'BR';
+      if ($('profPixLabel')) {
+        $('profPixLabel').textContent = geoCountry === 'BR'
+          ? 'Chave Pix Principal (CPF, Tel, E-mail ou Aleatória)'
+          : (geoCountry === 'PT' ? 'MB WAY / IBAN Principal' : (geoCountry === 'US' ? 'Zelle / ACH / Card Link' : 'IBAN / Local Transfer Key'));
+      }
+      if ($('profExtraPixLabel')) {
+        $('profExtraPixLabel').textContent = geoCountry === 'BR' ? 'Chaves Pix Extras' : 'Extra Transfer Keys';
+      }
       try {
         const r = await api('/api/profile');
         const p = r.profile || {};
@@ -6328,6 +6773,13 @@
         }
         $('btnProfSendVerifyEmail')?.classList.toggle('hidden', Boolean(p.email_verified));
         $('btnProfEmailMyCode')?.classList.toggle('hidden', !p.code_reveal_locked);
+        // On first-time onboarding / Google sign-in, show the user's unique access code immediately so they never get locked out!
+        if (p.shop_access_code && (isOnboarding || !p.onboarding_completed || p.google_linked)) {
+          const codeBox = $('profUniqueCodeValue');
+          const revealBox = $('profUniqueCodeRevealed');
+          if (codeBox) codeBox.textContent = p.shop_access_code;
+          if (revealBox) revealBox.classList.remove('hidden');
+        }
         if ($('profName')) $('profName').value = d.name ?? p.name ?? '';
         if ($('profCpf')) $('profCpf').value = d.cpf ?? p.cpf ?? '';
         if ($('profBirthDate')) $('profBirthDate').value = d.birth_date ?? p.birth_date ?? '';
@@ -6651,7 +7103,500 @@
       } catch (err) { showToast(err.message || 'Erro ao salvar ficha do cliente.'); }
     });
 
-    setInterval(async () => {
+    // === v6.9.0: Next-Client 15/10/5-min Alert (10s auto-dismiss), Interactive Topbar Tour, Extra Card Links & Duplicate Pix Guard ===
+    $('btnCloseNextClientAlert')?.addEventListener('click', () => $('ubNextClientAlert')?.classList.add('hidden'));
+    const _alertedMilestones = new Set();
+    let _nextAlertHideTimer = null;
+    function showNextClientBannerV69(msg) {
+      const box = $('ubNextClientAlert');
+      const txt = $('ubNextClientAlertText');
+      if (!box || !txt) return;
+      txt.textContent = msg;
+      box.classList.remove('hidden');
+      clearTimeout(_nextAlertHideTimer);
+      _nextAlertHideTimer = setTimeout(() => box.classList.add('hidden'), 10000);
+    }
+    function checkNextClientMilestonesV69() {
+      const appts = state.allAppointments || state.appointments || [];
+      if (!appts.length) return;
+      const nowMs = Date.now();
+      for (const a of appts) {
+        if (!a || a.status === 'cancelado' || a.status === 'concluido') continue;
+        const tMs = Date.parse(String(a.scheduled_at || '').replace(' ', 'T'));
+        if (!Number.isFinite(tMs)) continue;
+        const diffMin = Math.round((tMs - nowMs) / 60000);
+        for (const m of [15, 10, 5]) {
+          if (diffMin <= m && diffMin >= m - 1) {
+            const key = `${a.id}:${m}`;
+            if (!_alertedMilestones.has(key)) {
+              _alertedMilestones.add(key);
+              const hm = String(a.scheduled_at || '').slice(11, 16);
+              showNextClientBannerV69(`Próximo cliente em ${m} min: ${a.client_label || a.client_name || 'Cliente'} · ${a.service_name || 'Atendimento'} às ${hm}`);
+              return;
+            }
+          }
+        }
+      }
+    }
+    setInterval(() => { if (!document.hidden) checkNextClientMilestonesV69(); }, 30000);
+
+    // Interactive Guided Tour across Topbar buttons
+    $('btnStartInteractiveTour')?.addEventListener('click', () => {
+      closeModal('modalTour');
+      const steps = [
+        { id: 'btnOpenViewAsClient', title: '👁 Ver como Cliente', desc: 'Aqui você visualiza exatamente como o cliente verá sua barbearia. Todos os dados preenchidos são atualizados automaticamente para o cliente.' },
+        { id: 'btnSupport', title: '💛 Apoiar o Projeto', desc: 'Por aqui você pode apoiar o projeto com uma doação opcional, revertida em melhorias e novas funcionalidades.' },
+        { id: 'btnRate', title: '⭐ Avaliar', desc: 'Envie sua avaliação oficial — ela fica vinculada automaticamente ao e-mail da sua conta logada.' },
+        { id: 'btnOpenProfile', title: '👤 Perfil', desc: 'Gerencie seus dados pessoais, verificação de e-mail, Código Único protegido por senha, chaves Pix e dados da barbearia.' },
+        { id: 'btnNotifications', title: '🔔 Notificações', desc: 'Sininho vermelho balançando indica avisos pendentes; verde quieto indica tudo lido.' }
+      ].filter((s) => $(s.id) && !$(s.id).classList.contains('hidden'));
+      if (!steps.length) return;
+      let idx = 0;
+      let pop = document.getElementById('ubTourPopover');
+      if (!pop) {
+        pop = document.createElement('div');
+        pop.id = 'ubTourPopover';
+        pop.style.cssText = 'position:fixed;bottom:22px;right:20px;z-index:9998;max-width:340px;background:#0f172a;border:2px solid #facc15;border-radius:14px;padding:14px;color:#f8fafc;box-shadow:0 12px 34px rgba(0,0,0,0.6);';
+        document.body.appendChild(pop);
+      }
+      const clearHl = () => steps.forEach((s) => { const el = $(s.id); if (el) el.style.boxShadow = ''; });
+      const renderStep = () => {
+        clearHl();
+        const st = steps[idx];
+        const target = $(st.id);
+        if (target) {
+          target.style.boxShadow = '0 0 0 3px #facc15, 0 0 18px rgba(250,204,21,0.75)';
+          target.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+        pop.innerHTML = `<div style="font-weight:800;color:#fde68a;margin-bottom:5px;">${st.title} (${idx + 1}/${steps.length})</div>
+          <div style="font-size:0.83rem;line-height:1.45;color:#e2e8f0;margin-bottom:10px;">${st.desc}</div>
+          <div style="display:flex;justify-content:space-between;gap:8px;">
+            <button type="button" id="ubTourEndBtn" class="btn btn-sm">Sair</button>
+            <button type="button" id="ubTourNextBtn" class="btn btn-sm btn-primary">${idx + 1 < steps.length ? 'Próximo →' : 'Concluir ✓'}</button>
+          </div>`;
+        pop.style.display = 'block';
+        document.getElementById('ubTourEndBtn').onclick = () => { clearHl(); pop.style.display = 'none'; };
+        document.getElementById('ubTourNextBtn').onclick = () => {
+          idx += 1;
+          if (idx >= steps.length) { clearHl(); pop.style.display = 'none'; showToast('✅ Tour concluído!'); }
+          else renderStep();
+        };
+      };
+      renderStep();
+    });
+
+    // Extra Bank/Card payment links inside Profile Modal
+    $('btnAddExtraCardLink')?.addEventListener('click', () => {
+      const wrap = $('profExtraCardLinksWrap');
+      if (!wrap) return;
+      const row = document.createElement('div');
+      row.className = 'form-row';
+      row.style.marginBottom = '6px';
+      row.innerHTML = `<label class="field">Banco / Operadora<input type="text" class="prof-extra-bank" placeholder="Ex: Stone, PagBank, SumUp"></label>
+        <label class="field">Link de Pagamento<input type="url" class="prof-extra-card-url" placeholder="https://..."></label>`;
+      wrap.appendChild(row);
+    });
+
+    // Duplicate Pix check
+    $('profExtraPix')?.addEventListener('blur', () => {
+      const mainKey = ($('profPixKey')?.value || '').trim().toLowerCase();
+      const extras = ($('profExtraPix')?.value || '').split(',').map((s) => s.trim()).filter(Boolean);
+      if (mainKey && extras.some((k) => k.toLowerCase() === mainKey)) {
+        showToast('Coloque outra chave Pix — esta já está cadastrada como chave principal acima.', true);
+      }
+    });
+
+    // === v7.1.0: Daily Cash Closing Modal, Partner Edit/Resend Code & Permanent Categorized Audit Logs ===
+    let _lastCashCloseData = null;
+    async function loadCashCloseSummaryV71(dateStr) {
+      const body = $('cashCloseSummaryBody');
+      if (!body) return;
+      body.innerHTML = '<div class="muted">Calculando fechamento...</div>';
+      try {
+        const period = $('cashClosePeriod')?.value || 'day';
+        const r = await api(`/api/cash/closing-summary?period=${encodeURIComponent(period)}&date=${encodeURIComponent(dateStr)}`);
+        const s = r.summary || {};
+        _lastCashCloseData = { date: r.date, period: r.period || period, summary: s };
+        if (r.auto_config) {
+          if ($('chkAutoCashClose')) $('chkAutoCashClose').checked = Boolean(r.auto_config.enabled);
+          if ($('autoCashClosePeriod')) $('autoCashClosePeriod').value = r.auto_config.period || 'day';
+          if ($('autoCashCloseDay')) $('autoCashCloseDay').value = String(r.auto_config.day_of_month || 1);
+          if ($('autoCashCloseStatusTxt')) {
+            const pLbl = r.auto_config.period === 'year' ? 'Anual' : (r.auto_config.period === 'month' ? `Mensal (dia ${r.auto_config.day_of_month})` : 'Diário');
+            $('autoCashCloseStatusTxt').innerHTML = r.auto_config.enabled
+              ? `<strong style="color:#6ee7b7;">✅ Fechamento automático ${pLbl} ligado</strong>`
+              : '<strong>Fechamento Automático</strong> (desligado · modo manual)';
+          }
+        }
+        $('unclosedYesterdayBadge')?.classList.toggle('hidden', !s.unclosed_yesterday);
+        const m = s.by_method || {};
+        const barberHtml = (s.by_barber || []).length
+          ? s.by_barber.map((b) => `<div>• ${esc(b.barber_name)}: ${b.count} venda(s) — <strong>${fmtMoney(b.total_cents)}</strong></div>`).join('')
+          : '<div class="muted">Nenhuma venda paga registrada nesta data.</div>';
+        const fiadoRecHtml = (s.fiado_received_items || []).length
+          ? s.fiado_received_items.map((f) => `<div>• ${esc(f.client_name)} (origem ${f.origin_date.split('-').reverse().join('/')}): <strong>${fmtMoney(f.amount_cents)}</strong> (${esc(f.method)})</div>`).join('')
+          : '<div class="muted">Nenhum recebimento de fiado anterior nesta data.</div>';
+        const unfinHtml = (s.unfinalized_items || []).length
+          ? s.unfinalized_items.map((u) => `<div>• ${esc(String(u.scheduled_at || '').slice(11, 16))} — ${esc(u.client_label || 'Cliente')} (${esc(u.service_name || 'Serviço')}): ${fmtMoney(u.price_cents || 0)}</div>`).join('')
+          : '<div class="muted">Nenhum serviço pendente de finalização nesta data.</div>';
+        body.innerHTML = `
+          ${s.already_closed ? `<div style="background:rgba(16,185,129,0.16);border:1px solid #10b981;border-radius:10px;padding:8px 10px;margin-bottom:10px;color:#6ee7b7;">✅ <strong>Caixa já fechado</strong> em ${esc(String(s.closed_at || '').slice(0, 16).replace('T', ' '))} por ${esc(s.closed_by || 'Gerente')}.</div>` : ''}
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin-bottom:10px;">
+            <div style="background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.35);border-radius:10px;padding:10px;"><div class="muted" style="font-size:0.74rem;">Total Entradas Pagas</div><strong style="font-size:1.1rem;color:#6ee7b7;">${fmtMoney(s.total_in_cents || 0)}</strong></div>
+            <div style="background:rgba(239,68,68,0.12);border:1px solid rgba(239,68,68,0.35);border-radius:10px;padding:10px;"><div class="muted" style="font-size:0.74rem;">Saídas + Comissões</div><strong style="font-size:1.1rem;color:#fca5a5;">${fmtMoney(s.total_out_cents || 0)}</strong></div>
+            <div style="background:rgba(250,204,21,0.14);border:1px solid rgba(250,204,21,0.45);border-radius:10px;padding:10px;"><div class="muted" style="font-size:0.74rem;">Saldo Líquido em Caixa</div><strong style="font-size:1.1rem;color:#fde68a;">${fmtMoney(s.net_cash_cents || 0)}</strong></div>
+          </div>
+          <div style="background:rgba(15,23,42,0.65);border:1px solid rgba(148,163,184,0.25);border-radius:10px;padding:10px;margin-bottom:8px;">
+            <strong>Por Forma de Pagamento (contabilizado no caixa):</strong><br>
+            Dinheiro: <strong>${fmtMoney(m.dinheiro || 0)}</strong> · Pix: <strong>${fmtMoney(m.pix || 0)}</strong> · Débito: <strong>${fmtMoney(m.cartao_debito || 0)}</strong> · Crédito: <strong>${fmtMoney(m.cartao_credito || 0)}</strong> · Outros: <strong>${fmtMoney(m.outros || 0)}</strong>
+          </div>
+          <div style="background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.3);border-radius:10px;padding:10px;margin-bottom:8px;">
+            <strong>Recebimentos de Fiados Anteriores (separados dos serviços do dia): ${fmtMoney(s.fiado_received_today_cents || 0)}</strong>
+            <div style="margin-top:4px;font-size:0.8rem;">${fiadoRecHtml}</div>
+          </div>
+          <div style="background:rgba(245,158,11,0.1);border:1px solid rgba(245,158,11,0.35);border-radius:10px;padding:10px;margin-bottom:8px;">
+            <strong>Fiado / A Receber do Dia (NÃO entra no dinheiro em caixa): ${fmtMoney(s.fiado_new_today_cents || 0)}</strong>
+          </div>
+          <div style="background:rgba(148,163,184,0.08);border:1px solid rgba(148,163,184,0.25);border-radius:10px;padding:10px;margin-bottom:8px;">
+            <strong>Serviços Concluídos / Pendentes Ainda Não Finalizados (à parte — não somam no caixa):</strong>
+            <div style="margin-top:4px;font-size:0.8rem;">${unfinHtml}</div>
+          </div>
+          <div style="background:rgba(15,23,42,0.55);border:1px solid rgba(148,163,184,0.2);border-radius:10px;padding:10px;">
+            <strong>Vendas por Barbeiro:</strong>
+            <div style="margin-top:4px;font-size:0.8rem;">${barberHtml}</div>
+          </div>`;
+      } catch (err) {
+        body.innerHTML = `<div style="color:#fca5a5;">${esc(err.message || 'Erro ao carregar fechamento.')}</div>`;
+      }
+    }
+    $('btnOpenCashCloseModal')?.addEventListener('click', () => {
+      const todayIso = getTodayLocalIso();
+      if ($('cashCloseDate')) $('cashCloseDate').value = todayIso;
+      $('cashCloseModal')?.classList.remove('hidden');
+      loadCashCloseSummaryV71(todayIso);
+    });
+    $('btnCloseCashModal')?.addEventListener('click', () => $('cashCloseModal')?.classList.add('hidden'));
+    $('cashCloseDate')?.addEventListener('change', () => loadCashCloseSummaryV71($('cashCloseDate').value));
+    $('cashClosePeriod')?.addEventListener('change', () => loadCashCloseSummaryV71($('cashCloseDate')?.value || getTodayLocalIso()));
+    $('btnSaveAutoCashClose')?.addEventListener('click', async () => {
+      try {
+        const r = await api('/api/cash/auto-close-config', {
+          method: 'PUT',
+          body: JSON.stringify({
+            enabled: Boolean($('chkAutoCashClose')?.checked),
+            period: $('autoCashClosePeriod')?.value || 'day',
+            day_of_month: Number($('autoCashCloseDay')?.value || 1)
+          })
+        });
+        showToast(r.message || '✅ Configuração de fechamento automático salva!');
+        loadCashCloseSummaryV71($('cashCloseDate')?.value || getTodayLocalIso());
+      } catch (err) { showToast(err.message || 'Erro ao salvar configuração.', true); }
+    });
+
+    // v7.2.0: Branch View/Edit Mode toggle + Clients Active (3 months) KPI + Free Plan Blurred Insignias
+    let _branchEditActive = false;
+    $('btnToggleBranchEditMode')?.addEventListener('click', () => {
+      _branchEditActive = !_branchEditActive;
+      $('branchEditStatusPill')?.classList.toggle('hidden', !_branchEditActive);
+      const b = $('btnToggleBranchEditMode');
+      if (b) b.textContent = _branchEditActive ? '✏️ Modo Edição Ativo · Voltar p/ Visualização' : '👁 Modo Visualização · Ativar Edição';
+      showToast(_branchEditActive ? '🔴 Modo Edição ativado! A filial será notificada sobre alterações.' : '👁 Retornado ao Modo Visualização segura.');
+    });
+
+    function updateClientsActive3mKpiV72() {
+      const clis = state.clients || [];
+      const cutoff = Date.now() - (90 * 24 * 60 * 60 * 1000);
+      const sales = state.sales || [];
+      const lastVisitByCli = new Map();
+      for (const s of sales) {
+        if (!s.client_id) continue;
+        const ts = Date.parse(String(s.created_at || ''));
+        if (Number.isFinite(ts) && ts > (lastVisitByCli.get(s.client_id) || 0)) lastVisitByCli.set(s.client_id, ts);
+      }
+      let activeCnt = 0;
+      for (const c of clis) {
+        const lv = lastVisitByCli.get(c.id) || Date.parse(String(c.created_at || '')) || 0;
+        if (lv >= cutoff) activeCnt += 1;
+      }
+      if ($('kpiClientsActive3m')) $('kpiClientsActive3m').textContent = String(activeCnt);
+      if ($('kpiClientsOff3mSub')) $('kpiClientsOff3mSub').textContent = `Inativos / Off (+3 meses): ${Math.max(0, clis.length - activeCnt)}`;
+    }
+    updateClientsActive3mKpiV72();
+    const insBox = $('insigniasShowcaseBox');
+    if (insBox && state.user && String(state.user.plan || 'free').toLowerCase() === 'free' && !state.license?.trial_active) {
+      insBox.classList.add('insignias-free-blur');
+      insBox.title = 'Atualize o plano para ver suas insígnias';
+    }
+    $('btnConfirmCashClose')?.addEventListener('click', async () => {
+      if (!_lastCashCloseData) return;
+      try {
+        const r = await api('/api/cash/close', { method: 'POST', body: JSON.stringify(_lastCashCloseData) });
+        showToast(r.message || '✅ Fechamento de caixa salvo!');
+        loadCashCloseSummaryV71(_lastCashCloseData.date);
+      } catch (err) { showToast(err.message || 'Erro ao salvar fechamento.', true); }
+    });
+    const printCashCloseV71 = (detailed) => {
+      if (!_lastCashCloseData) return;
+      const s = _lastCashCloseData.summary || {};
+      const m = s.by_method || {};
+      const w = window.open('', '_blank', 'width=680,height=800');
+      if (!w) return;
+      w.document.write(`<html><head><title>Fechamento de Caixa ${_lastCashCloseData.date}</title><style>body{font-family:monospace;padding:18px;font-size:13px}h2{margin:0 0 8px}hr{border:0;border-top:1px dashed #333;margin:10px 0}</style></head><body>
+        <h2>FECHAMENTO DE CAIXA (${detailed ? 'DETALHADO' : 'RESUMIDO'})</h2>
+        <div>Data: ${_lastCashCloseData.date.split('-').reverse().join('/')}</div><hr>
+        <div>Dinheiro: ${fmtMoney(m.dinheiro || 0)}</div>
+        <div>Pix: ${fmtMoney(m.pix || 0)}</div>
+        <div>Debito: ${fmtMoney(m.cartao_debito || 0)}</div>
+        <div>Credito: ${fmtMoney(m.cartao_credito || 0)}</div>
+        <div>Outros: ${fmtMoney(m.outros || 0)}</div>
+        <div>Fiados Anteriores Recebidos: ${fmtMoney(s.fiado_received_today_cents || 0)}</div>
+        <div>Total Entradas: ${fmtMoney(s.total_in_cents || 0)}</div>
+        <div>Total Saidas + Comissoes: ${fmtMoney(s.total_out_cents || 0)}</div>
+        <div><strong>SALDO LIQUIDO EM CAIXA: ${fmtMoney(s.net_cash_cents || 0)}</strong></div><hr>
+        <div>Fiados Novos do Dia (a receber): ${fmtMoney(s.fiado_new_today_cents || 0)}</div>
+        ${detailed ? `<hr><div><strong>Por Barbeiro:</strong></div>${(s.by_barber || []).map((b) => `<div>- ${esc(b.barber_name)}: ${b.count} venda(s) = ${fmtMoney(b.total_cents)}</div>`).join('')}` : ''}
+      </body></html>`);
+      w.document.close();
+      w.print();
+    };
+    $('btnPrintCashCloseBrief')?.addEventListener('click', () => printCashCloseV71(false));
+    $('btnPrintCashCloseFull')?.addEventListener('click', () => printCashCloseV71(true));
+
+    // Edit Partner & Resend Permanent Code (Email / WhatsApp)
+    $('btnCancelEditPartner')?.addEventListener('click', () => $('editPartnerModal')?.classList.add('hidden'));
+    $('editPartnerForm')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const pid = $('editPartnerId')?.value;
+      if (!pid) return;
+      try {
+        const r = await api(`/api/partners/${pid}`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            name: $('editPartnerName')?.value.trim(),
+            phone: $('editPartnerPhone')?.value.trim(),
+            role: $('editPartnerRole')?.value,
+            share_pct: Number($('editPartnerShare')?.value || 0),
+            permissions: {
+              audit_log_view: Boolean($('editPartnerAuditView')?.checked),
+              caixa: Boolean($('editPartnerPermCaixa')?.checked),
+              caixa_entrada: Boolean($('editPartnerPermCaixa')?.checked),
+              caixa_saida: Boolean($('editPartnerPermCaixaSaida')?.checked),
+              estoque: Boolean($('editPartnerPermEstoque')?.checked),
+              cadastros: Boolean($('editPartnerPermCadastros')?.checked),
+              config: Boolean($('editPartnerPermConfig')?.checked),
+              clientes_delete: Boolean($('editPartnerPermDelCli')?.checked)
+            }
+          })
+        });
+        $('editPartnerModal')?.classList.add('hidden');
+        showToast(r.message || '✅ Sócio/Subgerente atualizado!');
+        loadPartnersV29();
+      } catch (err) { showToast(err.message || 'Erro ao editar.', true); }
+    });
+    $('btnResendPartnerCodeEmail')?.addEventListener('click', async () => {
+      const pid = $('editPartnerId')?.value;
+      if (!pid) return;
+      try {
+        const r = await api(`/api/partners/${pid}/resend-code`, { method: 'POST', body: JSON.stringify({ via_email: true }) });
+        showToast(r.email_sent ? `📧 Código permanente ${r.permanent_code} reenviado para o e-mail cadastrado!` : `Código permanente: ${r.permanent_code} (use também o botão WhatsApp).`);
+      } catch (err) { showToast(err.message || 'Erro ao reenviar código.', true); }
+    });
+    $('btnResendPartnerCodeWa')?.addEventListener('click', async () => {
+      const pid = $('editPartnerId')?.value;
+      if (!pid) return;
+      try {
+        const r = await api(`/api/partners/${pid}/resend-code`, { method: 'POST', body: JSON.stringify({ via_email: false }) });
+        if (r.whatsapp_url) window.open(r.whatsapp_url, '_blank', 'noopener');
+        else showToast('Cadastre um número de WhatsApp para enviar por WhatsApp.', true);
+      } catch (err) { showToast(err.message || 'Erro ao abrir WhatsApp.', true); }
+    });
+
+    // Permanent Non-Deletable Categorized Audit Log + Manager Undo Partner Edit
+    async function loadAuditLogsV71(cat = 'all') {
+      const box = $('auditLogsListBox');
+      if (!box) return;
+      try {
+        const r = await api(`/api/audit-logs?category=${encodeURIComponent(cat)}`);
+        const logs = r.logs || [];
+        const isOwner = !state.user?.partner_id;
+        box.innerHTML = logs.length
+          ? logs.map((l) => `<div class="list-item" style="padding:7px 9px;display:flex;justify-content:space-between;align-items:center;gap:8px;">
+              <div>
+                <div class="item-title" style="font-size:0.8rem;">${esc(l.action)} <span class="badge">${esc(l.category)}</span></div>
+                <div class="item-meta" style="font-size:0.75rem;">${esc(String(l.created_at || '').slice(0, 16).replace('T', ' '))} · <strong>${esc(l.actor || 'Sistema')}</strong> · ${esc(l.details || '')}</div>
+              </div>
+              ${isOwner && l.prev_snapshot_json ? `<button type="button" class="btn btn-sm" data-undo-audit="${l.id}" title="Reverter esta alteração mantendo o registro permanente">↩ Desfazer</button>` : ''}
+            </div>`).join('')
+          : '<div class="muted" style="font-size:0.8rem;">Nenhum registro nesta categoria ainda.</div>';
+        box.querySelectorAll('[data-undo-audit]').forEach((b) => {
+          b.addEventListener('click', async () => {
+            const aid = Number(b.getAttribute('data-undo-audit'));
+            try {
+              const res = await api(`/api/audit-logs/${aid}/undo`, { method: 'POST', body: '{}' });
+              showToast(res.message || '↩ Alteração revertida com sucesso!');
+              loadPartnersV29();
+              loadAuditLogsV71(cat);
+            } catch (err) { showToast(err.message || 'Erro ao desfazer alteração.', true); }
+          });
+        });
+      } catch {}
+    }
+
+    // Direct Client WhatsApp Message Modal (Aniversário, Cobrança c/ Pix, Outros)
+    let _activeMsgClientV74 = null;
+    let _activeMsgModeV74 = 'other';
+    function fillClientMsgTemplateV74(mode) {
+      _activeMsgModeV74 = mode;
+      const cli = _activeMsgClientV74;
+      if (!cli) return;
+      const shopName = state.settings?.shop_name || 'Nossa Barbearia';
+      const pixKey = state.settings?.pix_key || '(chave Pix não configurada)';
+      const chargeBox = $('clientMsgChargeBox');
+      if (chargeBox) chargeBox.classList.toggle('hidden', mode !== 'charge');
+      const ta = $('clientMsgText');
+      if (!ta) return;
+      if (mode === 'birthday') {
+        ta.value = `🎂 Feliz Aniversário, ${cli.name}! A equipe da ${shopName} deseja muitas felicidades, saúde e sucesso. Quando quiser comemorar com um visual renovado, estamos te esperando! ✂️✨`;
+      } else if (mode === 'charge') {
+        const valStr = ($('clientMsgChargeValue')?.value || '').trim() || (cli.pending_cents > 0 ? (cli.pending_cents / 100).toFixed(2).replace('.', ',') : '0,00');
+        if ($('clientMsgChargeValue') && !$('clientMsgChargeValue').value && cli.pending_cents > 0) {
+          $('clientMsgChargeValue').value = (cli.pending_cents / 100).toFixed(2).replace('.', ',');
+        }
+        ta.value = `Olá ${cli.name}! Passando para lembrar do valor em aberto na ${shopName}: R$ ${valStr}.\nVocê pode quitar via Pix usando a chave: ${pixKey}\nQualquer dúvida, estamos à disposição!`;
+      } else {
+        ta.value = `Olá ${cli.name}! Aqui é da ${shopName}. `;
+      }
+    }
+    window.openClientMsgModalV74 = function (cli) {
+      _activeMsgClientV74 = cli;
+      if ($('clientMsgTargetInfo')) {
+        $('clientMsgTargetInfo').textContent = `${cli.name} · ${cli.phone ? formatBrPhone(cli.phone) : 'Sem WhatsApp cadastrado'}`;
+      }
+      if ($('clientMsgStatus')) $('clientMsgStatus').textContent = '';
+      if ($('clientMsgChargeValue')) $('clientMsgChargeValue').value = cli.pending_cents > 0 ? (cli.pending_cents / 100).toFixed(2).replace('.', ',') : '';
+      fillClientMsgTemplateV74('other');
+      $('clientMsgModal')?.classList.remove('hidden');
+    };
+    document.querySelectorAll('[data-cmsg-mode]').forEach((b) => {
+      b.addEventListener('click', () => fillClientMsgTemplateV74(b.getAttribute('data-cmsg-mode')));
+    });
+    $('clientMsgChargeValue')?.addEventListener('input', () => {
+      if (_activeMsgModeV74 === 'charge') fillClientMsgTemplateV74('charge');
+    });
+    $('btnCloseClientMsgModal')?.addEventListener('click', () => $('clientMsgModal')?.classList.add('hidden'));
+    $('btnSendClientMsgNow')?.addEventListener('click', async () => {
+      if (!_activeMsgClientV74) return;
+      const msg = ($('clientMsgText')?.value || '').trim();
+      if (!msg) return showToast('Digite a mensagem antes de enviar.', true);
+      const st = $('clientMsgStatus');
+      if (st) st.textContent = 'Enviando mensagem...';
+      try {
+        const r = await api('/api/clients/send-message', {
+          method: 'POST',
+          body: JSON.stringify({ client_id: _activeMsgClientV74.id, mode: _activeMsgModeV74, message: msg })
+        });
+        if (r.direct_sent) {
+          if (st) st.textContent = '✅ Mensagem enviada automaticamente em segundo plano via WhatsApp API!';
+          showToast('✅ Mensagem entregue automaticamente via WhatsApp API!');
+        } else {
+          if (st) st.textContent = r.delivery_failed
+            ? '⚠️ Falha no envio automático (alerta registrado no sininho 🔔). Abrindo WhatsApp em 1 clique...'
+            : '📲 Abrindo WhatsApp em 1 clique com a mensagem pronta (configure a API em Configurações para envio automático).';
+          if (r.whatsapp_url) window.open(r.whatsapp_url, '_blank', 'noopener');
+          else showToast('Este cliente não possui WhatsApp cadastrado.', true);
+        }
+      } catch (err) {
+        if (st) st.textContent = err.message || 'Erro ao enviar.';
+        showToast(err.message || 'Erro ao enviar mensagem.', true);
+      }
+    });
+    document.querySelectorAll('[data-audit-cat]').forEach((b) => {
+      b.addEventListener('click', () => {
+        document.querySelectorAll('[data-audit-cat]').forEach((x) => x.classList.remove('btn-primary'));
+        b.classList.add('btn-primary');
+        loadAuditLogsV71(b.getAttribute('data-audit-cat'));
+      });
+    });
+    if (state.user) {
+      loadAuditLogsV71('all');
+      api(`/api/cash/closing-summary?date=${encodeURIComponent(getTodayLocalIso())}`)
+        .then((r) => { if (r?.summary?.unclosed_yesterday) $('unclosedYesterdayBadge')?.classList.remove('hidden'); })
+        .catch(() => {});
+    }
+
+    function initUnifiedCadastrosV76() {
+      let currentFilter = 'all';
+      const applyFilter = (mode) => {
+        currentFilter = mode || 'all';
+        const eqPanel = $('panel-equipe');
+        const stPanel = $('panel-estoque');
+        const blkCard = $('cadastrosBlocksCard');
+        const grid = $('cadastrosBarbersServicesGrid');
+        const cards = grid ? Array.from(grid.children) : [];
+        const isCadastrosOpen = eqPanel && !eqPanel.classList.contains('hidden');
+        if (!isCadastrosOpen) return;
+        if (cards[0]) cards[0].classList.toggle('hidden', currentFilter !== 'all' && currentFilter !== 'barbers');
+        if (cards[1]) cards[1].classList.toggle('hidden', currentFilter !== 'all' && currentFilter !== 'services');
+        if (stPanel) stPanel.classList.toggle('hidden', currentFilter !== 'all' && currentFilter !== 'products');
+        if (blkCard) blkCard.classList.toggle('hidden', currentFilter !== 'all' && currentFilter !== 'blocks');
+        document.querySelectorAll('[data-cad-filter]').forEach((b) => {
+          b.classList.toggle('btn-primary', b.getAttribute('data-cad-filter') === currentFilter);
+        });
+      };
+
+      const renderQuotas = () => {
+        const bar = $('cadastrosQuotaBar');
+        if (!bar) return;
+        const plan = String(state?.license?.effective_plan || state?.license?.plan || 'free').toLowerCase();
+        const isFree = plan === 'free';
+        const isEss = plan === 'essential' || plan === 'starter';
+        const maxBarbers = isFree ? 1 : (isEss ? 3 : 999);
+        const maxServices = isFree ? 6 : (isEss ? 25 : 999);
+        const maxProducts = isFree ? 5 : (isEss ? 40 : 999);
+        const bCnt = Array.isArray(state?.barbers) ? state.barbers.length : 0;
+        const sCnt = Array.isArray(state?.services) ? state.services.length : 0;
+        const pCnt = Array.isArray(state?.products) ? state.products.length : 0;
+
+        const mkPill = (label, cur, lim) => {
+          const hit = lim < 999 && cur >= lim;
+          const limTxt = lim >= 999 ? '∞' : String(lim);
+          const cls = hit ? 'background:rgba(239,68,68,0.16);border:1px solid #ef4444;color:#fca5a5;' : 'background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.4);color:#a7f3d0;';
+          const tag = hit ? ' 🔒 Limite atingido' : '';
+          return `<span style="padding:4px 10px;border-radius:999px;font-size:0.78rem;font-weight:700;${cls}">${label}: ${cur}/${limTxt}${tag}</span>`;
+        };
+        const anyHit = (maxBarbers < 999 && bCnt >= maxBarbers) || (maxServices < 999 && sCnt >= maxServices) || (maxProducts < 999 && pCnt >= maxProducts);
+        bar.innerHTML =
+          mkPill('✂ Barbeiros', bCnt, maxBarbers) +
+          mkPill('💈 Serviços', sCnt, maxServices) +
+          mkPill('📦 Produtos', pCnt, maxProducts) +
+          (anyHit ? `<button type="button" id="btnCadastrosUpgrade" class="btn btn-sm btn-primary" style="margin-left:auto;">⚡ Limite atingido · Ver Planos</button>` : '');
+        $('btnCadastrosUpgrade')?.addEventListener('click', () => {
+          document.querySelector('.tabs .tab-btn[data-tab="config"]')?.click();
+        });
+      };
+
+      document.querySelectorAll('[data-cad-filter]').forEach((b) => {
+        b.addEventListener('click', () => applyFilter(b.getAttribute('data-cad-filter')));
+      });
+      $('gestaoOpenClientes')?.addEventListener('click', () => {
+        $('gestaoPopoverMenu')?.classList.add('hidden');
+        document.querySelector('.tabs .tab-btn[data-tab="clientes"]')?.click();
+      });
+      document.querySelectorAll('.tabs .tab-btn[data-tab]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const t = btn.getAttribute('data-tab');
+          if (t === 'equipe') {
+            setTimeout(() => { applyFilter(currentFilter); renderQuotas(); }, 20);
+          }
+        });
+      });
+      setInterval(renderQuotas, 8000);
+      setTimeout(renderQuotas, 1200);
+    }
+    initUnifiedCadastrosV76();
+
+    const checkHealthUpdateV75 = async () => {
+      if (document.hidden) return;
       try {
         const r = await fetch('/health', { cache: 'no-store' });
         if (!r.ok) return;
@@ -6662,7 +7607,11 @@
           triggerSilentZeroF5UpdateV327();
         }
       } catch {}
-    }, 4000);
+    };
+    setInterval(checkHealthUpdateV75, 30000);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) checkHealthUpdateV75();
+    });
   }
 
   bootV21();

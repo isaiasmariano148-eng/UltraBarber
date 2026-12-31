@@ -205,6 +205,19 @@
   });
 
   // --- PWA Install & SW ---
+  // The first install of the service worker is not an update, so it must not reload the page.
+  const ubHadServiceWorker = Boolean(navigator.serviceWorker && navigator.serviceWorker.controller);
+  // An update never interrupts someone: it waits for 30 quiet seconds with no window open and no field in use.
+  let ubLastActivity = 0;
+  ['input', 'pointerdown', 'keydown'].forEach((ev) => document.addEventListener(ev, () => { ubLastActivity = Date.now(); }, { capture: true, passive: true }));
+  function ubReloadWhenIdle() {
+    const el = document.activeElement;
+    const busy = Date.now() - ubLastActivity < 30000
+      || (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))
+      || [...document.querySelectorAll('.modal-backdrop')].some((m) => m.getClientRects().length > 0);
+    if (busy && document.visibilityState === 'visible') setTimeout(ubReloadWhenIdle, 3000);
+    else window.location.reload();
+  }
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();
@@ -5853,7 +5866,7 @@
         }
         if (sig !== _ubCurrentBuildSig) {
           _ubUpdatingNow = true;
-          showToast(`✨ Nova atualização v${ver} encontrada! Atualizando agora...`);
+          showToast(manual ? `✨ Nova atualização v${ver} encontrada! Atualizando agora...` : `✨ Nova versão v${ver} pronta. Ela entra quando você fizer uma pausa.`);
           try {
             if ('caches' in window) {
               const ks = await caches.keys();
@@ -5864,7 +5877,8 @@
               await Promise.all(regs.map((r) => r.update().catch(() => {})));
             }
           } catch {}
-          setTimeout(() => window.location.reload(), 900);
+          if (manual) setTimeout(() => window.location.reload(), 900);
+          else ubReloadWhenIdle();
         } else if (manual) {
           showToast(`✓ UltraBarber v${ver} já está atualizado!`);
         }
@@ -5875,9 +5889,9 @@
 
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.addEventListener('controllerchange', () => {
-        if (!_ubUpdatingNow) {
+        if (!_ubUpdatingNow && ubHadServiceWorker) {
           _ubUpdatingNow = true;
-          window.location.reload();
+          ubReloadWhenIdle();
         }
       });
     }
@@ -6622,14 +6636,14 @@
         await Promise.all(regs.map((r) => r.update().catch(() => {})));
       }
     } catch {}
-    location.reload();
+    ubReloadWhenIdle();
   }
   async function bootV21() {
     try {
       if ('serviceWorker' in navigator) {
         navigator.serviceWorker.getRegistrations().then((regs) => regs.forEach((r) => r.update().catch(() => {}))).catch(() => {});
         navigator.serviceWorker.addEventListener('controllerchange', () => {
-          if (_knownServerVer) triggerSilentZeroF5UpdateV327();
+          if (_knownServerVer && ubHadServiceWorker) triggerSilentZeroF5UpdateV327();
         });
       }
       const h = await api('/health');

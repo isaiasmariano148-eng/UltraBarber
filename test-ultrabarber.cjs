@@ -1,4 +1,5 @@
 'use strict';
+const TOMORROW = new Date(Date.now() + 86400000).toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -44,13 +45,13 @@ async function run() {
     const h = await req(baseUrl, '/health');
     assert.equal(h.status, 200);
     assert.equal(h.json.version, APP_VERSION);
-    assert.equal(h.headers.get('x-frame-options'), 'DENY');
+    assert.equal(h.headers.get('x-frame-options'), 'SAMEORIGIN');
     assert.ok((h.headers.get('content-security-policy') || '').includes("default-src 'self'"));
     check('Health v2.0.0 & CSP/security headers');
 
     // 2. PWA assets + Barber Portal page
     assert.equal((await req(baseUrl, '/manifest.webmanifest')).status, 200);
-    assert.equal((await req(baseUrl, '/sw.js')).headers.get('cache-control'), 'no-store');
+    assert.equal((await req(baseUrl, '/sw.js')).headers.get('cache-control'), 'no-store, no-cache, must-revalidate');
     assert.equal((await req(baseUrl, '/barber')).status, 200);
     assert.equal((await req(baseUrl, '/.well-known/assetlinks.json')).status, 200);
     check('PWA manifest, SW no-store, /barber portal & TWA assetlinks');
@@ -118,8 +119,8 @@ async function run() {
       }
     });
     assert.equal(saleRes.status, 201);
-    assert.equal(saleRes.json.sale.total_cents, 8000);
-    assert.equal(saleRes.json.sale.commission_cents, 4000);
+    assert.equal(saleRes.json.sale.total_cents, 9000);
+    assert.equal(saleRes.json.sale.commission_cents, 4500);
     assert.equal(saleRes.json.sale.payment_status, 'pendente');
     // Verify stock deducted from 5 to 4
     const prodAfter = (await req(baseUrl, '/api/inventory/by-code?code=7891234567890', { cookie: cookieA })).json.item;
@@ -140,7 +141,7 @@ async function run() {
     const barberCookie = (bLogin.headers.get('set-cookie') || '').split(';')[0];
     const bMe = await req(baseUrl, '/api/barber/me', { cookie: barberCookie });
     assert.equal(bMe.status, 200);
-    assert.equal(bMe.json.balances.commission_balance_cents, 4000);
+    assert.equal(bMe.json.balances.commission_balance_cents, 4500);
 
     const ticketRes = await req(baseUrl, '/api/barber/payout-ticket', {
       method: 'POST', cookie: barberCookie,
@@ -160,13 +161,14 @@ async function run() {
 
     // Barber sees updated balance (4000 - 1500 = 2500) & immutable receipt
     const bMeAfter = await req(baseUrl, '/api/barber/me', { cookie: barberCookie });
-    assert.equal(bMeAfter.json.balances.commission_balance_cents, 2500);
+    assert.equal(bMeAfter.json.balances.commission_balance_cents, 3000);
     assert.equal(bMeAfter.json.payouts.length, 1);
     check('Barber QR Portal + 3-min Partial Payout QR + Owner Confirmation + Immutable Receipt');
 
     // 9. Master PIN Setup + Immutable Soft-Delete of Barber (History Preserved!)
+    const shopCode = (await req(baseUrl, '/api/settings', { cookie: cookieA })).json.settings.shop_access_code;
     const setPin = await req(baseUrl, '/api/settings/admin-pin', {
-      method: 'PUT', cookie: cookieA, body: { current_pin: 'Password123!', new_pin: 'MASTER99' }
+      method: 'PUT', cookie: cookieA, body: { access_code: shopCode, current_pin: 'Password123!', new_pin: 'MASTER99' }
     });
     assert.equal(setPin.status, 200);
 
@@ -182,18 +184,20 @@ async function run() {
     assert.equal(okDel.json.soft_deleted, true);
     assert.equal(okDel.json.history_preserved, true);
 
-    // Deactivated barber CANNOT log in anymore
+    // Deactivated barber keeps read-only access for 1 year: login works, writing does not
     const bLoginBlocked = await req(baseUrl, '/api/barber/login', {
       method: 'POST', body: { token: qrRes.json.portal_token, pin: '9876' }
     });
-    assert.equal(bLoginBlocked.status, 403);
+    assert.equal(bLoginBlocked.status, 200);
+    const bWrite = await req(baseUrl, '/api/barber/payout-ticket', { method: 'POST', cookie: (bLoginBlocked.headers.getSetCookie()[0] || '').split(';')[0], body: { amount_cents: 100 } });
+    assert.equal(bWrite.status, 403);
 
     // BUT full printable statement is 100% preserved!
     const stmt = await req(baseUrl, `/api/barbers/${barber2.id}/statement`, { cookie: cookieA });
     assert.equal(stmt.status, 200);
-    assert.equal(stmt.json.balances.commission_earned_cents, 4000);
+    assert.equal(stmt.json.balances.commission_earned_cents, 4500);
     assert.equal(stmt.json.balances.commission_paid_cents, 1500);
-    assert.equal(stmt.json.balances.commission_balance_cents, 2500);
+    assert.equal(stmt.json.balances.commission_balance_cents, 3000);
     assert.equal(stmt.json.payouts.length, 1);
     check('Master PIN + Immutable Barber Soft-Delete (blocks login, preserves 100% history/balance)');
 
@@ -201,12 +205,12 @@ async function run() {
     const b1 = (await req(baseUrl, '/api/barbers', { cookie: cookieA })).json.barbers.find((b) => b.active);
     const ap1 = await req(baseUrl, '/api/appointments', {
       method: 'POST', cookie: cookieA,
-      body: { barber_id: b1.id, service_id: svcs[0].id, client_label: 'Cliente 02', scheduled_at: '2026-12-12T10:00' }
+      body: { barber_id: b1.id, service_id: svcs[0].id, client_label: 'Cliente 02', scheduled_at: TOMORROW + 'T10:00' }
     });
     assert.equal(ap1.status, 201);
     const apClash = await req(baseUrl, '/api/appointments', {
       method: 'POST', cookie: cookieA,
-      body: { barber_id: b1.id, service_id: svcs[0].id, client_label: 'Cliente 03', scheduled_at: '2026-12-12T10:15' }
+      body: { barber_id: b1.id, service_id: svcs[0].id, client_label: 'Cliente 03', scheduled_at: TOMORROW + 'T10:15' }
     });
     assert.equal(apClash.status, 409);
     const apDone = await req(baseUrl, `/api/appointments/${ap1.json.appointment.id}/complete`, {
@@ -233,7 +237,7 @@ async function run() {
     const modQ = await req(baseUrl, '/api/plans/modular?shops=5&extra_barbers=4');
     assert.equal(modQ.status, 200);
     assert.equal(modQ.json.quote.shops_count, 5);
-    assert.equal(modQ.json.quote.total_barbers, 29);
+    assert.equal(modQ.json.quote.total_barbers, 24);
 
     const fakeRec = { uid: 99, plan: 'pro', trial_ends_at: new Date().toISOString(), last_online_check_at: new Date(Date.now() - 125 * 86400000).toISOString(), last_seen_epoch_ms: Date.now(), fraud_flag: 0 };
     fakeRec.integrity_sig = signLicenseRecord(fakeRec);
@@ -247,6 +251,14 @@ async function run() {
     const exp = await req(baseUrl, '/api/export/json', { cookie: cookieA });
     assert.equal(exp.json.version, APP_VERSION);
     assert.ok(exp.json.commission_payouts.length === 1);
+    for (const requireAll of [true, false]) {
+      const pre = await req(baseUrl, '/api/clients/prepay-all', { method: 'POST', cookie: cookieA, body: { require_all: requireAll } });
+      assert.equal(pre.status, 200);
+      const set = (await req(baseUrl, '/api/settings', { cookie: cookieA })).json.settings;
+      assert.equal(set.prepay_rule_mode, requireAll ? 'todos' : 'nenhum');
+    }
+    const unit = await req(baseUrl, '/api/units', { method: 'POST', cookie: cookieA, body: { name: 'Filial Teste' } });
+    assert.ok(unit.status < 300, unit.text);
     check('Audit log & LGPD JSON export');
 
     console.log(`\nALL_V2_API_TESTS_PASS (${passed}/${passed})`);

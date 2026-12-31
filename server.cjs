@@ -20,9 +20,11 @@ const {
   checkRemoteUpdate,
   getUpdateCache
 } = require('./license-guard.cjs');
+const { createCloudStore } = require('./cloud-store.cjs');
+const { verifySignature: verifyStripeSignature, createStripePlans } = require('./stripe-plans.cjs');
 const os = require('node:os');
 
-const APP_VERSION = '7.10.1';
+const APP_VERSION = '7.11.0';
 const OWNER_FULL_MODE = process.env.UB_OWNER_FULL === '1';
 const SERVER_FINGERPRINT = crypto
   .createHash('sha256')
@@ -59,8 +61,8 @@ db.exec('PRAGMA temp_store = MEMORY;');
 db.exec('PRAGMA foreign_keys = ON;');
 
 // --- Cloud Persistence Vault & Real Auth Email OTP (Supabase São Paulo sa-east-1 — 24/7 independent of local PC) ---
-const UB_SUPABASE_URL = String(process.env.UB_SUPABASE_URL || 'https://yymkuohsaeliijtowdxh.supabase.co').replace(/\/+$/, '');
-const UB_SUPABASE_ANON_KEY = String(process.env.UB_SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inl5bWt1b2hzYWVsaWlqdG93ZHhoIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTI0NDkyOTAsImV4cCI6MjEwODAyNTI5MH0.Fvn2afnuuLKVEGDCMsRWDZy3VGYVSkNKErdsvQwYWBU');
+const UB_SUPABASE_URL = String(process.env.UB_CLOUD_URL || 'https://njkykzvbnnvwjnmqgqyh.supabase.co').replace(/\/+$/, '');
+const UB_SUPABASE_ANON_KEY = String(process.env.UB_CLOUD_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5qa3lrenZibm52d2pubXFncXloIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTg3NDk1NzIsImV4cCI6MjExNDMyNTU3Mn0.UlcxoUTg1Vc2nL6ko6XO1kabXZwiUqtWGSUYs824MZQ');
 const UB_VAULT_SECRET = String(process.env.UB_VAULT_SECRET || '');
 const UB_CLOUD_VAULT_ENABLED = Boolean(UB_SUPABASE_URL && UB_SUPABASE_ANON_KEY && UB_VAULT_SECRET);
 const RESEND_API_KEY = String(process.env.RESEND_API_KEY || '');
@@ -241,8 +243,6 @@ async function sendWelcomeVerificationEmail(email, name, shopName, accessCode, v
   }
   return { ok: false, provider: 'none', error: 'NO_MAILER' };
 }
-let _cloudVaultRestored = false;
-let _lastVaultSyncMs = 0;
 
 async function callSupabaseRpc(fnName, payload) {
   if (!UB_CLOUD_VAULT_ENABLED) return null;
@@ -262,48 +262,42 @@ async function callSupabaseRpc(fnName, payload) {
   } catch { return null; }
 }
 
-async function ensureCloudVaultRestored() {
-  if (_cloudVaultRestored || !UB_CLOUD_VAULT_ENABLED || process.env.VERCEL !== '1') return;
-  _cloudVaultRestored = true;
-  try {
-    const cnt = db.prepare('SELECT COUNT(*) AS c FROM users').get().c;
-    if (cnt > 0) return;
-    const res = await callSupabaseRpc('ub_vault_load', { p_secret: UB_VAULT_SECRET, p_app_id: 'ultrabarber-prod' });
-    if (res && res.ok && res.found && res.db_b64) {
-      const buf = Buffer.from(res.db_b64, 'base64');
-      const sha = crypto.createHash('sha256').update(buf).digest('hex');
-      if (!res.sha256 || sha === res.sha256) {
-        try { db.close(); } catch {}
-        fs.writeFileSync(DB_PATH, buf);
-        db = new DatabaseSync(DB_PATH);
-        db.exec('PRAGMA journal_mode = WAL;');
-        db.exec('PRAGMA foreign_keys = ON;');
-      }
-    }
-  } catch {}
-}
+const cloudStore = UB_CLOUD_VAULT_ENABLED && (process.env.VERCEL === '1' || process.env.UB_CLOUD_STORE_FORCE === '1')
+  ? createCloudStore({
+    url: UB_SUPABASE_URL,
+    key: UB_SUPABASE_ANON_KEY,
+    secret: UB_VAULT_SECRET,
+    appId: process.env.UB_CLOUD_APP_ID || 'ultrabarber-prod',
+    version: APP_VERSION,
+    readDb() { db.exec('PRAGMA wal_checkpoint(TRUNCATE);'); return fs.readFileSync(DB_PATH); },
+    writeDb(buf) {
+      try { db.close(); } catch {}
+      for (const ext of ['-wal', '-shm']) { try { fs.unlinkSync(DB_PATH + ext); } catch {} }
+      fs.writeFileSync(DB_PATH, buf);
+      db = new DatabaseSync(DB_PATH);
+      db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
+    },
+    changes: () => db.prepare('SELECT total_changes() AS n').get().n,
+    onReload: () => migrateSchema()
+  })
+  : null;
 
-async function syncVaultToSupabase() {
-  if (!UB_CLOUD_VAULT_ENABLED || process.env.VERCEL !== '1') return;
-  const now = Date.now();
-  if (now - _lastVaultSyncMs < 1500) return;
-  _lastVaultSyncMs = now;
-  try {
-    db.exec('PRAGMA wal_checkpoint(TRUNCATE);');
-    const buf = fs.readFileSync(DB_PATH);
-    if (buf.length > 4 * 1024 * 1024) return;
-    const sha = crypto.createHash('sha256').update(buf).digest('hex');
-    await callSupabaseRpc('ub_vault_save', {
-      p_secret: UB_VAULT_SECRET,
-      p_app_id: 'ultrabarber-prod',
-      p_version: APP_VERSION,
-      p_db_b64: buf.toString('base64'),
-      p_sha256: sha
-    });
-  } catch {}
-}
 db.exec('PRAGMA busy_timeout = 5000;');
 
+function ensureColumn(table, col, def) {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+  if (cols.length === 0) return;
+  if (!cols.includes(col)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
+  }
+}
+
+function generateShopAccessCode(uid) {
+  return `UB-${crypto.createHash('sha256').update(`shop:${uid}:${crypto.randomBytes(4).toString('hex')}`).digest('hex').slice(0, 6).toUpperCase()}`;
+}
+
+// Runs at start and after a database arrives from the cloud, so an older copy gains the new columns.
+function migrateSchema() {
 db.exec(`
 CREATE TABLE IF NOT EXISTS users (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -654,13 +648,6 @@ CREATE INDEX IF NOT EXISTS idx_payouts_uid_barber ON commission_payouts(uid, bar
 `);
 
 // Safe column migrations for existing v1.0.0 databases
-function ensureColumn(table, col, def) {
-  const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
-  if (cols.length === 0) return;
-  if (!cols.includes(col)) {
-    db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
-  }
-}
 ensureColumn('shop_settings', 'logo_data_url', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('shop_settings', 'brand_highlight_color', "TEXT NOT NULL DEFAULT '#d4a64a'");
 ensureColumn('shop_settings', 'owner_whatsapp', "TEXT NOT NULL DEFAULT ''");
@@ -725,11 +712,6 @@ ensureColumn('partners', 'share_pct', 'REAL NOT NULL DEFAULT 0');
 ensureColumn('partners', 'unit_id', 'INTEGER DEFAULT NULL');
 ensureColumn('partners', 'pwd_reset_requested_at', "TEXT NOT NULL DEFAULT ''");
 
-ensureColumn('shop_units', 'split_mode', "TEXT NOT NULL DEFAULT 'fixed'");
-ensureColumn('shop_units', 'split_pct', 'REAL NOT NULL DEFAULT 30');
-ensureColumn('shop_units', 'split_services_pct', 'REAL NOT NULL DEFAULT 30');
-ensureColumn('shop_units', 'split_products_pct', 'REAL NOT NULL DEFAULT 10');
-ensureColumn('shop_units', 'extra_barbers_reallocated', 'INTEGER NOT NULL DEFAULT 0');
 ensureColumn('shop_settings', 'client_can_pick_barber', 'INTEGER NOT NULL DEFAULT 1');
 ensureColumn('shop_settings', 'card_gateway_provider', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('shop_settings', 'card_checkout_url', "TEXT NOT NULL DEFAULT ''");
@@ -830,6 +812,20 @@ CREATE TABLE IF NOT EXISTS client_change_requests (
   created_at TEXT NOT NULL,
   FOREIGN KEY (uid) REFERENCES users(id) ON DELETE CASCADE
 );
+CREATE TABLE IF NOT EXISTS stripe_events (
+  id TEXT PRIMARY KEY,
+  type TEXT NOT NULL,
+  result TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS plan_subscriptions (
+  sub_id TEXT PRIMARY KEY,
+  uid INTEGER NOT NULL,
+  plan TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active',
+  created_at TEXT NOT NULL,
+  FOREIGN KEY (uid) REFERENCES users(id) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS plan_checkouts (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   uid INTEGER NOT NULL,
@@ -891,9 +887,6 @@ try {
   }
 } catch { try { db.exec('ROLLBACK'); } catch {} }
 
-function generateShopAccessCode(uid) {
-  return `UB-${crypto.createHash('sha256').update(`shop:${uid}:${crypto.randomBytes(4).toString('hex')}`).digest('hex').slice(0, 6).toUpperCase()}`;
-}
 // Ensure every existing shop has a unique shop_access_code
 try {
   const missingCodes = db.prepare("SELECT uid FROM shop_settings WHERE shop_access_code = '' OR shop_access_code IS NULL").all();
@@ -945,8 +938,17 @@ CREATE INDEX IF NOT EXISTS idx_services_uid_active ON services(uid, active);
 CREATE INDEX IF NOT EXISTS idx_partners_uid_active ON partners(uid, active);
 CREATE INDEX IF NOT EXISTS idx_appts_uid_status_sched ON appointments(uid, status, scheduled_at);
 `);
+// After the table exists: before it, a new database would never get these columns.
+ensureColumn('shop_units', 'split_mode', "TEXT NOT NULL DEFAULT 'fixed'");
+ensureColumn('shop_units', 'split_pct', 'REAL NOT NULL DEFAULT 30');
+ensureColumn('shop_units', 'split_services_pct', 'REAL NOT NULL DEFAULT 30');
+ensureColumn('shop_units', 'split_products_pct', 'REAL NOT NULL DEFAULT 10');
+ensureColumn('shop_units', 'extra_barbers_reallocated', 'INTEGER NOT NULL DEFAULT 0');
 
 // --- Helpers ---
+}
+migrateSchema();
+
 function nowIso() { return new Date().toISOString(); }
 function cleanStr(val, max = 160) {
   return String(val ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max);
@@ -1089,6 +1091,8 @@ function signSessionToken(prefix, payloadObj) {
 }
 
 function verifySessionToken(token, expectedPrefix) {
+  // With durable storage the session table decides: a token whose row is gone (logout, other database) is not valid.
+  if (cloudStore) return null;
   const parts = String(token || '').split('.');
   if (parts.length !== 3 || parts[0] !== expectedPrefix) return null;
   const expectedSig = crypto.createHmac('sha256', UB_SESSION_SECRET).update(`${parts[0]}.${parts[1]}`).digest('base64url').slice(0, 32);
@@ -1125,6 +1129,7 @@ function getSessionUser(req) {
     const parsed = verifySessionToken(token, 's1');
     if (!parsed || !parsed.u) return null;
     let uRow = db.prepare('SELECT id, email, name, shop_name, plan, password_hash FROM users WHERE id = ?').get(parsed.u);
+    if (uRow && parsed.e && String(uRow.email).toLowerCase() !== String(parsed.e).toLowerCase()) uRow = null;
     if (!uRow && parsed.e) {
       uRow = db.prepare('SELECT id, email, name, shop_name, plan, password_hash FROM users WHERE lower(email) = ?').get(String(parsed.e).toLowerCase());
     }
@@ -1261,6 +1266,11 @@ function ensureLicenseRow(uid, plan = 'free') {
   }
   return rec;
 }
+
+const STRIPE_WEBHOOK_SECRET = String(process.env.UB_STRIPE_WEBHOOK_SECRET || '');
+const STRIPE_PORTAL_URL = 'https://billing.stripe.com/p/login/cNi6oJ3Bh8WF4hNbsj9ws00';
+const OWNER_EMAIL = String(process.env.UB_OWNER_EMAIL || '').trim().toLowerCase();
+const stripePlans = createStripePlans({ db: () => db, nowIso, ensureLicenseRow, signLicenseRecord, evaluateLicense, logAudit });
 
 function touchLicenseOnlineCheck(uid, onlineSuccess) {
   const rec = ensureLicenseRow(uid);
@@ -1722,15 +1732,16 @@ function getLiveAssetsHash() {
 }
 
 // --- HTTP Router ---
-const server = http.createServer(async (req, res) => {
+async function handleRequest(req, res) {
   try {
     const parsedUrl = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
     const pathname = parsedUrl.pathname;
     const method = req.method || 'GET';
 
     if (pathname === '/health' && method === 'GET') {
+      const cloud = cloudStore ? await cloudStore.check() : null;
       res.setHeader('Cache-Control', 'no-store');
-      return sendJson(res, 200, { ok: true, app: 'UltraBarber', version: APP_VERSION, assets_hash: getLiveAssetsHash(), db: UB_CLOUD_VAULT_ENABLED ? 'sqlite-wal+supabase-sa-east-1' : 'sqlite-wal', cloud_vault: UB_CLOUD_VAULT_ENABLED, pix_ready: true, owner_desktop_unlock: process.env.ULTRABARBER_OWNER_DESKTOP === '1', timestamp: nowIso() });
+      return sendJson(res, cloud && !cloud.ok ? 503 : 200, { ok: !cloud || cloud.ok, app: 'UltraBarber', version: APP_VERSION, assets_hash: getLiveAssetsHash(), db: UB_CLOUD_VAULT_ENABLED ? 'sqlite-wal+supabase-sa-east-1' : 'sqlite-wal', cloud_vault: Boolean(cloud && cloud.ok), cloud, pix_ready: true, owner_desktop_unlock: process.env.ULTRABARBER_OWNER_DESKTOP === '1', timestamp: nowIso() });
     }
 
     if (pathname === '/api/nexus/heartbeat' && method === 'GET') {
@@ -1738,22 +1749,11 @@ const server = http.createServer(async (req, res) => {
         ok: true,
         app: 'UltraBarber',
         version: APP_VERSION,
-        cloud_vault: UB_CLOUD_VAULT_ENABLED,
+        cloud_vault: Boolean(cloudStore && cloudStore.status.ok),
         region: 'sa-east-1',
         reconnect_endpoints: ['https://ultrabarber-oficial.vercel.app'],
         timestamp: nowIso()
       });
-    }
-
-    if (pathname.startsWith('/api/')) {
-      await ensureCloudVaultRestored();
-      if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
-        res.on('finish', () => {
-          if (res.statusCode >= 200 && res.statusCode < 300) {
-            syncVaultToSupabase().catch(() => {});
-          }
-        });
-      }
     }
 
     // Remote Version Control & Progressive Forced Update Policy (Nexus IA Control Layer)
@@ -1796,6 +1796,15 @@ const server = http.createServer(async (req, res) => {
       db.prepare('INSERT INTO sessions (token, uid, expires_at) VALUES (?, ?, ?)').run(token, u.id, exp);
       res.setHeader('Set-Cookie', `ub_session=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${30 * 86400}`);
       return sendJson(res, 200, { ok: true, owner_desktop: true, plan: 'pro_master', shop_name: u.shop_name });
+    }
+
+    if (pathname === '/api/stripe/webhook' && method === 'POST') {
+      if (!STRIPE_WEBHOOK_SECRET) return sendJson(res, 503, { error: 'STRIPE_NOT_CONFIGURED' });
+      const chunks = []; let size = 0;
+      for await (const c of req) { size += c.length; if (size > 1024 * 1024) return sendJson(res, 413, { error: 'BODY_TOO_LARGE' }); chunks.push(c); }
+      const raw = Buffer.concat(chunks);
+      if (!verifyStripeSignature(raw, req.headers['stripe-signature'], STRIPE_WEBHOOK_SECRET)) return sendJson(res, 400, { error: 'BAD_SIGNATURE' });
+      return sendJson(res, 200, { ok: true, result: stripePlans.apply(JSON.parse(raw.toString('utf8'))) });
     }
 
     if (pathname === '/api/plans' && method === 'GET') {
@@ -1932,7 +1941,6 @@ const server = http.createServer(async (req, res) => {
         db.prepare('DELETE FROM password_reset_tokens WHERE uid = ? AND used_at = \'\'').run(owner.id);
         db.prepare('INSERT INTO password_reset_tokens (uid, email, provider, code_hash, attempts, expires_at, used_at, created_at) VALUES (?, ?, ?, ?, 0, ?, \'\', ?)')
           .run(owner.id, owner.email.toLowerCase(), delivery.provider, delivery.code ? hashSecret(delivery.code) : '', expiresAt, ts);
-        await syncVaultToSupabase();
 
         // Check if this same Gerente email also holds a staff role in another barbershop (informational bridge)
         const otherStaff = db.prepare(`
@@ -1968,7 +1976,6 @@ const server = http.createServer(async (req, res) => {
         db.prepare('UPDATE partners SET pwd_reset_requested_at = ? WHERE id = ?').run(ts, partner.id);
         db.prepare("INSERT INTO owner_alerts (uid, kind, title, details, read_flag, created_at) VALUES (?, 'security', ?, ?, 0, ?)")
           .run(partner.uid, `🔑 Recuperação solicitada: ${partner.name}`, `O subgerente/sócio ${partner.name} (${partner.email}) solicitou recuperação de acesso em ${ts}.`, ts);
-        await syncVaultToSupabase();
         return sendJson(res, 200, {
           ok: true,
           sent: true,
@@ -1986,7 +1993,6 @@ const server = http.createServer(async (req, res) => {
         const ts = nowIso();
         db.prepare("INSERT INTO owner_alerts (uid, kind, title, details, barber_id, read_flag, created_at) VALUES (?, 'barber_pwd_reset', ?, ?, ?, 0, ?)")
           .run(barber.uid, `🔑 Barbeiro solicitou recuperação: ${barber.name}`, `O barbeiro ${barber.name} (${barber.barber_code}) solicitou recuperação de acesso em ${ts}.`, barber.id, ts);
-        await syncVaultToSupabase();
         return sendJson(res, 200, {
           ok: true,
           sent: true,
@@ -2041,7 +2047,6 @@ const server = http.createServer(async (req, res) => {
       db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashSecret(newPassword), tokenRow.uid);
       db.prepare('UPDATE password_reset_tokens SET used_at = ? WHERE id = ?').run(ts, tokenRow.id);
       db.prepare('DELETE FROM sessions WHERE uid = ? AND partner_id IS NULL').run(tokenRow.uid);
-      await syncVaultToSupabase();
       return sendJson(res, 200, {
         ok: true,
         message: '✅ Senha redefinida com sucesso! Agora você já pode entrar com sua nova senha.'
@@ -2150,6 +2155,12 @@ const server = http.createServer(async (req, res) => {
       const products = db.prepare('SELECT id, name, sku, qty, sale_cents AS sell_price_cents FROM inventory WHERE uid = ? AND qty > 0 ORDER BY id ASC').all(s.uid)
         .map((pr) => ({ ...pr, photo_url: '/gallery/produtos-barbearia.jpg' }));
       const units = db.prepare('SELECT id, unit_code, name, address, phone FROM shop_units WHERE uid = ? AND active = 1 ORDER BY id ASC').all(s.uid);
+      const reviewStats = db.prepare('SELECT COUNT(*) AS count, AVG(client_rating) AS average FROM appointments WHERE uid = ? AND client_rating BETWEEN 1 AND 5').get(s.uid);
+      const reviewList = db.prepare("SELECT client_label, client_rating, client_review_comment FROM appointments WHERE uid = ? AND client_rating BETWEEN 1 AND 5 AND client_review_comment <> '' ORDER BY client_reviewed_at DESC LIMIT 12").all(s.uid)
+        .map((r) => {
+          const [first, ...rest] = String(r.client_label || 'Cliente').trim().split(/\s+/);
+          return { author: rest.length ? `${first} ${rest[rest.length - 1][0]}.` : first, rating: r.client_rating, text: r.client_review_comment };
+        });
       const amenities = normalizeAmenities(s.amenities_json);
       const ownerRow = db.prepare('SELECT plan FROM users WHERE id = ?').get(s.uid) || { plan: 'free' };
       const licRow = ensureLicenseRow(s.uid, ownerRow.plan || 'free');
@@ -2159,6 +2170,7 @@ const server = http.createServer(async (req, res) => {
       const safeCardUrl = isSafePublicHttpsUrl(s.card_checkout_url || '') ? s.card_checkout_url : '';
       return sendJson(res, 200, {
         ok: true,
+        reviews: { count: reviewStats.count, average: Number(reviewStats.average || 0), list: reviewList },
         shop: {
           uid: s.uid,
           public_slug: s.public_slug,
@@ -2462,7 +2474,7 @@ const server = http.createServer(async (req, res) => {
       const body = await readJsonBody(req);
       const s = resolvePublicShop(parsedUrl) || (body.uid ? db.prepare('SELECT * FROM shop_settings WHERE uid = ?').get(toInt(body.uid, 0)) : db.prepare('SELECT * FROM shop_settings ORDER BY uid ASC LIMIT 1').get());
       if (!s) return sendJson(res, 404, { error: 'Barbearia não encontrada.' });
-      const origin = `${req.headers['x-forwarded-proto'] || 'https'}://${req.headers.host || 'ultrabarber-app.vercel.app'}`;
+      const origin = `${req.headers['x-forwarded-proto'] || 'https'}://${req.headers.host || 'ultrabarber-oficial.vercel.app'}`;
       const bookingUrl = `${origin}/agendar/${encodeURIComponent(s.public_slug || slugifyShop(s.shop_name, s.uid))}`;
       const replyText = s.whatsapp_greeting_msg && s.whatsapp_greeting_msg.trim()
         ? s.whatsapp_greeting_msg.replace(/\{\{LINK\}\}/g, bookingUrl).replace(/\{\{BARBEARIA\}\}/g, s.shop_name)
@@ -2695,7 +2707,6 @@ const server = http.createServer(async (req, res) => {
         db.prepare("UPDATE appointments SET status = 'cancelado', canceled_at = ?, cancel_reason = 'Cancelado pelo cliente após solicitação da barbearia' WHERE id = ?").run(ts, apptId);
         db.prepare("INSERT INTO owner_alerts (uid, kind, title, details, barber_id, read_flag, created_at) VALUES (?, 'booking', ?, ?, ?, 0, ?)")
           .run(appt.uid, `✅ Cliente aceitou cancelamento: ${appt.client_label}`, `Horário ${appt.scheduled_at} cancelado sem taxa após solicitação da barbearia.${wasPrepaid ? ' (Pré-pago: providenciar estorno)' : ''}`, appt.barber_id, ts);
-        await syncVaultToSupabase();
         return sendJson(res, 200, {
           ok: true,
           canceled: true,
@@ -2709,7 +2720,6 @@ const server = http.createServer(async (req, res) => {
       db.prepare('UPDATE appointments SET client_declined_cancel = 1 WHERE id = ?').run(apptId);
       db.prepare("INSERT INTO owner_alerts (uid, kind, title, details, barber_id, read_flag, created_at) VALUES (?, 'booking', ?, ?, ?, 0, ?)")
         .run(appt.uid, `⚠ Cliente manteve a marcação: ${appt.client_label}`, `O cliente optou por NÃO cancelar o horário ${appt.scheduled_at}. Registro salvo.`, appt.barber_id, ts);
-      await syncVaultToSupabase();
       return sendJson(res, 200, {
         ok: true,
         canceled: false,
@@ -2730,7 +2740,6 @@ const server = http.createServer(async (req, res) => {
         .run(executed, rating, comment, ts, apptId);
       db.prepare("INSERT INTO owner_alerts (uid, kind, title, details, barber_id, read_flag, created_at) VALUES (?, 'review', ?, ?, ?, 0, ?)")
         .run(appt.uid, `⭐ Nova avaliação (${rating}★): ${appt.client_label}`, `Executado: ${executed ? 'Sim' : 'Não'}${comment ? ' · Comentário: ' + comment : ''}`, appt.barber_id, ts);
-      await syncVaultToSupabase();
       return sendJson(res, 200, {
         ok: true,
         executed: Boolean(executed),
@@ -2790,7 +2799,6 @@ const server = http.createServer(async (req, res) => {
       const ts = nowIso();
       db.prepare('UPDATE client_phone_pins SET verified_at = ? WHERE id = ?').run(ts, row.id);
       db.prepare("UPDATE clients SET phone_verified = 1 WHERE uid = ? AND replace(replace(replace(replace(phone,'(',''),')',''),'-',''),' ','') LIKE ?").run(shopUid, `%${digits.slice(-9)}`);
-      await syncVaultToSupabase();
       return sendJson(res, 200, { ok: true, verified: true, message: '✅ Telefone verificado com sucesso! Nas próximas visitas basta escolher a data e o horário.' });
     }
 
@@ -2832,7 +2840,6 @@ const server = http.createServer(async (req, res) => {
       if (autoVerifiedFallback) {
         db.prepare("UPDATE users SET email_verified = 1, email_verify_token = '' WHERE id = ?").run(uid);
       }
-      await syncVaultToSupabase();
       // Open directly inside the app into the blurred Profile Onboarding Modal (with explicit email verification badge inside Profile)
       return sendJson(res, 201, {
         ok: true,
@@ -2856,7 +2863,6 @@ const server = http.createServer(async (req, res) => {
         return;
       }
       db.prepare("UPDATE users SET email_verified = 1, email_verify_token = '' WHERE id = ?").run(userRow.id);
-      await syncVaultToSupabase();
       const shop = db.prepare('SELECT shop_access_code, shop_name FROM shop_settings WHERE uid = ?').get(userRow.id) || {};
       const code = escapeHtml(shop.shop_access_code || '');
       const htmlOk = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>E-mail verificado — UltraBarber</title><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0b1120;color:#f8fafc;font-family:system-ui,sans-serif;padding:20px}.card{max-width:480px;width:100%;background:#111827;border:1px solid #10b981;border-radius:16px;padding:28px;text-align:center}.code{font-family:monospace;font-size:28px;font-weight:900;letter-spacing:4px;color:#34d399;background:#0f172a;border:1px dashed #10b981;border-radius:12px;padding:14px;margin:16px 0}a{display:inline-block;margin-top:14px;background:#10b981;color:#052e16;font-weight:800;text-decoration:none;padding:13px 24px;border-radius:10px;font-size:15px}</style></head><body><div class="card"><div style="font-size:42px;margin-bottom:8px;">✅</div><h2 style="color:#6ee7b7;margin:0 0 8px;">E-mail verificado!</h2><p style="color:#e2e8f0;margin:0 0 12px;">Olá, <strong>${escapeHtml(userRow.name)}</strong>! Seja muito bem-vindo ao <strong>UltraBarber</strong>.</p><p style="color:#cbd5e1;font-size:14px;margin:0;">Esse é o seu <strong>Código de Acesso Único de Gerente</strong> — use-o toda vez que for fazer login junto com seu e-mail e senha:</p><div class="code">${code}</div><a href="/?verified=1">Clique para voltar à tela inicial de login</a></div></body></html>`;
@@ -2880,7 +2886,6 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 401, { error: 'Código inválido ou expirado. Confira o código no seu e-mail (e na caixa de Spam) e tente novamente.' });
       }
       db.prepare("UPDATE users SET email_verified = 1, email_verify_token = '' WHERE id = ?").run(userRow.id);
-      await syncVaultToSupabase();
       const shop = db.prepare('SELECT shop_access_code FROM shop_settings WHERE uid = ?').get(userRow.id) || {};
       return sendJson(res, 200, {
         ok: true,
@@ -2905,7 +2910,6 @@ const server = http.createServer(async (req, res) => {
       const hostHdr = String(req.headers['x-forwarded-host'] || req.headers.host || 'ultrabarber-oficial.vercel.app').split(',')[0].trim();
       const verifyUrl = `${proto}://${hostHdr}/api/auth/verify-email?token=${verifyToken}`;
       const mailRes = await sendWelcomeVerificationEmail(userRow.email, userRow.name, shop.shop_name || userRow.shop_name, shop.shop_access_code || '', verifyUrl);
-      await syncVaultToSupabase();
       if (!mailRes.ok) {
         return sendJson(res, 429, { error: 'Aguarde 1 a 2 minutos antes de solicitar um novo e-mail de verificação (confira também a caixa de Spam).' });
       }
@@ -3037,7 +3041,6 @@ const server = http.createServer(async (req, res) => {
       if (user) {
         db.prepare('UPDATE users SET email_verified = 1, google_linked = 1 WHERE id = ?').run(user.id);
         ensureLicenseRow(user.id, user.plan);
-        await syncVaultToSupabase();
         res.writeHead(302, {
           Location: Number(user.onboarding_completed) === 0 ? '/?twa=1&welcome=1' : '/?twa=1',
           'Set-Cookie': [
@@ -3057,7 +3060,6 @@ const server = http.createServer(async (req, res) => {
       const newShopCode = generateEasyShopCode();
       db.prepare("UPDATE shop_settings SET shop_access_code = ? WHERE uid = ? AND (shop_access_code IS NULL OR shop_access_code = '')").run(newShopCode, uid);
       ensureLicenseRow(uid, 'free');
-      await syncVaultToSupabase();
       res.writeHead(302, {
         Location: '/?twa=1&welcome=1',
         'Set-Cookie': [
@@ -3811,7 +3813,6 @@ const server = http.createServer(async (req, res) => {
           const nextFails = Number(uState.code_reveal_fails || 0) + 1;
           const locked = nextFails >= 3 ? 1 : 0;
           db.prepare('UPDATE users SET code_reveal_fails = ?, code_reveal_locked = ? WHERE id = ?').run(nextFails, locked, uid);
-          await syncVaultToSupabase();
           if (locked) {
             return sendJson(res, 423, {
               locked: true,
@@ -3826,7 +3827,6 @@ const server = http.createServer(async (req, res) => {
         if (!code) {
           code = generateEasyShopCode();
           db.prepare('UPDATE shop_settings SET shop_access_code = ? WHERE uid = ?').run(code, uid);
-          await syncVaultToSupabase();
         }
         return sendJson(res, 200, { ok: true, shop_access_code: code, label: 'Seu Código Único de Gerente' });
       }
@@ -3879,7 +3879,6 @@ const server = http.createServer(async (req, res) => {
         const body = await readJsonBody(req);
         const draftJson = JSON.stringify(body || {}).slice(0, 8000);
         db.prepare('UPDATE users SET onboarding_draft_json = ? WHERE id = ?').run(draftJson, uid);
-        await syncVaultToSupabase();
         return sendJson(res, 200, { ok: true });
       }
 
@@ -3915,9 +3914,13 @@ const server = http.createServer(async (req, res) => {
         }
         db.prepare("UPDATE users SET name = ?, shop_name = ?, phone = ?, recovery_email = ?, recovery_phone = ?, cpf = ?, birth_date = ?, onboarding_completed = 1, onboarding_draft_json = '{}' WHERE id = ?")
           .run(name, shopName, phone, recoveryEmail, recoveryPhone, cpf, birthDate, uid);
+        // The first real shop name also gives the booking page its address; the old one keeps working by its number.
+        const slugRow = db.prepare('SELECT public_slug FROM shop_settings WHERE uid = ?').get(uid);
+        if (slugRow && /^minha-barbearia(-\d+)?$/.test(slugRow.public_slug || '')) {
+          db.prepare('UPDATE shop_settings SET public_slug = ? WHERE uid = ?').run(slugifyShop(shopName, uid), uid);
+        }
         db.prepare('UPDATE shop_settings SET shop_name = ?, address = ?, maps_url = ?, owner_whatsapp = ?, phone = ?, phone_is_pix = ?, pix_key = ?, extra_pix_keys_json = ?, bank_account_info = ?, card_checkout_url = ?, whatsapp_greeting_msg = ?, updated_at = ? WHERE uid = ?')
           .run(shopName, address, mapsUrl, ownerWa, ownerWa, phoneIsPix, pixKey, JSON.stringify(extraPix), bankInfo, cardUrl, waGreeting, nowIso(), uid);
-        await syncVaultToSupabase();
         return sendJson(res, 200, { ok: true, message: '✅ Perfil e dados da barbearia salvos com sucesso!' });
       }
 
@@ -3932,7 +3935,6 @@ const server = http.createServer(async (req, res) => {
         const hostHdr = String(req.headers['x-forwarded-host'] || req.headers.host || 'ultrabarber-oficial.vercel.app').split(',')[0].trim();
         const verifyUrl = `${proto}://${hostHdr}/api/auth/verify-email?token=${verifyToken}`;
         const mailRes = await sendWelcomeVerificationEmail(uRow.email, uRow.name, shopRow.shop_name || uRow.shop_name, code, verifyUrl);
-        await syncVaultToSupabase();
         if (!mailRes.ok) return sendJson(res, 429, { error: 'Aguarde 1 a 2 minutos antes de solicitar um novo envio (confira Caixa de Entrada e Spam).' });
         return sendJson(res, 200, { ok: true, message: `📧 E-mail enviado para ${uRow.email}! Confira sua Caixa de Entrada e a pasta de Spam.` });
       }
@@ -3957,7 +3959,6 @@ const server = http.createServer(async (req, res) => {
         const hostHdr = String(req.headers['x-forwarded-host'] || req.headers.host || 'ultrabarber-oficial.vercel.app').split(',')[0].trim();
         const verifyUrl = `${proto}://${hostHdr}/api/auth/verify-email?token=${verifyToken}`;
         await sendWelcomeVerificationEmail(newEmail, user.name, shopRow.shop_name || user.shop_name, shopRow.shop_access_code || '', verifyUrl);
-        await syncVaultToSupabase();
         return sendJson(res, 200, { ok: true, message: `E-mail atualizado para ${newEmail}. Enviamos o link de verificação para a nova caixa de entrada.` });
       }
 
@@ -3965,8 +3966,7 @@ const server = http.createServer(async (req, res) => {
         const body = await readJsonBody(req);
         const requireAll = body.require_all !== false;
         db.prepare('UPDATE clients SET allow_booking_without_prepay = ? WHERE uid = ?').run(requireAll ? 0 : 1, uid);
-        db.prepare('UPDATE shop_settings SET client_prepay_mode = ?, updated_at = ? WHERE uid = ?').run(requireAll ? 'todos' : 'nenhum', nowIso(), uid);
-        await syncVaultToSupabase();
+        db.prepare('UPDATE shop_settings SET prepay_rule_mode = ?, client_prepay_required = ?, updated_at = ? WHERE uid = ?').run(requireAll ? 'todos' : 'nenhum', requireAll ? 1 : 0, nowIso(), uid);
         return sendJson(res, 200, { ok: true, message: requireAll ? '✅ Pagamento antecipado ativado para todos os clientes!' : '✅ Exigência geral de pré-pagamento removida.' });
       }
 
@@ -3986,7 +3986,6 @@ const server = http.createServer(async (req, res) => {
           : (existingCli.avatar_data_url || '');
         db.prepare('UPDATE clients SET phone = ?, phone2 = ?, notes = ?, cpf = ?, birthday = ?, avatar_data_url = ? WHERE id = ? AND uid = ?')
           .run(phone, phone2, notes, cpf, birthday, avatar, cid, uid);
-        await syncVaultToSupabase();
         return sendJson(res, 200, { ok: true, client: db.prepare('SELECT * FROM clients WHERE id = ?').get(cid) });
       }
 
@@ -4007,7 +4006,6 @@ const server = http.createServer(async (req, res) => {
         if (newPin.length < 4 || newPin.length > 32) return sendJson(res, 400, { error: 'A Senha Mestra deve ter entre 4 e 32 caracteres.' });
         db.prepare('UPDATE shop_settings SET admin_pin_hash = ?, updated_at = ? WHERE uid = ?').run(hashSecret(newPin), nowIso(), uid);
         logAudit(uid, user.email, 'SET_ADMIN_PIN', 'settings', uid, 'Senha Mestra atualizada');
-        await syncVaultToSupabase();
         return sendJson(res, 200, { ok: true });
       }
 
@@ -4563,7 +4561,6 @@ function expireStaleExclusiveAppointments(uid) {
         }
         db.prepare(`UPDATE appointments SET cancel_requested_at = ?, cancel_request_reason = ?, client_declined_cancel = 0 WHERE ${sqlWhere}`).run(ts, reason, uid, todayStr);
         logAudit(uid, user.email, 'REQUEST_CANCEL_ALL', 'appointments', affected.length, `Solicitação enviada (${scope}): ${reason.slice(0, 80)}`);
-        await syncVaultToSupabase();
         return sendJson(res, 200, {
           ok: true,
           notified_count: affected.length,
@@ -5018,6 +5015,8 @@ function expireStaleExclusiveAppointments(uid) {
           br_code: brCode,
           qr_svg: generateQrSvg(brCode, 210),
           paypal_url: paypalUrl,
+          card_url: found.stripe_checkout_url ? `${found.stripe_checkout_url}?client_reference_id=${txid}&prefilled_email=${encodeURIComponent(user.email)}` : '',
+          card_auto: Boolean(found.stripe_checkout_url && STRIPE_WEBHOOK_SECRET),
           recipient: OFFICIAL_NEXUS_PIX.merchant_name
         });
       }
@@ -5027,6 +5026,14 @@ function expireStaleExclusiveAppointments(uid) {
         const rec = ensureLicenseRow(uid, user.plan || 'free');
         if (!rec.plan || rec.plan === 'free') {
           return sendJson(res, 400, { ok: false, error: 'Sua conta já está no plano gratuito (sem recorrência ativa para cancelar).' });
+        }
+        if (stripePlans.activeSubscription(uid) && !Number(rec.cancel_at_period_end)) {
+          return sendJson(res, 200, {
+            ok: true,
+            recurrence_canceled: false,
+            portal_url: STRIPE_PORTAL_URL,
+            message: 'Para parar a cobrança no cartão, abra a página segura do Stripe e entre com o e-mail usado no pagamento. O plano continua ativo até o fim do período pago.'
+          });
         }
         const nowMs = Date.now();
         const existingPaidUntilMs = Date.parse(rec.plan_paid_until || '') || 0;
@@ -5049,6 +5056,31 @@ function expireStaleExclusiveAppointments(uid) {
           effective_plan: licEval.effective_plan,
           message: `Recorrência cancelada com sucesso! Seu plano ${rec.plan.toUpperCase()} permanece ativo até ${new Date(paidUntilIso).toLocaleDateString('pt-BR')} (durabilidade integral de 30 dias garantida, sem nova cobrança).`
         });
+      }
+
+      const planCheckoutStatusMatch = pathname.match(/^\/api\/plans\/checkout\/(\d+)$/);
+      if (planCheckoutStatusMatch && method === 'GET') {
+        const ck = db.prepare('SELECT id, status, item_name FROM plan_checkouts WHERE id = ? AND uid = ?').get(Number(planCheckoutStatusMatch[1]), uid);
+        return ck ? sendJson(res, 200, { ok: true, ...ck }) : sendJson(res, 404, { error: 'Checkout não encontrado.' });
+      }
+
+      // Pix and PayPal have no automatic notice: the app owner checks the money and releases the plan.
+      if (pathname.startsWith('/api/owner/checkouts')) {
+        const g = db.prepare('SELECT google_linked FROM users WHERE id = ?').get(uid) || {};
+        if (!OWNER_EMAIL || String(user.email).toLowerCase() !== OWNER_EMAIL || Number(g.google_linked) !== 1 || (user.role && user.role !== 'dono')) return sendJson(res, 200, { ok: true, checkouts: null });
+        if (pathname === '/api/owner/checkouts' && method === 'GET') {
+          return sendJson(res, 200, { ok: true, checkouts: db.prepare("SELECT c.id, c.item_type, c.item_name, c.amount_cents, c.txid, c.receipt_note, c.confirmed_at, u.email, u.shop_name FROM plan_checkouts c JOIN users u ON u.id = c.uid WHERE c.status = 'em_verificacao' ORDER BY c.id DESC LIMIT 100").all() });
+        }
+        const m = pathname.match(/^\/api\/owner\/checkouts\/(\d+)\/(approve|reject)$/);
+        if (m && method === 'POST') {
+          const ck = db.prepare("SELECT * FROM plan_checkouts WHERE id = ? AND status = 'em_verificacao'").get(Number(m[1]));
+          if (!ck) return sendJson(res, 404, { error: 'Pedido não encontrado ou já resolvido.' });
+          const ok = m[2] === 'approve';
+          if (ok && ck.item_type === 'plan') stripePlans.setPlan(ck.uid, ck.item_id, Date.now() + 31 * 86400000, 1);
+          db.prepare('UPDATE plan_checkouts SET status = ? WHERE id = ?').run(ok ? 'pago' : 'recusado', ck.id);
+          logAudit(ck.uid, user.email, ok ? 'PLAN_ACTIVATED' : 'PLAN_CHECKOUT_REJECTED', 'plan_checkout', ck.id, `${ck.item_name} | TXID=${ck.txid}`);
+          return sendJson(res, 200, { ok: true });
+        }
       }
 
       const planCheckoutConfirmMatch = pathname.match(/^\/api\/plans\/checkout\/(\d+)\/confirm$/);
@@ -5424,7 +5456,6 @@ function expireStaleExclusiveAppointments(uid) {
         const dayOfMonth = Math.max(1, Math.min(28, toInt(body.day_of_month, 1)));
         db.prepare('UPDATE shop_settings SET auto_cash_close = ?, auto_cash_close_period = ?, auto_cash_close_day = ?, updated_at = ? WHERE uid = ?')
           .run(enabled, period, dayOfMonth, nowIso(), uid);
-        await syncVaultToSupabase();
         const label = period === 'year' ? 'Anual (dia 01/01)' : (period === 'month' ? `Mensal (dia ${dayOfMonth})` : 'Diário');
         return sendJson(res, 200, { ok: true, enabled: Boolean(enabled), period, day_of_month: dayOfMonth, message: enabled ? `✅ Fechamento de caixa automático ${label} ligado!` : 'Fechamento automático desativado (modo manual).' });
       }
@@ -5476,7 +5507,6 @@ function expireStaleExclusiveAppointments(uid) {
         }
         const waUrl = fullPhone ? `https://wa.me/${fullPhone}?text=${encodeURIComponent(msgText)}` : '';
         logAudit(uid, `${user.name || user.email} [${shopRow.shop_access_code || 'GERENTE'}]`, 'CLIENT_MESSAGE', 'client', cid, `Mensagem (${mode}) para ${cli.name} [${directSent ? 'ENTREGUE AUTO' : (deliveryFailed ? 'FALHA API' : 'LINK PRONTO')}]: ${msgText.slice(0, 80)}`);
-        await syncVaultToSupabase();
         return sendJson(res, 200, {
           ok: true,
           direct_sent: directSent,
@@ -5505,7 +5535,6 @@ function expireStaleExclusiveAppointments(uid) {
         }
         db.prepare('UPDATE barbers SET email = ? WHERE id = ? AND uid = ?').run(newEmail, bid, uid);
         logAudit(uid, `${user.name || user.email}`, 'CHANGE_BARBER_EMAIL', 'barber', bid, `E-mail do barbeiro ${barber.name} alterado para ${newEmail} (confirmado com senha do gerente + senha do barbeiro)`);
-        await syncVaultToSupabase();
         return sendJson(res, 200, { ok: true, message: `✅ E-mail de ${barber.name} atualizado com dupla confirmação!` });
       }
 
@@ -5522,7 +5551,6 @@ function expireStaleExclusiveAppointments(uid) {
             .run(snap.name, snap.phone || '', snap.role, Number(snap.share_pct || 0), snap.permissions_json || '{}', snap.id, uid);
           const shopRow = db.prepare('SELECT shop_access_code FROM shop_settings WHERE uid = ?').get(uid) || {};
           logAudit(uid, `${user.name || user.email} [${shopRow.shop_access_code || 'GERENTE'}]`, 'UNDO_PARTNER_EDIT', 'partner', snap.id, `Desfez edição feita em ${row.created_at} por ${row.actor} (registro #${aid})`);
-          await syncVaultToSupabase();
           return sendJson(res, 200, { ok: true, message: '↩ Edição revertida com sucesso e registrada no histórico permanente!' });
         }
         return sendJson(res, 400, { error: 'Este tipo de registro não suporta reversão automática.' });
@@ -5648,7 +5676,6 @@ function expireStaleExclusiveAppointments(uid) {
           ON CONFLICT(uid, closing_date) DO UPDATE SET summary_json = EXCLUDED.summary_json, closed_by_name = EXCLUDED.closed_by_name, closed_by_code = EXCLUDED.closed_by_code, created_at = EXCLUDED.created_at
         `).run(uid, targetDate, JSON.stringify(body.summary || {}).slice(0, 12000), user.name || 'Gerente', actorCode, body.auto_closed ? 1 : 0, ts);
         logAudit(uid, `${user.name || user.email} [${actorCode}]`, 'CASH_CLOSE', 'cash', 0, `Fechamento de caixa do dia ${targetDate} confirmado (efetivado por sessão/senha)`);
-        await syncVaultToSupabase();
         return sendJson(res, 200, { ok: true, message: `✅ Fechamento de caixa de ${targetDate.split('-').reverse().join('/')} salvo e registrado no histórico permanente!` });
       }
 
@@ -5704,7 +5731,6 @@ function expireStaleExclusiveAppointments(uid) {
         const shopRow = db.prepare('SELECT shop_access_code FROM shop_settings WHERE uid = ?').get(uid) || {};
         db.prepare('INSERT INTO audit_logs (uid, actor, action, entity_type, entity_id, details, prev_snapshot_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
           .run(uid, `${user.name || user.email} [${shopRow.shop_access_code || 'GERENTE'}]`, 'UPDATE_PARTNER', 'partner', pid, `Cadastro de ${name} (${curP.email}) editado (cargo: ${role}, efetivado por sessão/senha)`, prevSnap, nowIso());
-        await syncVaultToSupabase();
         return sendJson(res, 200, { ok: true, message: '✅ Dados do sócio/subgerente atualizados (código único mantido inalterado).' });
       }
 
@@ -5852,6 +5878,12 @@ function expireStaleExclusiveAppointments(uid) {
     }
     return sendJson(res, status, { error: rawMsg });
   }
+}
+
+const server = http.createServer((req, res) => {
+  const pathname = String(req.url || '').split('?')[0];
+  if (cloudStore && pathname.startsWith('/api/')) return cloudStore.handle(req, res, handleRequest, MAX_BODY_BYTES);
+  return handleRequest(req, res);
 });
 
 if (require.main === module) {

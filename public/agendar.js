@@ -176,8 +176,11 @@
 
     // Duplicate items cleanly for seamless infinite marquee loop!
     const track = $('amenitiesTrack');
-    const shouldLoop = list.length >= 4;
-    track.innerHTML = shouldLoop ? makeHtml(list) + makeHtml(list) : makeHtml(list);
+    track.innerHTML = makeHtml(list);
+    // Repeats the items only when they really slide sideways; otherwise each one would show twice.
+    const shouldLoop = getComputedStyle(track).flexWrap === 'nowrap' && track.scrollWidth > $('amenitiesViewport').clientWidth + 4;
+    if (shouldLoop) track.innerHTML += makeHtml(list);
+    document.querySelector('.amenity-controls')?.classList.toggle('hidden', !shouldLoop);
     startAmenitiesMarquee(shouldLoop);
   }
 
@@ -284,11 +287,18 @@
   }
 
   function renderReviewsTicker() {
-    const reviews = [
-      { author: 'Lucas M.', rating: 5, text: 'Atendimento pontual e agendamento super rápido sem baixar app!' },
-      { author: 'Gabriel H.', rating: 5, text: 'Melhor degradê da região, ambiente top com café e Wi-Fi.' },
-      { author: 'Marcos L.', rating: 4.9, text: 'Prático demais marcar em segundos pelo celular.' }
-    ];
+    // Only ratings left by real clients of this shop; without any, the area stays hidden.
+    const data = state.reviews || {};
+    const reviews = data.list || [];
+    const has = Number(data.count) > 0;
+    const starBtn = $('btnOpenReviewsModal');
+    if (starBtn) {
+      starBtn.style.display = has ? '' : 'none';
+      starBtn.textContent = has ? `★ ${Number(data.average).toFixed(1).replace('.', ',')} (${data.count})` : '';
+    }
+    const bar = $('reviewsTickerBar');
+    if (bar) bar.style.display = reviews.length ? '' : 'none';
+    if (!has) return;
     const track = $('reviewsTickerTrack');
     if (track) {
       const html = reviews.map((rv) => `<span><strong style="color:#fbbf24;">★ ${rv.rating}</strong> "${esc(rv.text)}" — <em>${esc(rv.author)}</em></span>`).join('');
@@ -296,8 +306,8 @@
     }
     const openReviews = () => {
       openModal('authModal');
-      $('authModalTitle').textContent = '★ Avaliações dos Clientes (4.9)';
-      $('authModalBody').innerHTML = reviews.map((rv) => `
+      $('authModalTitle').textContent = `★ Avaliações dos clientes (${data.count})`;
+      $('authModalBody').innerHTML = !reviews.length ? '<p class="muted">As avaliações recebidas não têm comentário.</p>' : reviews.map((rv) => `
         <div class="selected-services-box" style="margin-bottom:8px;">
           <div style="display:flex;justify-content:space-between;font-size:13px;"><strong>${esc(rv.author)}</strong><span style="color:#fbbf24;font-weight:800;">★ ${rv.rating}</span></div>
           <div style="font-size:12.5px;color:#cbd5e1;margin-top:4px;">"${esc(rv.text)}"</div>
@@ -1230,6 +1240,7 @@ async function submitBooking() {
     state.shop = r.data.shop;
     state.services = r.data.services || [];
     state.products = r.data.products || [];
+    state.reviews = r.data.reviews || {};
     state.barbers = r.data.barbers || [];
     state.units = r.data.units || [];
     renderShopHeader();

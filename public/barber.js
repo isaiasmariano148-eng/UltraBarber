@@ -526,7 +526,7 @@
       $('btnPrintStmt').classList.remove('hidden');
 
       clearInterval(pollTimer);
-      pollTimer = setInterval(() => loadPortal().catch(() => {}), 5000);
+      pollTimer = setInterval(() => { if (!document.hidden) loadPortal().catch(() => {}); }, 20000);
     } catch {
       $('barberLoginView').classList.remove('hidden');
       $('barberAppView').classList.add('hidden');
@@ -610,6 +610,7 @@
   // Zero-F5 Live Auto-Update on Barber Portal too!
   let _bKnownHash = null;
   setInterval(async () => {
+    if (document.hidden || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) return;
     try {
       const r = await fetch('/health', { cache: 'no-store' });
       if (!r.ok) return;
@@ -617,7 +618,7 @@
       if (!_bKnownHash) { _bKnownHash = h.assets_hash || h.version; return; }
       if ((h.assets_hash || h.version) !== _bKnownHash) location.reload();
     } catch {}
-  }, 4000);
+  }, 60000);
 
   loadPortal();
   loadBarberPlansShowcaseV3212();

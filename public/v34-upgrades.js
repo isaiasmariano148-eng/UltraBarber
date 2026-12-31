@@ -441,6 +441,11 @@
       });
     });
 
+    renderPlanManagement(host);
+
+    // The checkout charges by month only, so the annual price stays hidden until it can really be bought.
+    host.querySelector('.v35-billing-switch')?.classList.add('hidden');
+
     // Interactive Mensal / Anual Toggle
     const billSwitch = host.querySelector('.v35-billing-switch');
     if (billSwitch) {
@@ -615,6 +620,54 @@
   }
 
   // Dedicated Sleek Dark Luxury In-App Checkout Modal (Tracked Pix TXID + QR Code — ZERO ugly browser alerts!)
+  // Paid plan status with a real way to stop the charge, plus the pending list for the app owner.
+  async function renderPlanManagement(host) {
+    let box = $('planManageBox');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'planManageBox';
+      host.after(box);
+    }
+    const [me, own] = await Promise.all([api('/api/auth/me'), api('/api/owner/checkouts')]);
+    const lic = (me.ok && me.data.license) || {};
+    const paid = lic.plan_paid_until && lic.effective_plan !== 'free' && lic.effective_plan !== 'trial';
+    const until = paid ? new Date(lic.plan_paid_until).toLocaleDateString('pt-BR') : '';
+    const card = 'margin-top:12px;padding:12px;border-radius:12px;border:1px solid rgba(255,255,255,0.12);';
+    box.innerHTML = (paid ? `
+      <div style="${card}">
+        <strong>Plano ${esc(String(lic.effective_plan).toUpperCase())} ${lic.cancel_at_period_end ? `ativo até ${esc(until)}` : 'ativo, renova todo mês'}</strong>
+        ${lic.cancel_at_period_end ? '<div class="muted">Sem renovação automática.</div>' : '<div style="margin-top:8px;"><button type="button" id="btnCancelPlan" class="btn btn-sm">Cancelar renovação</button></div>'}
+        <div id="planManageMsg" class="muted" role="status" style="margin-top:6px;"></div>
+      </div>` : '') + (own.ok && own.data.checkouts ? `
+      <div style="${card}">
+        <strong>Pagamentos para conferir (${own.data.checkouts.length})</strong>
+        ${own.data.checkouts.map((c) => `
+          <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px;">
+            <span style="flex:1;min-width:200px;">${esc(c.item_name)} · ${brl(c.amount_cents)} · ${esc(c.email)}<br><span class="muted">${esc(c.receipt_note)}</span></span>
+            <button type="button" class="btn btn-sm btn-primary" data-owner-checkout="${c.id}/approve">Recebi, liberar</button>
+            <button type="button" class="btn btn-sm" data-owner-checkout="${c.id}/reject">Não recebi</button>
+          </div>`).join('') || '<div class="muted">Nenhum pagamento esperando.</div>'}
+      </div>` : '');
+    $('btnCancelPlan')?.addEventListener('click', async (e) => {
+      e.target.disabled = true;
+      const r = await api('/api/plans/cancel', { method: 'POST', body: '{}' });
+      const msg = $('planManageMsg');
+      msg.textContent = r.data.message || r.data.error || 'Não foi possível agora. Tente de novo.';
+      if (r.data.portal_url) {
+        const a = document.createElement('a');
+        a.href = r.data.portal_url; a.target = '_blank'; a.rel = 'noopener'; a.className = 'btn btn-sm btn-primary'; a.textContent = 'Abrir página do Stripe';
+        a.style.cssText = 'display:inline-block;margin-top:8px;text-decoration:none;';
+        msg.append(document.createElement('br'), a);
+      }
+      if (!r.ok) e.target.disabled = false;
+    });
+    box.querySelectorAll('[data-owner-checkout]').forEach((b) => b.addEventListener('click', async () => {
+      b.disabled = true;
+      await api(`/api/owner/checkouts/${b.dataset.ownerCheckout}`, { method: 'POST', body: '{}' });
+      renderPlanManagement(host);
+    }));
+  }
+
   async function openPlanCheckoutModal(opts) {
     let bd = $('modalPlanCheckout');
     if (!bd) {
@@ -698,11 +751,10 @@
         </div>
 
         <div id="payPaneCard" class="hidden" style="text-align:left;padding:10px;border-radius:12px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.1);margin-bottom:8px;">
-          <div style="font-weight:800;margin-bottom:6px;">💳 Cartão de Crédito / Débito (Mercado Pago · Stripe · InfinitePay)</div>
-          <p class="muted" style="font-size:0.78rem;margin:0 0 10px;">Pague com cartão de crédito em ambiente criptografado com confirmação vinculada ao rastreio <strong>${esc(d.txid)}</strong>. Na Play Store Android, o pagamento também é processado via Google Play Billing.</p>
+          <div style="font-weight:800;margin-bottom:6px;">💳 Cartão de crédito — página segura do Stripe</div>
+          <p class="muted" style="font-size:0.78rem;margin:0 0 10px;">${d.card_auto ? 'O plano é liberado sozinho assim que o pagamento é aprovado. Deixe esta janela aberta.' : 'Depois de pagar, a liberação é conferida pelo suporte.'} Rastreio: <strong>${esc(d.txid)}</strong>.</p>
           <div style="display:flex;flex-direction:column;gap:8px;">
-            <a href="${paypalUrl}" target="_blank" rel="noopener" class="btn btn-primary" style="text-align:center;text-decoration:none;">💳 Pagar ${brl(d.amount_cents)} com Cartão (Checkout Seguro) →</a>
-            <button type="button" id="btnConfirmCheckoutCard" class="btn btn-sm">✓ Já paguei no Cartão — Registrar Ativação (${esc(d.txid)})</button>
+${d.card_url ? `<a href="${esc(d.card_url)}" id="btnOpenCardCheckout" target="_blank" rel="noopener" class="btn btn-primary" style="text-align:center;text-decoration:none;">💳 Pagar ${brl(d.amount_cents)} com Cartão (Stripe) →</a>` : '<div class="muted" style="font-size:0.8rem;">Este item ainda não tem pagamento por cartão. Use Pix ou PayPal.</div>'}
           </div>
         </div>
 
@@ -732,7 +784,7 @@
       if (cr.ok) {
         if (btnEl) { btnEl.disabled = true; btnEl.textContent = '✓ Pagamento Registrado em Verificação'; }
         $('checkoutConfirmStatus').style.color = '#6ee7b7';
-        $('checkoutConfirmStatus').textContent = `Rastreio ${d.txid} (${label}) salvo na auditoria! Ativação automática assim que confirmado.`;
+        $('checkoutConfirmStatus').textContent = `Rastreio ${d.txid} (${label}) registrado. O plano é liberado depois que o suporte conferir o pagamento.`;
       }
     };
     $('btnClosePlanCheckout').onclick = () => bd.classList.add('hidden');
@@ -743,7 +795,23 @@
       });
     };
     $('btnConfirmCheckoutPix').onclick = () => confirmPayment('Pix enviado', $('btnConfirmCheckoutPix'));
-    $('btnConfirmCheckoutCard').onclick = () => confirmPayment('Cartão de Crédito', $('btnConfirmCheckoutCard'));
+    // After the card page opens, watch until the server confirms the payment.
+    $('btnOpenCardCheckout')?.addEventListener('click', () => {
+      const status = $('checkoutConfirmStatus');
+      if (!d.card_auto) { confirmPayment('Cartão', null); return; }
+      status.textContent = 'Aguardando a confirmação do pagamento...';
+      let tries = 0;
+      const timer = setInterval(async () => {
+        if (++tries > 180 || !document.body.contains(status) || bd.classList.contains('hidden')) return clearInterval(timer);
+        const c = await api(`/api/plans/checkout/${d.checkout_id}`);
+        if (c.ok && c.data.status === 'pago') {
+          clearInterval(timer);
+          status.style.color = '#6ee7b7';
+          status.textContent = '✓ Pagamento aprovado! Plano liberado.';
+          setTimeout(() => window.location.reload(), 1500);
+        }
+      }, 5000);
+    });
     $('btnConfirmCheckoutPaypal').onclick = () => confirmPayment('PayPal', $('btnConfirmCheckoutPaypal'));
   }
 
@@ -1136,10 +1204,9 @@
     const target = $('v34SecurityTrustBar');
     if (!target) return;
     target.innerHTML = `
-      <a class="v34-sec-pill" href="https://ultrabarber-app.vercel.app" target="_blank" rel="noopener" title="Conexão criptografada HTTPS / TLS 1.3">🔒 Site Blindado HTTPS ↗</a>
+      <a class="v34-sec-pill" href="https://ultrabarber-oficial.vercel.app" target="_blank" rel="noopener" title="Conexão criptografada HTTPS / TLS 1.3">🔒 Site Blindado HTTPS ↗</a>
       <a class="v34-sec-pill" href="/privacidade.html" target="_blank" rel="noopener">🛡 Conformidade LGPD ↗</a>
       <a class="v34-sec-pill" href="/termos.html" target="_blank" rel="noopener">📜 Termos &amp; Segurança ↗</a>
-      <a class="v34-sec-pill" href="https://play.google.com/store/apps/details?id=br.com.nexus.ultrabarber.twa" target="_blank" rel="noopener">▶ Google Play Verificado ↗</a>
       <span class="v34-sec-pill" title="Padrão Oficial Banco Central CRC-16">⚡ Pix EMV BACEN CRC-16</span>
     `;
   }

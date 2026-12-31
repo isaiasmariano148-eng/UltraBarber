@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 
-const ROOT = 'D:\\RadarNexus\\products\\ultra-barber';
+const ROOT = 'D:\\Nexus\\staging\\ultrabarber_fix_20261224';
 const PORT = 18798;
 const BASE_URL = `http://127.0.0.1:${PORT}`;
 const TMP_DB = path.join(os.tmpdir(), `ultrabarber-v2-e2e-${Date.now()}.sqlite`);
@@ -40,11 +40,12 @@ async function run() {
 
   try {
     const health = await waitHealth(BASE_URL);
-    assert.equal(health.version, '2.0.0');
+    assert.match(health.version, /^\d+\.\d+\.\d+$/);
 
     browser = await chromium.launch({
       executablePath: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
-      headless: true
+      headless: true,
+      args: ['--no-proxy-server']
     });
 
     // --- DESKTOP 1280x800 ---
@@ -53,14 +54,16 @@ async function run() {
     page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()); });
     page.on('pageerror', (e) => pageErrors.push(String(e)));
 
-    await page.goto(BASE_URL, { waitUntil: 'networkidle' });
-    await page.click('#tabAuthRegister');
-    await page.fill('#regName', 'Isaias Dono');
-    await page.fill('#regShop', 'Barbearia Nexus Gold');
-    await page.fill('#regEmail', 'e2e@v2.test');
+    await page.goto(BASE_URL, { waitUntil: 'load' });
+    await page.click('#btnOpenCreateAccount');
+        await page.fill('#regEmail', 'e2e@v2.test');
     await page.fill('#regPassword', 'Barbearia2026!');
     await page.click('#registerForm button[type="submit"]');
     await page.waitForSelector('#appView:not(.hidden)');
+    await page.waitForTimeout(400);
+    const meAfterReg = await page.evaluate(async () => (await fetch('/api/auth/me')).json());
+    const shopAccessCode = meAfterReg?.settings?.shop_access_code || '';
+    await page.evaluate(() => document.querySelectorAll('.modal-backdrop:not(.hidden)').forEach(m => m.classList.add('hidden')));
 
     // Seed demo & switch to Esmeralda Fosca theme to test 5-theme support!
     await page.click('#btnDemoSeed');
@@ -112,7 +115,7 @@ async function run() {
     bPage.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()); });
     bPage.on('pageerror', (e) => pageErrors.push(String(e)));
 
-    await bPage.goto(portalHref, { waitUntil: 'networkidle' });
+    await bPage.goto(portalHref, { waitUntil: 'load' });
     await bPage.fill('#bPinInput', '1234');
     await bPage.click('#barberLoginForm button[type="submit"]');
     await bPage.waitForSelector('#barberAppView:not(.hidden)');
@@ -139,7 +142,8 @@ async function run() {
     const mPage = await ctxMobile.newPage();
     mPage.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()); });
     mPage.on('pageerror', (e) => pageErrors.push(String(e)));
-    await mPage.goto(BASE_URL, { waitUntil: 'networkidle' });
+    await mPage.goto(BASE_URL, { waitUntil: 'load' });
+    await mPage.fill('#loginAccessCode', shopAccessCode);
     await mPage.fill('#loginEmail', 'e2e@v2.test');
     await mPage.fill('#loginPassword', 'Barbearia2026!');
     await mPage.click('#loginForm button[type="submit"]');

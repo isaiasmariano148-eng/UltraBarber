@@ -1197,18 +1197,18 @@
       await api('/api/settings', { method: 'PUT', body: JSON.stringify({ client_can_pick_barber: $('cpClientCanPickBarber').checked }) });
     });
 
-    setTimeout(() => {
+    const runV34Authenticated = () => {
+      const appEl = document.getElementById('appView');
+      if (!appEl || appEl.classList.contains('hidden')) return;
       renderUpgradedPlansAndBoosters();
       renderTop3BarbersPodium();
       loadClientSearchBox();
-    }, 850);
+    };
+    setTimeout(runV34Authenticated, 850);
+    window.addEventListener('ub:authenticated', () => setTimeout(runV34Authenticated, 250));
 
     document.querySelectorAll('[data-tab="config"], [data-tab="clientes"], [data-tab="comanda"]').forEach((t) => {
-      t.addEventListener('click', () => setTimeout(() => {
-        renderUpgradedPlansAndBoosters();
-        renderTop3BarbersPodium();
-        loadClientSearchBox();
-      }, 160));
+      t.addEventListener('click', () => setTimeout(runV34Authenticated, 160));
     });
   });
 })();

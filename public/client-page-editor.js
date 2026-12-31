@@ -96,7 +96,7 @@
     }).join('');
 
     grid.querySelectorAll('[data-am-idx]').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
+      btn.addEventListener('click', async (e) => {
         const delIdx = e.target.getAttribute('data-del-am');
         if (delIdx !== null) {
           e.stopPropagation();
@@ -232,7 +232,7 @@
     if ($('cpCancelFeeValLabel')) $('cpCancelFeeValLabel').textContent = fType === 'percent' ? 'Porcentagem sobre o serviço (%)' : 'Valor Fixo da Taxa (R$)';
     if ($('cpCancelFeeValue')) $('cpCancelFeeValue').placeholder = fType === 'percent' ? 'Ex: 20' : 'Ex: 15,00';
   }
-  $('btnCpFeeFixedToggle')?.addEventListener('click', () => {
+  $('btnCpFeeFixedToggle')?.addEventListener('click', async () => {
     const sel = $('cpCancelFeeType');
     if (!sel) return;
     sel.value = sel.value === 'fixed' ? 'percent' : 'fixed';
@@ -248,7 +248,7 @@
   }
 
   ['cpMinAdvancePreset', 'cpClientCanCancel', 'cpCancelDeadlineUnit', 'cpCancelFeeEnabled', 'cpCancelFeeType'].forEach((id) => {
-    document.addEventListener('change', (ev) => {
+    document.addEventListener('change', async (ev) => {
       if (ev.target && ev.target.id === id) syncBookingPolicyUI();
     });
   });
@@ -425,7 +425,7 @@
       if (typeof window.loadDashboard === 'function') window.loadDashboard();
       else window.location.reload();
     } catch (err) {
-      alert('Não foi possível desfazer: ' + (err.message || 'erro'));
+      await window.ubDialog.alert('Não foi possível desfazer: ' + (err.message || 'erro'));
     }
   }
 
@@ -458,7 +458,7 @@
         <div style="font-size:0.72rem;color:#94a3b8;margin-top:10px;">Este aviso fecha automaticamente em 7 segundos, ou clique no ✕ / fora do quadro.</div>
       </div>`;
     const close = () => { if (wrap.parentNode) wrap.remove(); };
-    wrap.addEventListener('click', (e) => { if (e.target === wrap) close(); });
+    wrap.addEventListener('click', async (e) => { if (e.target === wrap) close(); });
     wrap.querySelector('#ubHoursGuardClose')?.addEventListener('click', close);
     document.body.appendChild(wrap);
     setTimeout(close, 7000);
@@ -480,7 +480,7 @@
   }
 
   function wireEvents() {
-    $('btnCopyPublicBookingLink')?.addEventListener('click', () => {
+    $('btnCopyPublicBookingLink')?.addEventListener('click', async () => {
       if (!checkShareHoursReady()) return;
       const val = $('cpPublicUrlReadonly')?.value;
       if (!val) return;
@@ -490,7 +490,7 @@
       });
     });
 
-    $('btnAddCustomAmenity')?.addEventListener('click', () => {
+    $('btnAddCustomAmenity')?.addEventListener('click', async () => {
       const inp = $('cpCustomAmenityInput');
       const label = (inp?.value || '').trim();
       if (!label) return;
@@ -515,7 +515,7 @@
         cpState.editingPhotoUrl = await compressImageFileToDataUrl(file, 640, 0.82);
         $('editSvcPhotoPreview').src = cpState.editingPhotoUrl;
       } catch (err) {
-        alert(err.message || 'Erro ao carregar foto.');
+        await window.ubDialog.alert(err.message || 'Erro ao carregar foto.');
       }
     });
 
@@ -557,25 +557,25 @@
         if ($('newSvcPhotoLabel')) $('newSvcPhotoLabel').textContent = `Foto: ${file.name.slice(0, 26)}`;
         $('newSvcGalleryWrap')?.classList.add('hidden');
       } catch (err) {
-        alert(err.message || 'Erro ao carregar foto.');
+        await window.ubDialog.alert(err.message || 'Erro ao carregar foto.');
       }
     });
 
     const emptyPhotoSvg = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><rect width="64" height="64" rx="12" fill="#0f172a"/><text x="32" y="38" text-anchor="middle" fill="#64748b" font-size="11" font-family="sans-serif">Sem foto</text></svg>');
-    $('btnRemoveNewSvcPhoto')?.addEventListener('click', (e) => {
+    $('btnRemoveNewSvcPhoto')?.addEventListener('click', async (e) => {
       e.preventDefault();
       if ($('newSvcPhotoUrl')) $('newSvcPhotoUrl').value = 'none';
       if ($('newSvcPhotoPreview')) $('newSvcPhotoPreview').src = emptyPhotoSvg;
       if ($('newSvcPhotoLabel')) $('newSvcPhotoLabel').textContent = 'Sem imagem (removida)';
     });
-    $('btnRemoveEditSvcPhoto')?.addEventListener('click', (e) => {
+    $('btnRemoveEditSvcPhoto')?.addEventListener('click', async (e) => {
       e.preventDefault();
       cpState.editingPhotoUrl = 'none';
       if ($('editSvcPhotoPreview')) $('editSvcPhotoPreview').src = emptyPhotoSvg;
     });
 
     $('btnFloatingUndo')?.addEventListener('click', executeUndoLastAction);
-    $('btnConfigImportClients')?.addEventListener('click', () => {
+    $('btnConfigImportClients')?.addEventListener('click', async () => {
       $('btnOpenImportClients')?.click();
     });
 
@@ -601,13 +601,13 @@
         if (typeof window.loadDashboard === 'function') window.loadDashboard();
         else window.location.reload();
       } else {
-        alert(r.data.error || 'Erro ao atualizar serviço.');
+        await window.ubDialog.alert(r.data.error || 'Erro ao atualizar serviço.');
       }
     });
 
     // Observe tab switches & services list re-renders so edit buttons stay attached
     document.querySelectorAll('[data-tab="config"], [data-tab="equipe"], [data-tab="caixa"]').forEach((btn) => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         setTimeout(() => {
           loadClientPageStudio();
           loadProductCommissions();
@@ -626,7 +626,7 @@
     }
 
     // Protected WhatsApp Business Greeting: Edit / Restore / Copy (keeps *ShopName* + Official Link locked!)
-    $('btnToggleEditWaGreeting')?.addEventListener('click', () => {
+    $('btnToggleEditWaGreeting')?.addEventListener('click', async () => {
       const ta = $('cpWaGreetingMsg');
       const btn = $('btnToggleEditWaGreeting');
       if (!ta) return;
@@ -642,7 +642,7 @@
         saveClientPageSettings();
       }
     });
-    $('btnRestoreWaGreeting')?.addEventListener('click', () => {
+    $('btnRestoreWaGreeting')?.addEventListener('click', async () => {
       const ta = $('cpWaGreetingMsg');
       if (!ta) return;
       ta.value = 'Olá! 👋 Seja muito bem-vindo(a)! Para fazer seu agendamento em segundos (sem baixar nenhum aplicativo), basta clicar no link abaixo:';
@@ -650,7 +650,7 @@
       if ($('btnToggleEditWaGreeting')) $('btnToggleEditWaGreeting').textContent = '✏ Editar texto';
       saveClientPageSettings();
     });
-    $('btnCopyWaGreeting')?.addEventListener('click', () => {
+    $('btnCopyWaGreeting')?.addEventListener('click', async () => {
       if (!checkShareHoursReady()) return;
       const customText = ($('cpWaGreetingMsg')?.value || '').trim();
       const shopName = cpState.settings?.shop_name || 'Barbearia';
@@ -663,7 +663,7 @@
     });
 
     // Copy Unique Shop Access Code for Partners
-    $('btnCopyShopAccessCode')?.addEventListener('click', () => {
+    $('btnCopyShopAccessCode')?.addEventListener('click', async () => {
       const code = $('shopAccessCodeBadge')?.textContent?.trim();
       if (!code || code === '---') return;
       navigator.clipboard?.writeText(code).then(() => {
@@ -674,11 +674,11 @@
     });
 
     // Partner Multi-Shop Login Form & Forgot Password -> Main Owner Alert
-    $('btnOpenPartnerLogin')?.addEventListener('click', () => {
+    $('btnOpenPartnerLogin')?.addEventListener('click', async () => {
       $('loginForm')?.classList.add('hidden');
       $('partnerLoginForm')?.classList.remove('hidden');
     });
-    $('btnBackOwnerLogin')?.addEventListener('click', () => {
+    $('btnBackOwnerLogin')?.addEventListener('click', async () => {
       $('partnerLoginForm')?.classList.add('hidden');
       $('loginForm')?.classList.remove('hidden');
     });
@@ -718,11 +718,11 @@
     });
 
     // Product Commissions Buttons
-    $('btnProdCommSelectAll')?.addEventListener('click', () => {
+    $('btnProdCommSelectAll')?.addEventListener('click', async () => {
       cpState.prodCommItems.forEach((it) => { it.commission_enabled = 1; });
       renderProductCommissions();
     });
-    $('btnProdCommClearAll')?.addEventListener('click', () => {
+    $('btnProdCommClearAll')?.addEventListener('click', async () => {
       cpState.prodCommItems.forEach((it) => { it.commission_enabled = 0; it.commission_pct = 0; });
       renderProductCommissions();
     });
@@ -793,7 +793,7 @@
     `).join('');
 
     listEl.querySelectorAll('.pc-chk').forEach((chk) => {
-      chk.addEventListener('change', () => {
+      chk.addEventListener('change', async () => {
         const i = Number(chk.dataset.pcIdx);
         cpState.prodCommItems[i].commission_enabled = chk.checked ? 1 : 0;
         if (!chk.checked) cpState.prodCommItems[i].commission_pct = 0;
@@ -801,7 +801,7 @@
       });
     });
     listEl.querySelectorAll('.pc-pct').forEach((inp) => {
-      inp.addEventListener('input', () => {
+      inp.addEventListener('input', async () => {
         const i = Number(inp.dataset.pcIdx);
         const val = Number(inp.value) || 0;
         cpState.prodCommItems[i].commission_pct = val;
@@ -897,13 +897,13 @@
       btn.style.marginLeft = '6px';
       btn.textContent = matched.pwd_reset_requested_at ? '🔑 Gerar Nova Senha (Solicitado!)' : '🔑 Nova Senha';
       btn.onclick = async () => {
-        if (!confirm(`Gerar nova senha exclusiva para ${matched.name}? A senha antiga será cancelada imediatamente.`)) return;
+        if (!(await window.ubDialog.confirm(`Gerar nova senha exclusiva para ${matched.name}? A senha antiga será cancelada imediatamente.`))) return;
         const rr = await req(`/api/partners/${matched.id}/reset-password`, { method: 'POST', body: '{}' });
         if (rr.ok) {
-          const openWa = rr.data.whatsapp_url && confirm(`Nova senha gerada para ${matched.name}:\n\nCódigo da Barbearia: ${rr.data.shop_access_code}\nNova Senha: ${rr.data.new_password}\n\nDeseja abrir o WhatsApp para enviar agora?`);
+          const openWa = rr.data.whatsapp_url && await window.ubDialog.confirm(`Nova senha gerada para ${matched.name}:\n\nCódigo da Barbearia: ${rr.data.shop_access_code}\nNova Senha: ${rr.data.new_password}\n\nDeseja abrir o WhatsApp para enviar agora?`);
           if (openWa) window.open(rr.data.whatsapp_url, '_blank', 'noopener');
         } else {
-          alert(rr.data.error || 'Erro ao gerar nova senha.');
+          await window.ubDialog.alert(rr.data.error || 'Erro ao gerar nova senha.');
         }
       };
       row.appendChild(btn);
@@ -983,12 +983,12 @@
 
     listEl.innerHTML = sedeHtml + (unitsHtml || '<div class="muted" style="padding:10px;font-size:0.82rem;">Nenhuma filial cadastrada ainda. Crie sua primeira filial abaixo.</div>');
 
-    $('btnSelectSedePrincipal')?.addEventListener('click', () => {
+    $('btnSelectSedePrincipal')?.addEventListener('click', async () => {
       exitBranchMode();
       $('modalBranches')?.classList.add('hidden');
     });
     listEl.querySelectorAll('[data-enter-branch]').forEach((b) => {
-      b.addEventListener('click', () => {
+      b.addEventListener('click', async () => {
         const u = cpState.units.find((x) => x.id === Number(b.dataset.enterBranch));
         if (u) enterBranchMode(u);
         $('modalBranches')?.classList.add('hidden');
@@ -1025,10 +1025,10 @@
       if (!r.ok) return;
       const list = r.data.alerts || [];
       if (!list.length) {
-        alert(`Nenhum aviso recente na filial ${cpState.activeBranch.name}.`);
+        await window.ubDialog.alert(`Nenhum aviso recente na filial ${cpState.activeBranch.name}.`);
       } else {
         const summary = list.slice(0, 8).map((a) => `• [${a.created_at.slice(0, 16).replace('T', ' ')}] ${a.actor_role} (${a.actor_name}) realizou alteração na área: ${a.area_label}`).join('\n');
-        alert(`🔔 Avisos de Alteração — ${cpState.activeBranch.name}:\n\n${summary}`);
+        await window.ubDialog.alert(`🔔 Avisos de Alteração — ${cpState.activeBranch.name}:\n\n${summary}`);
         await req(`/api/units/${cpState.activeBranch.id}/alerts/read`, { method: 'POST', body: '{}' });
         loadBranches();
       }
@@ -1055,7 +1055,7 @@
         enterBranchMode(r.data.unit);
         $('modalBranches')?.classList.add('hidden');
       } else {
-        alert(r.data.error || 'Erro ao criar filial.');
+        await window.ubDialog.alert(r.data.error || 'Erro ao criar filial.');
       }
     });
 
@@ -1068,7 +1068,7 @@
         const matchedPrefix = Object.keys(AREA_LABELS).find((p) => url.includes(p));
         if (matchedPrefix) {
           const areaLabel = AREA_LABELS[matchedPrefix];
-          const ok = confirm(`🏢 Filial ativa: ${cpState.activeBranch.name}\n\nConfirmar alteração na área "${areaLabel}" desta filial?\n(A filial será avisada automaticamente em tempo real.)`);
+          const ok = await window.ubDialog.confirm(`🏢 Filial ativa: ${cpState.activeBranch.name}\n\nConfirmar alteração na área "${areaLabel}" desta filial?\n(A filial será avisada automaticamente em tempo real.)`);
           if (!ok) return new Response(JSON.stringify({ error: 'Alteração cancelada pelo gerente.' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
           const resp = await prevFetch.call(this, input, init);
           if (resp.ok) {
@@ -1086,15 +1086,19 @@
     };
   }
 
-  document.addEventListener('DOMContentLoaded', () => {
+  document.addEventListener('DOMContentLoaded', async () => {
     wireEvents();
     wireBranchEvents();
-    setTimeout(() => {
+    const runAuthenticatedLoaders = () => {
+      const appEl = document.getElementById('appView');
+      if (!appEl || appEl.classList.contains('hidden')) return;
       loadClientPageStudio();
       loadProductCommissions();
       loadPartnerProfitDistribution();
       enhancePartnersListWithResetButtons();
       loadBranches();
-    }, 700);
+    };
+    setTimeout(runAuthenticatedLoaders, 700);
+    window.addEventListener('ub:authenticated', () => setTimeout(runAuthenticatedLoaders, 200));
   });
 })();

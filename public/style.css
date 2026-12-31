@@ -6903,3 +6903,112 @@ body.ub-logged-out #birthdayWidget {
   overflow: hidden !important;
   text-overflow: ellipsis !important;
 }
+
+
+/* === Audit Fixes 2026-12-24 (UB-07, UB-08, UB-09, UB-10) === */
+body.is-auth-screen .topbar-shop-center,
+body.is-auth-screen #ubPlanBadge,
+body.is-auth-screen #btnOpenViewAsClient,
+body.is-auth-screen #btnTour,
+body.is-auth-screen .notif-wrap,
+body.is-auth-screen #btnOpenProfile,
+body.is-auth-screen #btnLogout {
+  display: none !important;
+}
+.ub-lang-select {
+  background: rgba(15, 23, 42, 0.88);
+  color: #f8fafc;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 8px;
+  padding: 4px 8px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.ub-vpn-warning-bar {
+  position: sticky;
+  top: 0;
+  z-index: 9999;
+  background: #7f1d1d;
+  color: #fecaca;
+  border-bottom: 2px solid #ef4444;
+  padding: 10px 14px;
+  text-align: center;
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+.ub-custom-dlg-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100000;
+  background: rgba(2, 6, 23, 0.78);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.ub-custom-dlg-box {
+  background: #0f172a;
+  color: #f8fafc;
+  border: 1px solid rgba(212, 166, 74, 0.45);
+  border-radius: 14px;
+  padding: 18px;
+  width: 100%;
+  max-width: 400px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
+}
+.ub-custom-dlg-msg {
+  font-size: 0.9rem;
+  line-height: 1.45;
+  white-space: pre-line;
+  margin-bottom: 14px;
+}
+.ub-custom-dlg-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid #334155;
+  background: #1e293b;
+  color: #f8fafc;
+  font-size: 0.92rem;
+  margin-bottom: 14px;
+}
+.ub-custom-dlg-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+@media (max-width: 640px) {
+  .tabs {
+    flex-wrap: wrap !important;
+    overflow-x: visible !important;
+    gap: 6px !important;
+  }
+  .tabs .tab-btn,
+  .tabs .gestao-tab-wrap {
+    flex: 1 1 calc(50% - 6px) !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    text-align: center;
+    justify-content: center;
+    font-size: 0.78rem !important;
+    padding: 8px 6px !important;
+  }
+  .tabs .gestao-tab-wrap .tab-btn {
+    width: 100% !important;
+  }
+  .v34-b20-grid,
+  .v34-b20-track {
+    flex-wrap: wrap !important;
+    max-width: 100% !important;
+    overflow-x: hidden !important;
+  }
+  .v34-b20-item {
+    flex: 1 1 calc(33.33% - 8px) !important;
+    min-width: 72px !important;
+    max-width: calc(50% - 6px) !important;
+    box-sizing: border-box !important;
+  }
+}

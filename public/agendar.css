@@ -671,3 +671,17 @@ body {
   0% { transform: translateX(0); }
   100% { transform: translateX(-50%); }
 }
+
+
+@media (max-width: 480px) {
+  .amenities-track {
+    width: 100% !important;
+    flex-wrap: wrap !important;
+    justify-content: center;
+  }
+  .amenity-item {
+    flex: 0 0 calc(25% - 8px) !important;
+    max-width: calc(25% - 8px) !important;
+    box-sizing: border-box !important;
+  }
+}

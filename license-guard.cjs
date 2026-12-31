@@ -2,7 +2,7 @@
 
 const crypto = require('node:crypto');
 
-const TRIAL_DAYS = 10;
+const TRIAL_DAYS = 15;
 const OFFLINE_WARN_DAYS = 90;
 const OFFLINE_DEGRADE_DAYS = 120;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -344,12 +344,21 @@ function evaluateLicense(rec, nowMs = Date.now(), { ownerFull = false } = {}) {
   const lastCheckMs = Date.parse(rec.last_online_check_at || '') || nowMs;
   const offlineDays = Math.max(0, Math.floor((nowMs - lastCheckMs) / DAY_MS));
   const trialEndsMs = Date.parse(rec.trial_ends_at || '') || 0;
+  const paidUntilMs = Date.parse(rec.plan_paid_until || '') || 0;
+  const cancelAtPeriodEnd = Number(rec.cancel_at_period_end || 0) === 1;
+  const paidPeriodActive = rec.plan && rec.plan !== 'free' && paidUntilMs > 0 && nowMs < paidUntilMs;
+  const paidPeriodExpired = rec.plan && rec.plan !== 'free' && cancelAtPeriodEnd && paidUntilMs > 0 && nowMs >= paidUntilMs;
+  const paidDaysLeft = paidPeriodActive ? Math.max(1, Math.ceil((paidUntilMs - nowMs) / DAY_MS)) : 0;
+
   const trialActive = rec.plan === 'free' && nowMs < trialEndsMs;
   const trialDaysLeft = trialActive ? Math.max(1, Math.ceil((trialEndsMs - nowMs) / DAY_MS)) : 0;
 
-  let effectivePlan = trialActive ? 'trial' : rec.plan || 'free';
+  let effectivePlan = paidPeriodExpired ? 'free' : (trialActive ? 'trial' : rec.plan || 'free');
   let status = 'ok';
   let notice = '';
+  if (cancelAtPeriodEnd && paidPeriodActive) {
+    notice = `Recorrência cancelada: seu plano ${rec.plan.toUpperCase()} continua 100% ativo por mais ${paidDaysLeft} dia(s) até ${new Date(paidUntilMs).toLocaleDateString('pt-BR')} (sem nova cobrança).`;
+  }
 
   if (offlineDays > OFFLINE_DEGRADE_DAYS) {
     status = 'offline_degraded';
@@ -369,6 +378,9 @@ function evaluateLicense(rec, nowMs = Date.now(), { ownerFull = false } = {}) {
     owner_full: false,
     trial_active: trialActive,
     trial_days_left: trialDaysLeft,
+    cancel_at_period_end: cancelAtPeriodEnd,
+    plan_paid_until: rec.plan_paid_until || null,
+    paid_days_left: paidDaysLeft,
     offline_days: offlineDays,
     fraud_blocked: false,
     limits: {

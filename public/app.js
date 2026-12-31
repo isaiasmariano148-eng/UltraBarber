@@ -444,6 +444,8 @@
       $('registerForm').classList.add('hidden');
       $('authView')?.classList.add('hidden');
       $('appView')?.classList.remove('hidden');
+      document.body.classList.remove('is-auth-screen');
+      window.dispatchEvent(new CustomEvent('ub:authenticated'));
       $('btnLogout')?.classList.remove('hidden');
       $('btnOpenProfile')?.classList.remove('hidden');
       await boot();
@@ -468,7 +470,12 @@
     $('appView').classList.add('hidden');
     $('btnLogout').classList.add('hidden');
     $('btnOpenProfile')?.classList.add('hidden');
+    $('registerForm')?.classList.add('hidden');
+    $('recoverForm')?.classList.add('hidden');
+    $('registerSuccessBox')?.classList.add('hidden');
+    $('loginForm')?.classList.remove('hidden');
     $('authView').classList.remove('hidden');
+    document.body.classList.add('is-auth-screen');
   });
 
   // --- Navigation Tabs ---
@@ -511,10 +518,7 @@
       banner.className = 'status-banner banner-warn';
       txt.textContent = `⚠ ${lic.notice}`;
     } else if (upd && upd.update_available) {
-      banner.className = 'status-banner banner-info';
-      txt.textContent = `✨ Nova versão v${upd.latest_version} do UltraBarber disponível (atualização sutil).`;
-      act.href = upd.release_url;
-      act.classList.remove('hidden');
+      // NXS-STD-14: zero manual update button; live asset hash watcher handles real zero-F5 updates automatically
     }
 
     if (lic) {
@@ -1604,9 +1608,9 @@
 
     const editSale = e.target.closest('[data-edit-sale]');
     if (editSale) {
-      const pin = window.prompt('Informe a Senha Mestra para editar esta venda:');
+      const pin = await window.ubDialog.prompt('Informe a Senha Mestra para editar esta venda:', '', { secret: true });
       if (!pin) return;
-      const newNotes = window.prompt('Novas observações da venda:', '');
+      const newNotes = await window.ubDialog.prompt('Novas observações da venda:', '');
       if (newNotes === null) return;
       try {
         await api(`/api/sales/${editSale.getAttribute('data-edit-sale')}`, { method: 'PUT', body: JSON.stringify({ admin_pin: pin, notes: newNotes }) });
@@ -1805,7 +1809,7 @@
 
     const delBarber = e.target.closest('[data-del-barber]');
     if (delBarber) {
-      const pin = window.prompt('Informe a Senha Mestra para desativar este barbeiro (todo o histórico e comissões ficarão salvos):');
+      const pin = await window.ubDialog.prompt('Informe a Senha Mestra para desativar este barbeiro (todo o histórico e comissões ficarão salvos):', '', { secret: true });
       if (!pin) return;
       try {
         await api(`/api/barbers/${delBarber.getAttribute('data-del-barber')}`, { method: 'DELETE', body: JSON.stringify({ admin_pin: pin }) });
@@ -1844,7 +1848,7 @@
 
     const delStock = e.target.closest('[data-del-stock]');
     if (delStock) {
-      const pin = window.prompt('Informe a Senha Mestra para excluir este produto do estoque:');
+      const pin = await window.ubDialog.prompt('Informe a Senha Mestra para excluir este produto do estoque:', '', { secret: true });
       if (!pin) return;
       try { await api(`/api/inventory/${delStock.getAttribute('data-del-stock')}`, { method: 'DELETE', body: JSON.stringify({ admin_pin: pin }) }); await refreshAll(); showToast('Produto excluído.'); }
       catch (err) { showToast(err.message); }
@@ -1853,7 +1857,7 @@
 
     const delCash = e.target.closest('[data-del-cash]');
     if (delCash) {
-      const pin = window.prompt('Informe a Senha Mestra para excluir este lançamento de caixa:');
+      const pin = await window.ubDialog.prompt('Informe a Senha Mestra para excluir este lançamento de caixa:', '', { secret: true });
       if (!pin) return;
       try { await api(`/api/cash/${delCash.getAttribute('data-del-cash')}`, { method: 'DELETE', body: JSON.stringify({ admin_pin: pin }) }); await refreshAll(); showToast('Lançamento removido (auditado).'); }
       catch (err) { showToast(err.message); }
@@ -2025,13 +2029,17 @@
       if (target === 'caixa') {
         const reqPin = localStorage.getItem('ub_pin_finance');
         if (reqPin && sessionStorage.getItem('ub_unlocked_finance') !== '1') {
-          const entered = window.prompt('🔒 Digite a senha separada de Caixa & Comissões:');
-          if (entered !== reqPin) {
-            e.stopImmediatePropagation();
-            toast('Senha financeira incorreta.');
-            return;
-          }
-          sessionStorage.setItem('ub_unlocked_finance', '1');
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          window.ubDialog.prompt('🔒 Digite a senha separada de Caixa & Comissões:', '', { secret: true }).then((entered) => {
+            if (entered !== reqPin) {
+              toast('Senha financeira incorreta.');
+              return;
+            }
+            sessionStorage.setItem('ub_unlocked_finance', '1');
+            btn.click();
+          });
+          return;
         }
       }
     }, true);
@@ -2041,14 +2049,16 @@
     if (v21OwnerDesktopBypass) return;
     const reqPin = localStorage.getItem('ub_pin_barber_admin');
     if (reqPin && sessionStorage.getItem('ub_unlocked_barber') !== '1') {
-      const entered = window.prompt('🔒 Digite a senha separada para Cadastro de Barbeiro:');
-      if (entered !== reqPin) {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        toast('Senha de cadastro de barbeiro incorreta.');
-        return;
-      }
-      sessionStorage.setItem('ub_unlocked_barber', '1');
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      window.ubDialog.prompt('🔒 Digite a senha separada para Cadastro de Barbeiro:', '', { secret: true }).then((entered) => {
+        if (entered !== reqPin) {
+          toast('Senha de cadastro de barbeiro incorreta.');
+          return;
+        }
+        sessionStorage.setItem('ub_unlocked_barber', '1');
+        $('barberForm')?.requestSubmit();
+      });
     }
   }, true);
 
@@ -2346,6 +2356,14 @@
       if (btn) { btn.disabled = false; btn.textContent = '✅ Confirmar nova senha'; }
     }
   });
+  fetch('/api/auth/providers', { cache: 'no-store' })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((prov) => {
+      if (prov && prov.google && prov.google.enabled === false) {
+        document.querySelectorAll('[data-sso]').forEach((b) => { b.hidden = true; });
+      }
+    })
+    .catch(() => {});
   document.querySelectorAll('[data-sso]').forEach((b) => {
     b.addEventListener('click', async () => {
       try {
@@ -4938,9 +4956,9 @@
 
   // V3.0.0: LGPD & Google Play Mandatory In-App Account Deletion
   $('btnDeleteAccountLgpd')?.addEventListener('click', async () => {
-    const ok = confirm('ATENÇÃO (LGPD): Deseja excluir PERMANENTEMENTE sua conta e todos os dados da barbearia? Esta ação não pode ser desfeita.');
+    const ok = await window.ubDialog.confirm('ATENÇÃO (LGPD): Deseja excluir PERMANENTEMENTE sua conta e todos os dados da barbearia? Esta ação não pode ser desfeita.');
     if (!ok) return;
-    const pwd = v21OwnerDesktopBypass ? '' : (prompt('Digite sua senha atual para confirmar a exclusão definitiva:') || '');
+    const pwd = v21OwnerDesktopBypass ? '' : ((await window.ubDialog.prompt('Digite sua senha atual para confirmar a exclusão definitiva:', '', { secret: true })) || '');
     if (!v21OwnerDesktopBypass && !pwd) return;
     try {
       await api('/api/auth/account', { method: 'DELETE', body: JSON.stringify({ password: pwd }) });
@@ -6682,8 +6700,11 @@
     renderMonthlyCalendar();
     renderClientsV26();
     renderInsigniasShowcaseV211();
-    loadTopClientsPodiumV30();
-    loadPartnersV29();
+    if (state.user) {
+      loadTopClientsPodiumV30();
+      loadPartnersV29();
+      window.dispatchEvent(new CustomEvent('ub:authenticated'));
+    }
     initSeasonalHomePromoV210();
     applyTwaPlayBillingComplianceV30();
     checkVersionPolicyV30();
@@ -6691,7 +6712,7 @@
     initDayServicesV32();
     initCarouselArrowsAndDragV3210();
     initSelfServiceSupportChatV3216();
-    loadOwnerSecurityAlertsV321();
+    if (state.user) loadOwnerSecurityAlertsV321();
     loadVerifiedReviewsMarquee();
     setTimeout(() => { applyPlanCycleDiscountUI(); initPlanCardsFxV3210(); }, 450);
 

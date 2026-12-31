@@ -4,17 +4,17 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#d4a64a">
-  <title>UltraBarber v6.7.2 — Gestão Profissional de Barbearia</title>
+  <title>UltraBarber v7.10.1 — Gestão Profissional de Barbearia</title>
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" type="image/png" href="/icon-192.png">
   <link rel="apple-touch-icon" href="/icon-192.png">
   <link rel="stylesheet" href="/style.css?v=69">
 </head>
-<body data-theme="barber-gold">
+<body data-theme="barber-gold" class="is-auth-screen">
   <!-- Subtle License / Auto-Update Banner -->
   <div id="statusBanner" class="status-banner banner-info hidden">
     <span id="statusBannerText"></span>
-    <a id="statusBannerAction" class="btn btn-sm btn-primary hidden" target="_blank" rel="noopener">Atualizar Agora</a>
+    <span id="statusBannerAction" class="hidden" aria-hidden="true"></span>
   </div>
 
   <header class="topbar topbar-v21" id="mainTopbar">
@@ -127,7 +127,7 @@
         <img src="/icon-192.png" alt="UltraBarber" style="width:52px;height:52px;border-radius:12px;">
         <div>
           <h2 style="margin:0;">Bem-vindo ao UltraBarber</h2>
-          <div class="muted">10 dias grátis completos · Comanda rápida, Portal QR do Barbeiro, Pix e Estoque.</div>
+          <div class="muted">15 dias grátis completos · Comanda rápida, Portal QR do Barbeiro, Pix e Estoque.</div>
         </div>
       </div>
 
@@ -1996,9 +1996,9 @@
   <div id="forcedUpdateGate" class="modal-backdrop hidden" role="alertdialog" aria-modal="true" style="z-index:99999;">
     <div class="modal-box" style="text-align:center;max-width:440px;">
       <div style="font-size:2.4rem;margin-bottom:8px;">🔄</div>
-      <h3 style="margin:0 0 8px;">Atualize para continuar usando</h3>
+      <h3 style="margin:0 0 8px;">Sincronizando versão automaticamente...</h3>
       <p id="forcedUpdateMsg" class="muted" style="margin-bottom:14px;">Uma nova versão obrigatória de segurança do UltraBarber está disponível. Conecte-se à internet e atualize agora para continuar com seus dados protegidos.</p>
-      <button id="btnApplyForcedUpdate" type="button" class="btn btn-primary" style="width:100%;">⚡ Atualizar UltraBarber Agora</button>
+      <span id="btnApplyForcedUpdate" class="hidden" aria-hidden="true"></span>
     </div>
   </div>
 

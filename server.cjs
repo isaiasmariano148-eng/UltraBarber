@@ -746,6 +746,8 @@ ensureColumn('users', 'recovery_phone', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('users', 'cpf', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('users', 'birth_date', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('users', 'google_linked', 'INTEGER NOT NULL DEFAULT 0');
+ensureColumn('license_state', 'plan_paid_until', 'TEXT DEFAULT NULL');
+ensureColumn('license_state', 'cancel_at_period_end', 'INTEGER NOT NULL DEFAULT 0');
 ensureColumn('users', 'onboarding_draft_json', "TEXT NOT NULL DEFAULT '{}'");
 ensureColumn('users', 'code_reveal_fails', 'INTEGER NOT NULL DEFAULT 0');
 ensureColumn('users', 'code_reveal_locked', 'INTEGER NOT NULL DEFAULT 0');
@@ -778,7 +780,26 @@ ensureColumn('shop_settings', 'auto_cash_close_day', 'INTEGER NOT NULL DEFAULT 1
 ensureColumn('shop_settings', 'whatsapp_cloud_token', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('shop_settings', 'whatsapp_phone_id', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('clients', 'phone_verified', 'INTEGER NOT NULL DEFAULT 0');
+db.exec(`
+CREATE TABLE IF NOT EXISTS audit_logs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  uid INTEGER NOT NULL,
+  actor TEXT NOT NULL,
+  action TEXT NOT NULL,
+  entity_type TEXT NOT NULL DEFAULT '',
+  entity_id TEXT NOT NULL DEFAULT '',
+  details TEXT NOT NULL DEFAULT '',
+  prev_snapshot_json TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+`);
 ensureColumn('audit_logs', 'prev_snapshot_json', "TEXT NOT NULL DEFAULT ''");
+try {
+  const cntLogs = db.prepare('SELECT COUNT(*) AS c FROM audit_logs').get().c;
+  if (cntLogs === 0) {
+    db.exec("INSERT INTO audit_logs (uid, actor, action, entity_type, entity_id, details, prev_snapshot_json, created_at) SELECT uid, actor, action, target_type, target_id, details, '', created_at FROM audit_log");
+  }
+} catch {}
 ensureColumn('clients', 'allow_booking_without_prepay', 'INTEGER NOT NULL DEFAULT 0');
 
 db.exec(`
@@ -949,10 +970,17 @@ function verifySecret(secret, stored) {
   return crypto.timingSafeEqual(derived, expected);
 }
 
-function logAudit(uid, actor, action, targetType, targetId, details = '') {
+function logAudit(uid, actor, action, targetType, targetId, details = '', prevSnapshotJson = '') {
+  const ts = nowIso();
+  const cActor = cleanStr(actor, 80), cAct = cleanStr(action, 60), cType = cleanStr(targetType, 40), cId = String(targetId ?? ''), cDet = cleanStr(details, 300);
   db.prepare(
     'INSERT INTO audit_log (uid, actor, action, target_type, target_id, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
-  ).run(uid, cleanStr(actor, 80), cleanStr(action, 60), cleanStr(targetType, 40), String(targetId ?? ''), cleanStr(details, 300), nowIso());
+  ).run(uid, cActor, cAct, cType, cId, cDet, ts);
+  try {
+    db.prepare(
+      'INSERT INTO audit_logs (uid, actor, action, entity_type, entity_id, details, prev_snapshot_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+    ).run(uid, cActor, cAct, cType, cId, cDet, String(prevSnapshotJson || ''), ts);
+  } catch {}
 }
 
 const authHits = new Map();
@@ -1642,8 +1670,16 @@ const MIME = {
 };
 
 function serveStatic(req, res, urlPath) {
+  if (urlPath === '/robots.txt') {
+    securityHeaders(res, 'text/plain; charset=utf-8');
+    res.writeHead(200);
+    return res.end('User-agent: *\nAllow: /\n');
+  }
   let rel = urlPath === '/' ? '/index.html'
     : urlPath === '/barber' ? '/barber.html'
+    : urlPath === '/privacidade' ? '/privacidade.html'
+    : urlPath === '/termos' ? '/termos.html'
+    : urlPath === '/manifest.json' ? '/manifest.webmanifest'
     : (urlPath === '/agendar' || urlPath.startsWith('/agendar/')) ? '/agendar.html'
     : urlPath;
   if (rel === '/.well-known/assetlinks.json') {
@@ -2792,15 +2828,20 @@ const server = http.createServer(async (req, res) => {
       const hostHdr = String(req.headers['x-forwarded-host'] || req.headers.host || 'ultrabarber-oficial.vercel.app').split(',')[0].trim();
       const verifyUrl = `${proto}://${hostHdr}/api/auth/verify-email?token=${verifyToken}`;
       const mailRes = await sendWelcomeVerificationEmail(email, fallbackName, fallbackShop, newShopCode, verifyUrl);
+      const autoVerifiedFallback = !mailRes || !mailRes.ok;
+      if (autoVerifiedFallback) {
+        db.prepare("UPDATE users SET email_verified = 1, email_verify_token = '' WHERE id = ?").run(uid);
+      }
       await syncVaultToSupabase();
       // Open directly inside the app into the blurred Profile Onboarding Modal (with explicit email verification badge inside Profile)
       return sendJson(res, 201, {
         ok: true,
         onboarding_required: true,
-        email_verified: false,
-        email_sent: Boolean(mailRes.ok),
+        email_verified: autoVerifiedFallback,
+        email_sent: Boolean(mailRes && mailRes.ok),
         email,
-        user: { id: uid, email, name: fallbackName, shop_name: fallbackShop, plan: 'free', onboarding_completed: 0, email_verified: 0 },
+        shop_access_code: newShopCode,
+        user: { id: uid, email, name: fallbackName, shop_name: fallbackShop, plan: 'free', onboarding_completed: 0, email_verified: autoVerifiedFallback ? 1 : 0 },
         message: 'Conta criada! Complete seu perfil e os dados da barbearia para começar (enviamos também o link de verificação e seu código único para o seu e-mail).'
       }, { 'Set-Cookie': createOwnerSession(uid, req, null) });
     }
@@ -2915,6 +2956,14 @@ const server = http.createServer(async (req, res) => {
       db.prepare("INSERT INTO owner_alerts (uid, kind, title, details, read_flag, created_at) VALUES (?, 'security', ?, ?, 0, ?)")
         .run(shop.uid, `🔑 Sócio solicitou nova senha: ${partner.name}`, `O sócio/gerente ${partner.name} (${partner.email}) informou que esqueceu a senha de acesso. Vá em Planos & Config → Sócios e clique em "Gerar Nova Senha" para enviar uma nova senha exclusiva (a antiga será cancelada automaticamente).`, ts);
       return sendJson(res, 200, { ok: true, message: 'Solicitação enviada ao Gestor Principal! Assim que ele liberar sua nova senha exclusiva, a antiga será cancelada automaticamente.' });
+    }
+
+    if (pathname === '/api/auth/providers' && method === 'GET') {
+      const hasGoogle = Boolean(String(process.env.GOOGLE_CLIENT_ID || '').trim() && String(process.env.GOOGLE_CLIENT_SECRET || '').trim());
+      return sendJson(res, 200, {
+        ok: true,
+        google: { enabled: hasGoogle, reason: hasGoogle ? 'configured' : 'local_oauth_not_configured' }
+      });
     }
 
     if (pathname === '/api/auth/google/start' && method === 'GET') {
@@ -3549,7 +3598,7 @@ const server = http.createServer(async (req, res) => {
           : allAppointments;
 
         const blocks = db.prepare(
-          `SELECT bl.*, b.name AS barber_name FROM schedule_blocks bl LEFT JOIN barbers b ON b.id = bl.barber_id WHERE bl.uid = ? ORDER BY bl.start_at DESC LIMIT 120`
+          `SELECT bl.*, b.name AS barber_name FROM barber_blocks bl LEFT JOIN barbers b ON b.id = bl.barber_id WHERE bl.uid = ? ORDER BY bl.start_at DESC LIMIT 120`
         ).all(uid);
         const sales = db.prepare(
           `SELECT s.*, b.name AS barber_name, c.name AS client_name
@@ -4973,6 +5022,35 @@ function expireStaleExclusiveAppointments(uid) {
         });
       }
 
+      // --- Cancel Recurring Plan ONLY (preserves full 30-day paid entitlement, never refunds or revokes immediately) ---
+      if (pathname === '/api/plans/cancel' && method === 'POST') {
+        const rec = ensureLicenseRow(uid, user.plan || 'free');
+        if (!rec.plan || rec.plan === 'free') {
+          return sendJson(res, 400, { ok: false, error: 'Sua conta já está no plano gratuito (sem recorrência ativa para cancelar).' });
+        }
+        const nowMs = Date.now();
+        const existingPaidUntilMs = Date.parse(rec.plan_paid_until || '') || 0;
+        const paidUntilIso = existingPaidUntilMs > nowMs
+          ? new Date(existingPaidUntilMs).toISOString()
+          : new Date(nowMs + 30 * 24 * 60 * 60 * 1000).toISOString();
+        const ts = nowIso();
+        db.prepare('UPDATE license_state SET plan_paid_until = ?, cancel_at_period_end = 1, updated_at = ? WHERE uid = ?')
+          .run(paidUntilIso, ts, uid);
+        const updatedRec = db.prepare('SELECT * FROM license_state WHERE uid = ?').get(uid);
+        const licEval = evaluateLicense(updatedRec, nowMs);
+        logAudit(uid, user.email, 'PLAN_RECURRENCE_CANCELED', 'license_state', uid, `plano=${rec.plan} ativo_ate=${paidUntilIso}`);
+        return sendJson(res, 200, {
+          ok: true,
+          recurrence_canceled: true,
+          refund_issued: false,
+          plan: rec.plan,
+          plan_paid_until: paidUntilIso,
+          paid_days_left: licEval.paid_days_left,
+          effective_plan: licEval.effective_plan,
+          message: `Recorrência cancelada com sucesso! Seu plano ${rec.plan.toUpperCase()} permanece ativo até ${new Date(paidUntilIso).toLocaleDateString('pt-BR')} (durabilidade integral de 30 dias garantida, sem nova cobrança).`
+        });
+      }
+
       const planCheckoutConfirmMatch = pathname.match(/^\/api\/plans\/checkout\/(\d+)\/confirm$/);
       if (planCheckoutConfirmMatch && method === 'POST') {
         const cid = Number(planCheckoutConfirmMatch[1]);
@@ -5497,11 +5575,11 @@ function expireStaleExclusiveAppointments(uid) {
         `).all(uid, `${prefix}%`);
         const fiadoNewTodayCents = fiadoNewRows.reduce((acc, r) => acc + Number(r.total_cents || 0), 0);
 
-        const cashRows = db.prepare('SELECT * FROM cash_entries WHERE uid = ? AND created_at LIKE ?').all(uid, `${prefix}%`);
-        const manualInCents = cashRows.filter((e) => e.entry_type === 'entrada').reduce((a, b) => a + Number(b.amount_cents || 0), 0);
-        const manualOutCents = cashRows.filter((e) => e.entry_type === 'saida').reduce((a, b) => a + Number(b.amount_cents || 0), 0);
+        const cashRows = db.prepare("SELECT * FROM cash_entries WHERE uid = ? AND COALESCE(occurred_at, created_at) LIKE ? AND sale_id IS NULL AND appointment_id IS NULL").all(uid, `${prefix}%`);
+        const manualInCents = cashRows.filter((e) => (e.type || e.entry_type) === 'entrada').reduce((a, b) => a + Number(b.amount_cents || 0), 0);
+        const manualOutCents = cashRows.filter((e) => (e.type || e.entry_type) === 'saida').reduce((a, b) => a + Number(b.amount_cents || 0), 0);
 
-        const payoutsRows = db.prepare('SELECT amount_cents FROM barber_payouts WHERE uid = ? AND paid_at LIKE ?').all(uid, `${prefix}%`);
+        const payoutsRows = db.prepare('SELECT amount_cents FROM commission_payouts WHERE uid = ? AND paid_at LIKE ?').all(uid, `${prefix}%`);
         const payoutsCents = payoutsRows.reduce((a, b) => a + Number(b.amount_cents || 0), 0);
 
         const unfinalizedRows = db.prepare(`

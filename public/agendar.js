@@ -703,7 +703,7 @@ async function submitBooking() {
       return;
     }
     const svcs = getSelectedServices();
-    const confirmStep = window.confirm(`Deseja concluir seu agendamento?\n\nServiço: ${svcs.map((s) => s.name).join(' + ')}\nDia/Hora: ${state.booking.scheduledAt.replace('T', ' às ')}\nCliente: ${name} (${phone})`);
+    const confirmStep = await (window.ubDialog ? window.ubDialog.confirm : (m => Promise.resolve(true)))(`Deseja concluir seu agendamento?\n\nServiço: ${svcs.map((s) => s.name).join(' + ')}\nDia/Hora: ${state.booking.scheduledAt.replace('T', ' às ')}\nCliente: ${name} (${phone})`);
     if (!confirmStep) return;
     localStorage.setItem('ub_cli_name', name);
     localStorage.setItem('ub_cli_phone', phone);
@@ -1021,7 +1021,7 @@ async function submitBooking() {
           const r = await api(`/api/public/book/${Number(b.dataset.cancelHist)}/cancel`, { method: 'POST', body: JSON.stringify({ client_phone: state.client?.phone || '' }) });
           if (!r.ok) return toast(r.data.error || 'Erro ao cancelar.');
           if (r.data.refund_notice) {
-            alert(r.data.message);
+            await (window.ubDialog ? window.ubDialog.alert(r.data.message) : Promise.resolve(toast(r.data.message)));
           } else {
             toast(r.data.message);
           }

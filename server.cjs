@@ -741,6 +741,9 @@ ensureColumn('clients', 'client_code', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('clients', 'cpf', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('clients', 'deleted_at', 'TEXT DEFAULT NULL');
 ensureColumn('appointments', 'is_exclusive', 'INTEGER NOT NULL DEFAULT 0');
+ensureColumn('client_accounts', 'reset_attempts', 'INTEGER NOT NULL DEFAULT 0');
+ensureColumn('appointments', 'client_account_id', 'INTEGER NOT NULL DEFAULT 0');
+ensureColumn('appointments', 'client_key_hash', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('shop_settings', 'min_advance_min', 'INTEGER NOT NULL DEFAULT 30');
 ensureColumn('shop_settings', 'max_advance_days', 'INTEGER NOT NULL DEFAULT 365');
 ensureColumn('shop_settings', 'timezone', "TEXT NOT NULL DEFAULT 'America/Sao_Paulo'");
@@ -1532,6 +1535,22 @@ function getClientSessionAccount(req) {
   `).get(token, Date.now());
   return row || null;
 }
+
+// A visitor may only touch a booking made from the same account, or from the device that holds its key.
+function safeClientReturn(value) {
+  const v = String(value || '').slice(0, 200);
+  return /^\/agendar(\/[A-Za-z0-9_-]+|\.html)?(\?[A-Za-z0-9_=&%.-]*)?$/.test(v) ? v : '';
+}
+function hashBookingKey(key) {
+  return crypto.createHash('sha256').update(String(key)).digest('hex');
+}
+function clientOwnsBooking(req, body, appt) {
+  const acc = getClientSessionAccount(req);
+  if (acc && Number(appt.client_account_id) === Number(acc.id)) return true;
+  const key = String(body?.booking_key || '');
+  return Boolean(key && appt.client_key_hash && hashBookingKey(key) === appt.client_key_hash);
+}
+const NOT_YOUR_BOOKING = 'Este agendamento não foi feito por esta conta ou por este aparelho. Fale com a barbearia.';
 
 function ensureDemoPublicShopIfEmpty() {
   const anyShop = db.prepare('SELECT uid FROM shop_settings LIMIT 1').get();
@@ -2402,7 +2421,7 @@ async function handleRequest(req, res) {
         let clientId;
         if (cli) {
           clientId = cli.id;
-          db.prepare('UPDATE clients SET name = COALESCE(NULLIF(?, \'\'), name), phone2 = COALESCE(NULLIF(?, \'\'), phone2), email = COALESCE(NULLIF(?, \'\'), email), birthday = COALESCE(NULLIF(?, \'\'), birthday) WHERE id = ?')
+          db.prepare('UPDATE clients SET name = COALESCE(NULLIF(name, \'\'), ?), phone2 = COALESCE(NULLIF(phone2, \'\'), ?), email = COALESCE(NULLIF(email, \'\'), ?), birthday = COALESCE(NULLIF(birthday, \'\'), ?) WHERE id = ?')
             .run(clientName, clientPhone2, clientEmail, clientBirthday, cli.id);
         } else {
           const ci = db.prepare('INSERT INTO clients (uid, name, phone, phone2, email, birthday, notes, loyalty_points, total_visits, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, ?)')
@@ -2413,11 +2432,12 @@ async function handleRequest(req, res) {
         // Insert appointment (primary service + combo note if multiple)
         const primarySvc = svcs[0];
         const extraNames = svcs.length > 1 ? `Combo: ${svcs.map((x) => x.name).join(' + ')}` : cleanStr(body.notes || '', 180);
+        const bookingKey = crypto.randomBytes(24).toString('hex');
         const prepayStatus = prepayMethod === 'pix' ? 'aguardando_pix' : 'na_barbearia';
         const info = db.prepare(
-          `INSERT INTO appointments (uid, barber_id, client_id, client_label, client_phone, service_id, scheduled_at, duration_min, price_cents, commission_pct, status, notes, prepay_status, booked_via, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'agendado', ?, ?, 'web_cliente', ?)`
-        ).run(s.uid, chosenBarber.id, clientId, clientName, clientPhone, primarySvc.id, scheduledAt, totalDuration, totalPriceCents, chosenBarber.commission_pct, extraNames, prepayStatus, ts);
+          `INSERT INTO appointments (uid, barber_id, client_id, client_label, client_phone, service_id, scheduled_at, duration_min, price_cents, commission_pct, status, notes, prepay_status, booked_via, client_account_id, client_key_hash, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'agendado', ?, ?, 'web_cliente', ?, ?, ?)`
+        ).run(s.uid, chosenBarber.id, clientId, clientName, clientPhone, primarySvc.id, scheduledAt, totalDuration, totalPriceCents, chosenBarber.commission_pct, extraNames, prepayStatus, clientAcc ? clientAcc.id : 0, hashBookingKey(bookingKey), ts);
         const apptId = Number(info.lastInsertRowid);
 
         // Instant owner bell alert
@@ -2449,6 +2469,7 @@ async function handleRequest(req, res) {
         dispatchOptionalWhatsappWebhook(s.uid, 'appointment_created_web', { barber: chosenBarber.name, client: clientName, service: svcs.map((x) => x.name).join(' + '), scheduled_at: scheduledAt });
         return sendJson(res, 201, {
           ok: true,
+          booking_key: bookingKey,
           appointment: {
             id: apptId,
             barber_id: chosenBarber.id,
@@ -2488,16 +2509,17 @@ async function handleRequest(req, res) {
       const body = await readJsonBody(req);
       const appt = db.prepare('SELECT * FROM appointments WHERE id = ?').get(aid);
       if (!appt) return sendJson(res, 404, { error: 'Agendamento não encontrado.' });
+      if (!clientOwnsBooking(req, body, appt)) return sendJson(res, 403, { error: NOT_YOUR_BOOKING });
       const receipt = cleanStr(body.receipt_code || `PIX-${aid}-${Date.now().toString().slice(-4)}`, 80);
       let receiptImg = '';
       if (typeof body.receipt_img === 'string' && /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/.test(body.receipt_img) && body.receipt_img.length <= 260000) {
         receiptImg = body.receipt_img;
       }
-      db.prepare("UPDATE appointments SET prepay_status = 'pago_pix', prepay_receipt = ?, prepay_receipt_img = ? WHERE id = ?")
+      db.prepare("UPDATE appointments SET prepay_status = 'pix_informado', prepay_receipt = ?, prepay_receipt_img = ? WHERE id = ?")
         .run(receipt, receiptImg, aid);
       db.prepare("INSERT INTO owner_alerts (uid, kind, title, details, barber_id, read_flag, created_at) VALUES (?, 'pix_receipt', ?, ?, ?, 0, ?)")
-        .run(appt.uid, `📎 Comprovante Pix recebido: ${appt.client_label}`, `Agendamento #${aid} (${appt.scheduled_at.replace('T', ' às ')}) — Código: ${receipt}${receiptImg ? ' • Imagem do comprovante anexada!' : ''}`, appt.barber_id, nowIso());
-      return sendJson(res, 200, { ok: true, id: aid, prepay_status: 'pago_pix', prepay_receipt: receipt, has_receipt_img: Boolean(receiptImg) });
+        .run(appt.uid, `📎 Cliente informou Pix (confira no banco): ${appt.client_label}`, `Agendamento #${aid} (${appt.scheduled_at.replace('T', ' às ')}) — Código: ${receipt}${receiptImg ? ' • Imagem do comprovante anexada!' : ''}`, appt.barber_id, nowIso());
+      return sendJson(res, 200, { ok: true, id: aid, prepay_status: 'pix_informado', prepay_receipt: receipt, has_receipt_img: Boolean(receiptImg) });
     }
 
     const pubCancelMatch = pathname.match(/^\/api\/public\/book\/(\d+)\/cancel$/);
@@ -2513,17 +2535,12 @@ async function handleRequest(req, res) {
       if (!policy.canCancel) {
         return sendJson(res, 403, { error: 'Cancelamentos online não estão habilitados por esta barbearia. Entre em contato diretamente com o estabelecimento.' });
       }
-      const clientAcc = getClientSessionAccount(req);
-      const reqPhoneDigits = String(body.client_phone || (clientAcc && clientAcc.phone) || '').replace(/\D/g, '');
-      const apptPhoneDigits = String(appt.client_phone || '').replace(/\D/g, '');
-      if (reqPhoneDigits.length < 8 || !apptPhoneDigits.endsWith(reqPhoneDigits.slice(-8))) {
-        return sendJson(res, 403, { error: 'Telefone não confere com o agendamento.' });
-      }
+      if (!clientOwnsBooking(req, body, appt)) return sendJson(res, 403, { error: NOT_YOUR_BOOKING });
       const startMs = parseIsoMs(appt.scheduled_at);
       const msUntilAppt = Number.isFinite(startMs) ? (startMs - Date.now()) : 0;
       const withinFreeWindow = msUntilAppt >= policy.deadlineMs;
       const feeCents = (!withinFreeWindow && policy.feeEnabled) ? computeCancelFeeCents(policy, appt.price_cents) : 0;
-      const wasPaid = appt.prepay_status === 'pago_pix';
+      const wasPaid = appt.prepay_status === 'pago_pix' || appt.prepay_status === 'pix_informado';
       const ts = nowIso();
       const cancelReason = feeCents > 0
         ? `Cancelado pelo cliente fora do prazo (taxa R$ ${(feeCents / 100).toFixed(2).replace('.', ',')})`
@@ -2569,22 +2586,19 @@ async function handleRequest(req, res) {
       const acc = getClientSessionAccount(req);
       const s = resolvePublicShop(parsedUrl);
       if (!acc) return sendJson(res, 200, { authenticated: false, account: null, history: [] });
-      const phoneDigits = String(acc.phone || '').replace(/\D/g, '');
       let history = [];
-      if (s && (phoneDigits.length >= 8 || acc.email)) {
+      if (s) {
         const rows = db.prepare(`
           SELECT a.id, a.service_id, a.barber_id, a.scheduled_at, a.status, a.prepay_status, a.notes, a.price_cents AS paid_cents,
+                 a.client_rating, a.client_review_comment, a.client_confirmed_executed, a.client_declined_cancel, a.cancel_requested_at, a.cancel_request_reason,
                  sv.name AS service_name, sv.price_cents AS current_price_cents, sv.duration_min AS current_duration_min, sv.photo_url,
                  b.name AS barber_name
           FROM appointments a
           JOIN services sv ON sv.id = a.service_id
           JOIN barbers b ON b.id = a.barber_id
-          WHERE a.uid = ? AND (
-            (? != '' AND replace(replace(replace(replace(a.client_phone, ' ', ''), '-', ''), '(', ''), ')', '') LIKE ?)
-            OR a.client_id IN (SELECT id FROM clients WHERE uid = ? AND lower(email) = ?)
-          )
+          WHERE a.uid = ? AND a.client_account_id = ?
           ORDER BY a.id DESC LIMIT 12
-        `).all(s.uid, phoneDigits, `%${phoneDigits.slice(-8)}`, s.uid, acc.email);
+        `).all(s.uid, acc.id);
         history = rows.map((r) => ({ ...r, photo_url: r.photo_url || autoMatchServicePhoto(r.service_name) }));
       }
       return sendJson(res, 200, {
@@ -2626,22 +2640,18 @@ async function handleRequest(req, res) {
       return sendJson(res, 200, { ok: true, account: { id: acc.id, email: acc.email, name: acc.name, phone: acc.phone, phone2: acc.phone2, birthday: acc.birthday, is_google: Boolean(acc.google_sub) } }, { 'Set-Cookie': createClientSession(acc.id, req) });
     }
 
-    if (pathname === '/api/public/client/google' && method === 'POST') {
-      if (!checkAuthRateLimit(getClientIp(req))) return sendJson(res, 429, { error: 'Muitas tentativas. Aguarde um instante.' });
+    // Bookings made on this device before signing in are attached to the account (proved by each booking's key).
+    if (pathname === '/api/public/client/claim' && method === 'POST') {
+      const acc = getClientSessionAccount(req);
+      if (!acc) return sendJson(res, 401, { error: 'Entre na sua conta primeiro.' });
       const body = await readJsonBody(req);
-      const email = cleanStr(body.email, 120).toLowerCase();
-      const name = cleanStr(body.name || email.split('@')[0], 80);
-      const phone = cleanStr(body.phone || '', 30);
-      if (!email || !email.includes('@')) return sendJson(res, 400, { error: 'Informe um e-mail Google válido.' });
-      let acc = db.prepare('SELECT * FROM client_accounts WHERE email = ?').get(email);
-      if (!acc) {
-        const info = db.prepare('INSERT INTO client_accounts (email, name, phone, google_sub, created_at) VALUES (?, ?, ?, ?, ?)')
-          .run(email, name, phone, `google:${crypto.createHash('sha256').update(email).digest('hex').slice(0, 16)}`, nowIso());
-        acc = db.prepare('SELECT * FROM client_accounts WHERE id = ?').get(Number(info.lastInsertRowid));
-      } else if (!acc.google_sub) {
-        db.prepare('UPDATE client_accounts SET google_sub = ? WHERE id = ?').run(`google:${crypto.createHash('sha256').update(email).digest('hex').slice(0, 16)}`, acc.id);
+      let claimed = 0;
+      for (const item of (Array.isArray(body.bookings) ? body.bookings : []).slice(0, 20)) {
+        if (!item || !item.key) continue;
+        claimed += Number(db.prepare('UPDATE appointments SET client_account_id = ? WHERE id = ? AND client_account_id = 0 AND client_key_hash = ?')
+          .run(acc.id, toInt(item.id, 0), hashBookingKey(item.key)).changes);
       }
-      return sendJson(res, 200, { ok: true, account: { id: acc.id, email: acc.email, name: acc.name, phone: acc.phone, phone2: acc.phone2, birthday: acc.birthday, is_google: true } }, { 'Set-Cookie': createClientSession(acc.id, req) });
+      return sendJson(res, 200, { ok: true, claimed });
     }
 
     if (pathname === '/api/public/client/profile' && method === 'PUT') {
@@ -2662,14 +2672,11 @@ async function handleRequest(req, res) {
       const email = cleanStr(body.email, 120).toLowerCase();
       const acc = db.prepare('SELECT * FROM client_accounts WHERE email = ?').get(email);
       if (!acc) return sendJson(res, 404, { error: 'Nenhuma conta encontrada com esse e-mail.' });
-      const code = String(crypto.randomInt(100000, 999999));
-      db.prepare('UPDATE client_accounts SET reset_code_hash = ?, reset_expires_at = ? WHERE id = ?')
-        .run(hashSecret(code), Date.now() + 15 * 60 * 1000, acc.id);
-      return sendJson(res, 200, {
-        ok: true,
-        message: `Código de recuperação gerado para ${email} (válido por 15 min).`,
-        dev_preview_code: code
-      });
+      const delivery = await sendRealRecoveryEmail(email, 'UltraBarber');
+      if (!delivery.ok) return sendJson(res, delivery.status || 503, { error: delivery.error });
+      db.prepare('UPDATE client_accounts SET reset_code_hash = ?, reset_expires_at = ?, reset_attempts = 0 WHERE id = ?')
+        .run(delivery.code ? hashSecret(delivery.code) : 'cloud_otp', Date.now() + 15 * 60 * 1000, acc.id);
+      return sendJson(res, 200, { ok: true, message: `Enviamos um código para ${email}. Ele vale por 15 minutos. Olhe também a pasta de Spam.` });
     }
 
     if (pathname === '/api/public/client/recover/confirm' && method === 'POST') {
@@ -2679,7 +2686,10 @@ async function handleRequest(req, res) {
       const newPassword = String(body.new_password || '');
       if (newPassword.length < 6) return sendJson(res, 400, { error: 'A nova senha deve ter pelo menos 6 caracteres.' });
       const acc = db.prepare('SELECT * FROM client_accounts WHERE email = ?').get(email);
-      if (!acc || !acc.reset_code_hash || acc.reset_expires_at < Date.now() || !verifySecret(code, acc.reset_code_hash)) {
+      const pending = acc && acc.reset_code_hash && acc.reset_expires_at >= Date.now() && acc.reset_attempts < 6;
+      const codeOk = pending && (acc.reset_code_hash === 'cloud_otp' ? await verifySupabaseEmailOtp(email, code) : verifySecret(code, acc.reset_code_hash));
+      if (!codeOk) {
+        if (pending) db.prepare('UPDATE client_accounts SET reset_attempts = reset_attempts + 1 WHERE id = ?').run(acc.id);
         return sendJson(res, 400, { error: 'Código inválido ou expirado.' });
       }
       db.prepare('UPDATE client_accounts SET password_hash = ?, reset_code_hash = \'\', reset_expires_at = 0 WHERE id = ?')
@@ -2699,9 +2709,10 @@ async function handleRequest(req, res) {
       const accept = Boolean(body.accept);
       const appt = db.prepare('SELECT * FROM appointments WHERE id = ?').get(apptId);
       if (!appt) return sendJson(res, 404, { error: 'Agendamento não encontrado.' });
+      if (!clientOwnsBooking(req, body, appt)) return sendJson(res, 403, { error: NOT_YOUR_BOOKING });
       const shopRow = db.prepare('SELECT owner_whatsapp, phone, shop_name FROM shop_settings WHERE uid = ?').get(appt.uid) || {};
       const shopPhone = shopRow.owner_whatsapp || shopRow.phone || '';
-      const wasPrepaid = String(appt.prepay_status || '').toLowerCase() === 'pago' || String(appt.prepay_status || '').toLowerCase() === 'pix';
+      const wasPrepaid = ['pago_pix', 'pix_informado', 'pago', 'pix'].includes(String(appt.prepay_status || '').toLowerCase());
       const ts = nowIso();
       if (accept) {
         db.prepare("UPDATE appointments SET status = 'cancelado', canceled_at = ?, cancel_reason = 'Cancelado pelo cliente após solicitação da barbearia' WHERE id = ?").run(ts, apptId);
@@ -2735,6 +2746,8 @@ async function handleRequest(req, res) {
       const comment = cleanStr(body.comment || '', 400);
       const appt = db.prepare('SELECT * FROM appointments WHERE id = ?').get(apptId);
       if (!appt) return sendJson(res, 404, { error: 'Atendimento não encontrado.' });
+      if (!clientOwnsBooking(req, body, appt)) return sendJson(res, 403, { error: NOT_YOUR_BOOKING });
+      if (appt.status !== 'concluido') return sendJson(res, 409, { error: 'A avaliação abre depois que o atendimento for concluído.' });
       const ts = nowIso();
       db.prepare('UPDATE appointments SET client_confirmed_executed = ?, client_rating = ?, client_review_comment = ?, client_reviewed_at = ? WHERE id = ?')
         .run(executed, rating, comment, ts, apptId);
@@ -2777,14 +2790,8 @@ async function handleRequest(req, res) {
           waDispatched = r.ok;
         } catch {}
       }
-      return sendJson(res, 200, {
-        ok: true,
-        wa_dispatched: waDispatched,
-        instant_pin: waDispatched ? undefined : pin,
-        message: waDispatched
-          ? 'Código de 6 dígitos enviado para o seu WhatsApp! Cole o código abaixo para confirmar seu número.'
-          : `Código gerado para confirmação rápida: ${pin} — digite abaixo para validar seu telefone uma única vez.`
-      });
+      if (!waDispatched) return sendJson(res, 503, { error: 'Esta barbearia ainda não envia código por WhatsApp. Fale direto com ela.' });
+      return sendJson(res, 200, { ok: true, wa_dispatched: true, message: 'Código de 6 dígitos enviado para o seu WhatsApp!' });
     }
 
     if (pathname === '/api/public/client/verify-phone-pin' && method === 'POST') {
@@ -2983,6 +2990,7 @@ async function handleRequest(req, res) {
       const proto = req.headers['x-forwarded-proto'] || 'https';
       const host = req.headers.host || 'ultrabarber-oficial.vercel.app';
       const redirectUri = `${proto}://${host}/api/auth/google/callback`;
+      const clientBack = safeClientReturn(parsedUrl.searchParams.get('client_return'));
       const stateTok = crypto.randomBytes(16).toString('hex');
       const authUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
       authUrl.searchParams.set('client_id', clientId);
@@ -2993,7 +3001,10 @@ async function handleRequest(req, res) {
       authUrl.searchParams.set('state', stateTok);
       res.writeHead(302, {
         Location: authUrl.toString(),
-        'Set-Cookie': `ub_oauth_state=${stateTok}; HttpOnly; SameSite=Lax; Path=/; Max-Age=600${proto === 'https' ? '; Secure' : ''}`
+        'Set-Cookie': [
+          `ub_oauth_state=${stateTok}; HttpOnly; SameSite=Lax; Path=/; Max-Age=600${proto === 'https' ? '; Secure' : ''}`,
+          `ub_oauth_client=${encodeURIComponent(clientBack)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${clientBack ? 600 : 0}${proto === 'https' ? '; Secure' : ''}`
+        ]
       });
       return res.end();
     }
@@ -3004,8 +3015,11 @@ async function handleRequest(req, res) {
       const code = cleanStr(parsedUrl.searchParams.get('code') || '', 500);
       const stateParam = cleanStr(parsedUrl.searchParams.get('state') || '', 80);
       const cookieState = parseCookies(req).ub_oauth_state || '';
+      let clientBack = '';
+      try { clientBack = safeClientReturn(decodeURIComponent(parseCookies(req).ub_oauth_client || '')); } catch {}
+      const failTo = (why) => clientBack ? `${clientBack}${clientBack.includes('?') ? '&' : '?'}google_erro=1` : `/?twa=1&oauth_err=${why}`;
       if (!clientId || !clientSecret || !code || !stateParam || stateParam !== cookieState) {
-        res.writeHead(302, { Location: '/?twa=1&oauth_err=1' });
+        res.writeHead(302, { Location: failTo('1') });
         return res.end();
       }
       const proto = req.headers['x-forwarded-proto'] || 'https';
@@ -3024,7 +3038,7 @@ async function handleRequest(req, res) {
       });
       const tokenData = await tokenRes.json().catch(() => ({}));
       if (!tokenRes.ok || !tokenData.access_token) {
-        res.writeHead(302, { Location: '/?twa=1&oauth_err=token' });
+        res.writeHead(302, { Location: failTo('token') });
         return res.end();
       }
       const uiRes = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
@@ -3033,10 +3047,27 @@ async function handleRequest(req, res) {
       const profile = await uiRes.json().catch(() => ({}));
       const email = cleanStr(profile.email || '', 120).toLowerCase();
       if (!email || !profile.email_verified) {
-        res.writeHead(302, { Location: '/?twa=1&oauth_err=unverified' });
+        res.writeHead(302, { Location: failTo('unverified') });
         return res.end();
       }
       const name = cleanStr(profile.name || email.split('@')[0] || 'Gerente', 80);
+      if (clientBack) {
+        const sub = `google:${cleanStr(profile.sub || '', 60)}`;
+        let acc = db.prepare('SELECT * FROM client_accounts WHERE email = ?').get(email);
+        if (!acc) {
+          const made = db.prepare('INSERT INTO client_accounts (email, name, phone, google_sub, created_at) VALUES (?, ?, ?, ?, ?)').run(email, name, '', sub, nowIso());
+          acc = { id: Number(made.lastInsertRowid) };
+        } else if (acc.google_sub !== sub) {
+          // The e-mail was never proved before: Google proves it now, so older passwords and sessions stop working.
+          db.prepare("UPDATE client_accounts SET google_sub = ?, password_hash = '' WHERE id = ?").run(sub, acc.id);
+          db.prepare('DELETE FROM client_sessions WHERE account_id = ?').run(acc.id);
+        }
+        res.writeHead(302, {
+          Location: clientBack,
+          'Set-Cookie': [createClientSession(acc.id, req), 'ub_oauth_state=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0', 'ub_oauth_client=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0']
+        });
+        return res.end();
+      }
       let user = db.prepare('SELECT * FROM users WHERE lower(email) = ?').get(email);
       if (user) {
         db.prepare('UPDATE users SET email_verified = 1, google_linked = 1 WHERE id = ?').run(user.id);

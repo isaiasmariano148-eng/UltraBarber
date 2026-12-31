@@ -37,7 +37,7 @@
               const b = document.createElement('div');
               b.id = 'ubRefBanner';
               b.style.cssText = 'background:rgba(16,185,129,0.12);border:1px solid rgba(52,211,153,0.45);border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:0.8rem;color:#d1fae5;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;';
-              b.innerHTML = `<span>🎁 <strong>Convite oficial ativo (${esc(ref)})</strong> — Crie sua conta ou baixe o app para ganhar 15 dias grátis completos.</span><a href="https://play.google.com/store/apps/details?id=br.com.nexus.ultrabarber.twa" target="_blank" rel="noopener" class="btn btn-sm btn-primary" style="text-decoration:none;">⬇ Baixar App</a>`;
+              b.innerHTML = `<span>🎁 <strong>Convite oficial ativo (${esc(ref)})</strong> — Crie sua conta para ganhar 15 dias grátis completos.</span>`;
               const regForm = $('registerForm');
               if (regForm) regForm.insertBefore(b, regForm.firstChild);
             }

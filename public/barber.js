@@ -559,9 +559,7 @@
         const vis = tierVisual[p.id] || { cls: 'ub6-tier-plus', crown: '', cta: 'Assinar' };
         const topPerks = (p.features || []).slice(0, 3);
         const extraCount = Math.max(0, (p.features || []).length - 3);
-        const targetHref = isFree && isMobile
-          ? 'https://play.google.com/store/apps/details?id=br.com.nexus.ultrabarber.twa'
-          : `/?signup=1&plan=${encodeURIComponent(p.id || 'pro')}`;
+        const targetHref = isFree ? '/?signup=1' : `/?signup=1&plan=${encodeURIComponent(p.id || 'pro')}`;
         return `
           <div class="ub6-card ${vis.cls}" data-barber-flip="1" data-plan-id="${esc(p.id)}">
             ${p.id === 'enterprise' ? `<div class="ub6-emerald-flames" aria-hidden="true"><span></span><span></span><span></span></div>` : ''}
@@ -580,7 +578,7 @@
                 ${topPerks.map((f) => `<li><span class="ub6-gold-chk">✓</span><span>${esc(f)}</span></li>`).join('')}
               </ul>
               <div class="ub6-cta-wrap">
-                <a href="${targetHref}" ${isFree && isMobile ? 'target="_blank" rel="noopener"' : ''} class="ub6-pill-btn ${isFree ? 'ub6-btn-free' : 'ub6-btn-gold-outline'} v34-buy-btn" style="text-decoration:none;">${vis.cta}</a>
+                <a href="${targetHref}" class="ub6-pill-btn ${isFree ? 'ub6-btn-free' : 'ub6-btn-gold-outline'} v34-buy-btn" style="text-decoration:none;">${vis.cta}</a>
               </div>
             </div>
             <div class="ub6-inner ub5-back">
@@ -593,7 +591,7 @@
                 ${(p.features || []).map((f) => `<li><span class="ub6-gold-chk">✓</span><span>${esc(f)}</span></li>`).join('')}
               </ul>
               <div class="ub6-cta-wrap">
-                <a href="${targetHref}" ${isFree && isMobile ? 'target="_blank" rel="noopener"' : ''} class="ub6-pill-btn ${isFree ? 'ub6-btn-free' : 'ub6-btn-gold-outline'} v34-buy-btn" style="text-decoration:none;">${vis.cta}</a>
+                <a href="${targetHref}" class="ub6-pill-btn ${isFree ? 'ub6-btn-free' : 'ub6-btn-gold-outline'} v34-buy-btn" style="text-decoration:none;">${vis.cta}</a>
               </div>
             </div>
           </div>`;

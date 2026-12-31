@@ -71,6 +71,11 @@
     return { ok: res.ok, status: res.status, data };
   }
 
+  function brDateTime(iso) {
+    const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2})/);
+    return m ? `${m[3]}/${m[2]}/${m[1]} às ${m[4]}` : String(iso || '');
+  }
+
   function amenitySvg(icon) {
     const icons = {
       wifi: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>',
@@ -379,6 +384,10 @@
     state.booking.clientPhone = state.booking.clientPhone || (state.client && state.client.phone) || localStorage.getItem('ub_cli_phone') || '';
     openModal('bookingModal');
     await loadSlotsAndRenderBooking();
+    if (!(state.booking.slots || []).some((s) => s.available) && state.booking.nextDates?.[0]?.date) {
+      state.booking.date = state.booking.nextDates[0].date;
+      await loadSlotsAndRenderBooking();
+    }
   }
 
   function formatBrPhone(val) {
@@ -713,7 +722,7 @@ async function submitBooking() {
       return;
     }
     const svcs = getSelectedServices();
-    const confirmStep = await (window.ubDialog ? window.ubDialog.confirm : (m => Promise.resolve(true)))(`Deseja concluir seu agendamento?\n\nServiço: ${svcs.map((s) => s.name).join(' + ')}\nDia/Hora: ${state.booking.scheduledAt.replace('T', ' às ')}\nCliente: ${name} (${phone})`);
+    const confirmStep = await (window.ubDialog ? window.ubDialog.confirm : (m => Promise.resolve(true)))(`Deseja concluir seu agendamento?\n\nServiço: ${svcs.map((s) => s.name).join(' + ')}\nDia/Hora: ${brDateTime(state.booking.scheduledAt)}\nCliente: ${name} (${phone})`);
     if (!confirmStep) return;
     localStorage.setItem('ub_cli_name', name);
     localStorage.setItem('ub_cli_phone', phone);
@@ -759,7 +768,7 @@ async function submitBooking() {
   function renderBookingSuccess(res) {
     const a = res.appointment;
     const pix = res.pix;
-    saveLocalClientBooking(a);
+    saveLocalClientBooking({ ...a, key: res.booking_key });
     renderMyUpcomingBookings();
     $('bookingModalTitle').textContent = 'Agendamento Confirmado!';
     $('bookingModalBody').innerHTML = `
@@ -840,17 +849,17 @@ async function submitBooking() {
         navigator.clipboard?.writeText(pix.br_code).then(() => toast('Código Pix copiado!')).catch(() => toast('Copie o QR Code acima.'));
       };
       $('btnMarkPixPaid').onclick = async () => {
-        const cr = await api(`/api/public/book/${a.id}/confirm-pix`, { method: 'POST', body: JSON.stringify({ receipt_img: receiptImgData }) });
+        const cr = await api(`/api/public/book/${a.id}/confirm-pix`, { method: 'POST', body: JSON.stringify({ receipt_img: receiptImgData, booking_key: bookingKey(a.id) }) });
         if (cr.ok) {
-          toast(cr.data.has_receipt_img ? 'Comprovante anexado e enviado à barbearia!' : 'Pagamento Pix registrado!');
+          toast(cr.data.has_receipt_img ? 'Comprovante enviado à barbearia!' : 'Aviso de pagamento enviado!');
           const vb = $('pixVerifyBadge');
           if (vb) {
             vb.className = 'alert-box alert-ok';
-            vb.innerHTML = '✅ <strong>Pagamento Confirmado e Recebido pela Barbearia!</strong> Sua vaga está 100% garantida.';
+            vb.innerHTML = '✅ <strong>Aviso enviado.</strong> A barbearia vai conferir o Pix na conta dela. Seu horário continua marcado.';
           }
-          $('btnMarkPixPaid').textContent = 'Pago via Pix • Confirmado ✓';
+          $('btnMarkPixPaid').textContent = 'Aviso enviado ✓';
           $('btnMarkPixPaid').disabled = true;
-        }
+        } else toast(cr.data.error || 'Não foi possível enviar agora. Tente de novo.');
       };
     }
     const saveBtn = $('btnQuickSaveAccount');
@@ -873,24 +882,8 @@ async function submitBooking() {
     const body = $('authModalBody');
 
     if (mode === 'google') {
-      title.textContent = 'Entrar com Google';
-      body.innerHTML = `
-        <p style="font-size:13px;color:#93a1b8;margin-bottom:12px;">Informe seu e-mail Google para entrar sem precisar criar senha e guardar seu histórico de cortes.</p>
-        <div class="field-group"><label class="field-label">E-mail Google *</label><input type="email" id="gEmail" class="field-input" placeholder="seuemail@gmail.com" /></div>
-        <div class="field-group"><label class="field-label">Seu Nome (editável)</label><input type="text" id="gName" class="field-input" placeholder="Como prefere ser chamado" /></div>
-        <div class="field-group"><label class="field-label">WhatsApp / Telefone (opcional)</label><input type="tel" id="gPhone" class="field-input" placeholder="(11) 99999-9999" /></div>
-        <button type="button" class="btn-primary-full" id="btnSubmitGoogle">Continuar com Google</button>
-      `;
-      $('btnSubmitGoogle').onclick = async () => {
-        const r = await api('/api/public/client/google', {
-          method: 'POST',
-          body: JSON.stringify({ email: $('gEmail').value, name: $('gName').value, phone: $('gPhone').value })
-        });
-        if (!r.ok) return toast(r.data.error || 'Erro ao entrar.');
-        toast('Conectado com sucesso!');
-        closeModal('authModal');
-        await loadClientSession();
-      };
+      closeModal('authModal');
+      location.href = `/api/auth/google/start?client_return=${encodeURIComponent(location.pathname + location.search)}`;
       return;
     }
 
@@ -963,7 +956,7 @@ async function submitBooking() {
         const r = await api('/api/public/client/recover/request', { method: 'POST', body: JSON.stringify({ email: $('recEmail').value }) });
         if (!r.ok) return toast(r.data.error || 'E-mail não encontrado.');
         $('recStep2').style.display = 'block';
-        $('recCodeHint').innerHTML = `${esc(r.data.message)}${r.data.dev_preview_code ? `<br/>Código: <strong>${esc(r.data.dev_preview_code)}</strong>` : ''}`;
+        $('recCodeHint').textContent = r.data.message;
       };
       $('btnConfirmRecover').onclick = async () => {
         const r = await api('/api/public/client/recover/confirm', {
@@ -1014,8 +1007,8 @@ async function submitBooking() {
             <span style="font-size:11px;color:${h.status === 'cancelado' ? '#f87171' : '#6ee7b7'};text-transform:uppercase;font-weight:700;">${esc(h.status)}</span>
           </div>
           <div style="font-size:12px;color:#93a1b8;margin:4px 0;">
-            ${esc(h.scheduled_at.replace('T', ' às '))} • ${esc(h.barber_name)}
-            ${h.prepay_status === 'pago_pix' ? ' • <span style="color:#6ee7b7;">Pago Pix</span>' : ''}
+            ${esc(brDateTime(h.scheduled_at))} • ${esc(h.barber_name)}
+            ${h.prepay_status === 'pago_pix' ? ' • <span style="color:#6ee7b7;">Pago Pix</span>' : h.prepay_status === 'pix_informado' ? ' • Pix informado, em conferência' : ''}
           </div>
           <div style="display:flex;gap:8px;margin-top:8px;">
             <button type="button" class="icon-action-btn" data-repeat-hist="${h.service_id}" data-repeat-barber="${h.barber_id}">Repetir (${brl(h.current_price_cents)})</button>
@@ -1028,7 +1021,7 @@ async function submitBooking() {
       });
       body.querySelectorAll('[data-cancel-hist]').forEach((b) => {
         b.onclick = async () => {
-          const r = await api(`/api/public/book/${Number(b.dataset.cancelHist)}/cancel`, { method: 'POST', body: JSON.stringify({ client_phone: state.client?.phone || '' }) });
+          const r = await api(`/api/public/book/${Number(b.dataset.cancelHist)}/cancel`, { method: 'POST', body: JSON.stringify({ booking_key: bookingKey(b.dataset.cancelHist) }) });
           if (!r.ok) return toast(r.data.error || 'Erro ao cancelar.');
           if (r.data.refund_notice) {
             await (window.ubDialog ? window.ubDialog.alert(r.data.message) : Promise.resolve(toast(r.data.message)));
@@ -1047,8 +1040,13 @@ async function submitBooking() {
     const qp = new URLSearchParams();
     if (shopUid) qp.set('uid', shopUid);
     if (shopSlug) qp.set('slug', shopSlug);
-    const r = await api(`/api/public/client/me?${qp.toString()}`);
+    let r = await api(`/api/public/client/me?${qp.toString()}`);
     if (r.ok && r.data.authenticated) {
+      const pending = loadLocalClientBookings().filter((x) => x.key && !(r.data.history || []).some((h) => Number(h.id) === Number(x.id)));
+      if (pending.length) {
+        const c = await api('/api/public/client/claim', { method: 'POST', body: JSON.stringify({ bookings: pending.map((x) => ({ id: x.id, key: x.key })) }) });
+        if (c.ok && c.data.claimed) r = await api(`/api/public/client/me?${qp.toString()}`);
+      }
       state.client = r.data.account;
       state.history = r.data.history || [];
     } else {
@@ -1071,6 +1069,10 @@ async function submitBooking() {
     } catch { return []; }
   }
 
+  function bookingKey(id) {
+    return loadLocalClientBookings().find((x) => Number(x.id) === Number(id))?.key || '';
+  }
+
   function saveLocalClientBooking(appt) {
     if (!appt || !appt.id || !appt.scheduled_at) return;
     const list = loadLocalClientBookings().filter((x) => x.id !== appt.id);
@@ -1080,7 +1082,8 @@ async function submitBooking() {
       status: appt.status || 'agendado',
       service_name: Array.isArray(appt.services) ? appt.services.map((s) => s.name).join(' + ') : (appt.service_name || 'Atendimento'),
       barber_name: appt.barber_name || 'Barbeiro',
-      client_name: appt.client_name || ''
+      client_name: appt.client_name || '',
+      key: appt.key || ''
     });
     localStorage.setItem(getLocalBookingsKey(), JSON.stringify(list.slice(-15)));
   }
@@ -1277,6 +1280,7 @@ async function submitBooking() {
       renderServices();
     });
 
+    if (urlParams.get('google_erro')) toast('Não deu para entrar com o Google. Tente de novo ou use e-mail e senha.');
     // Quick access buttons
     $('btnGoogleQuick').onclick = () => isPreview ? toast('Prévia ao vivo') : openAuthModal('google');
     $('btnOpenEmailLogin').onclick = () => isPreview ? toast('Prévia ao vivo') : openAuthModal('login');
@@ -1351,9 +1355,9 @@ async function submitBooking() {
           playV70Ping();
         }
         const shopPhone = (state.shop && (state.shop.owner_whatsapp || state.shop.phone)) || '';
-        const isPrepaid = String(a.prepay_status || '').toLowerCase() === 'pago' || String(a.prepay_status || '').toLowerCase() === 'pix';
+        const isPrepaid = ['pago_pix', 'pix_informado'].includes(a.prepay_status);
         html += `<div style="background:rgba(245,158,11,0.16);border:1.5px solid #f59e0b;border-radius:14px;padding:13px;margin-bottom:10px;">
-          <div style="font-weight:800;color:#fde68a;margin-bottom:5px;">📢 Solicitação da Barbearia (${esc(String(a.scheduled_at || '').replace('T', ' às '))})</div>
+          <div style="font-weight:800;color:#fde68a;margin-bottom:5px;">📢 Solicitação da Barbearia (${esc(brDateTime(a.scheduled_at))})</div>
           <div style="font-size:13px;line-height:1.45;color:#f8fafc;margin-bottom:8px;">${esc(a.cancel_request_reason || 'A barbearia solicitou o cancelamento deste horário por motivo de força maior.')}</div>
           ${isPrepaid ? `<div style="font-size:12px;color:#6ee7b7;background:rgba(16,185,129,0.14);border-radius:8px;padding:7px 9px;margin-bottom:8px;">💳 <strong>Pagamento antecipado:</strong> guarde seu comprovante como garantia de estorno. Contato da barbearia: <strong>${esc(shopPhone || 'veja no rodapé')}</strong>.</div>` : ''}
           <div style="font-weight:700;font-size:13px;margin-bottom:7px;">Deseja cancelar o serviço?</div>
@@ -1392,7 +1396,7 @@ async function submitBooking() {
         btn.onclick = async () => {
           const aid = Number(btn.dataset.v70RespCancel);
           const accept = btn.dataset.v70Accept === '1';
-          const r = await api('/api/public/appointment/respond-cancel', { method: 'POST', body: JSON.stringify({ appointment_id: aid, accept }) });
+          const r = await api('/api/public/appointment/respond-cancel', { method: 'POST', body: JSON.stringify({ appointment_id: aid, accept, booking_key: bookingKey(aid) }) });
           if (r.ok) {
             toast(r.data.message || (accept ? 'Serviço cancelado!' : 'Marcação mantida!'));
             const item = (state.history || []).find((x) => Number(x.id) === aid);
@@ -1424,7 +1428,7 @@ async function submitBooking() {
           const executed = !execEl || execEl.value === '1';
           const rating = Number(document.getElementById(`v70RatingVal_${aid}`)?.value || 5);
           const comment = (document.getElementById(`v70Comment_${aid}`)?.value || '').trim();
-          const r = await api('/api/public/appointment/rate', { method: 'POST', body: JSON.stringify({ appointment_id: aid, executed, rating, comment }) });
+          const r = await api('/api/public/appointment/rate', { method: 'POST', body: JSON.stringify({ appointment_id: aid, executed, rating, comment, booking_key: bookingKey(aid) }) });
           if (r.ok) {
             toast('✅ Comentário e avaliação enviados!');
             const item = (state.history || []).find((x) => Number(x.id) === aid);

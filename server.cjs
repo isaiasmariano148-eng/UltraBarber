@@ -728,6 +728,7 @@ ensureColumn('users', 'recovery_phone', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('users', 'cpf', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('users', 'birth_date', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('users', 'google_linked', 'INTEGER NOT NULL DEFAULT 0');
+ensureColumn('users', 'email_proved', 'INTEGER NOT NULL DEFAULT 0'); // 1 only when the person answered a message sent to the e-mail
 ensureColumn('license_state', 'plan_paid_until', 'TEXT DEFAULT NULL');
 ensureColumn('license_state', 'cancel_at_period_end', 'INTEGER NOT NULL DEFAULT 0');
 ensureColumn('users', 'onboarding_draft_json', "TEXT NOT NULL DEFAULT '{}'");
@@ -1136,6 +1137,7 @@ function getSessionUser(req) {
     if (!uRow && parsed.e) {
       uRow = db.prepare('SELECT id, email, name, shop_name, plan, password_hash FROM users WHERE lower(email) = ?').get(String(parsed.e).toLowerCase());
     }
+    if (uRow && parsed.h !== passwordMark(uRow.password_hash)) return null; // the password changed after this session
     if (!uRow && parsed.e) {
       // Auto-rehydrate user row on cold Vercel lambda from HMAC-verified session token (zero 401 Auth required!)
       try {
@@ -1212,9 +1214,10 @@ function getBarberSession(req) {
   return { ...row, _rev: rev };
 }
 
+const passwordMark = (hash) => crypto.createHash('sha256').update(String(hash || '')).digest('hex').slice(0, 16);
 function createOwnerSession(uid, req, partnerId = null) {
   const exp = Date.now() + SESSION_TTL_MS;
-  const uRow = db.prepare('SELECT email, name, shop_name FROM users WHERE id = ?').get(uid);
+  const uRow = db.prepare('SELECT email, name, shop_name, password_hash FROM users WHERE id = ?').get(uid);
   const sRow = db.prepare('SELECT shop_access_code FROM shop_settings WHERE uid = ?').get(uid);
   const token = signSessionToken('s1', {
     u: uid,
@@ -1223,6 +1226,7 @@ function createOwnerSession(uid, req, partnerId = null) {
     s: uRow?.shop_name || '',
     c: sRow?.shop_access_code || '',
     p: partnerId || null,
+    h: passwordMark(uRow?.password_hash),
     exp
   });
   db.prepare('INSERT OR REPLACE INTO sessions (token, uid, expires_at, partner_id) VALUES (?, ?, ?, ?)').run(token, uid, exp, partnerId);
@@ -2870,7 +2874,7 @@ async function handleRequest(req, res) {
         res.end(htmlErr);
         return;
       }
-      db.prepare("UPDATE users SET email_verified = 1, email_verify_token = '' WHERE id = ?").run(userRow.id);
+      db.prepare("UPDATE users SET email_verified = 1, email_proved = 1, email_verify_token = '' WHERE id = ?").run(userRow.id);
       const shop = db.prepare('SELECT shop_access_code, shop_name FROM shop_settings WHERE uid = ?').get(userRow.id) || {};
       const code = escapeHtml(shop.shop_access_code || '');
       const htmlOk = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>E-mail verificado — UltraBarber</title><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0b1120;color:#f8fafc;font-family:system-ui,sans-serif;padding:20px}.card{max-width:480px;width:100%;background:#111827;border:1px solid #10b981;border-radius:16px;padding:28px;text-align:center}.code{font-family:monospace;font-size:28px;font-weight:900;letter-spacing:4px;color:#34d399;background:#0f172a;border:1px dashed #10b981;border-radius:12px;padding:14px;margin:16px 0}a{display:inline-block;margin-top:14px;background:#10b981;color:#052e16;font-weight:800;text-decoration:none;padding:13px 24px;border-radius:10px;font-size:15px}</style></head><body><div class="card"><div style="font-size:42px;margin-bottom:8px;">✅</div><h2 style="color:#6ee7b7;margin:0 0 8px;">E-mail verificado!</h2><p style="color:#e2e8f0;margin:0 0 12px;">Olá, <strong>${escapeHtml(userRow.name)}</strong>! Seja muito bem-vindo ao <strong>UltraBarber</strong>.</p><p style="color:#cbd5e1;font-size:14px;margin:0;">Esse é o seu <strong>Código de Acesso Único de Gerente</strong> — use-o toda vez que for fazer login junto com seu e-mail e senha:</p><div class="code">${code}</div><a href="/?verified=1">Clique para voltar à tela inicial de login</a></div></body></html>`;
@@ -2893,7 +2897,7 @@ async function handleRequest(req, res) {
       if (!okOtp) {
         return sendJson(res, 401, { error: 'Código inválido ou expirado. Confira o código no seu e-mail (e na caixa de Spam) e tente novamente.' });
       }
-      db.prepare("UPDATE users SET email_verified = 1, email_verify_token = '' WHERE id = ?").run(userRow.id);
+      db.prepare("UPDATE users SET email_verified = 1, email_proved = 1, email_verify_token = '' WHERE id = ?").run(userRow.id);
       const shop = db.prepare('SELECT shop_access_code FROM shop_settings WHERE uid = ?').get(userRow.id) || {};
       return sendJson(res, 200, {
         ok: true,
@@ -3071,6 +3075,11 @@ async function handleRequest(req, res) {
       }
       let user = db.prepare('SELECT * FROM users WHERE lower(email) = ?').get(email);
       if (user) {
+        if (Number(user.google_linked) !== 1 && Number(user.email_proved) !== 1) {
+          // Nobody had proved this e-mail before. Google proves it now, so a password set by someone else stops working.
+          db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashSecret(crypto.randomBytes(18).toString('hex')), user.id);
+          db.prepare('DELETE FROM sessions WHERE uid = ?').run(user.id);
+        }
         db.prepare('UPDATE users SET email_verified = 1, google_linked = 1 WHERE id = ?').run(user.id);
         ensureLicenseRow(user.id, user.plan);
         res.writeHead(302, {

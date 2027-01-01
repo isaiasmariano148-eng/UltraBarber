@@ -669,10 +669,12 @@
   }
 
   async function openPlanCheckoutModal(opts) {
-    let bd = $('modalPlanCheckout');
+    let bd = $('modalPlanPay');
     if (!bd) {
       bd = document.createElement('div');
-      bd.id = 'modalPlanCheckout';
+      bd.id = 'modalPlanPay'; // app.js owns #modalPlanCheckout; sharing the id wiped its content
+      bd.setAttribute('role', 'dialog');
+      bd.setAttribute('aria-modal', 'true');
       bd.className = 'modal-backdrop';
       bd.style.zIndex = '9996';
       document.body.appendChild(bd);
@@ -693,7 +695,7 @@
       `;
       $('btnClosePlanCheckout').onclick = () => bd.classList.add('hidden');
       $('btnCheckoutGoReqPlan').onclick = () => {
-        const planBtn = document.querySelector(`[data-checkout-plan="${opts.requiredPlanId}"]`);
+        const planBtn = document.querySelector(`.v34-buy-btn[data-checkout-plan="${opts.requiredPlanId}"]`);
         if (planBtn) planBtn.click();
         else bd.classList.add('hidden');
       };
@@ -713,7 +715,8 @@
       return;
     }
 
-    bd.innerHTML = `<div class="modal-box" style="max-width:460px;text-align:center;"><p class="muted">Gerando checkout Pix rastreável...</p></div>`;
+    bd.innerHTML = `<div class="modal-box" style="max-width:460px;text-align:center;"><p class="muted">Preparando o pagamento...</p><button type="button" id="btnClosePlanCheckout" class="btn btn-sm">Fechar</button></div>`;
+    $('btnClosePlanCheckout').onclick = () => bd.classList.add('hidden');
     const r = await api('/api/plans/checkout', {
       method: 'POST',
       body: JSON.stringify({ item_type: opts.itemType, item_id: opts.itemId })
@@ -745,7 +748,7 @@
           <div class="muted" style="font-size:0.76rem;margin-bottom:10px;">Código Pix (TXID): <strong style="color:#fde68a;">${esc(d.txid)}</strong> • Favorecido: ${esc(d.recipient)}</div>
           <div style="background:#fff;padding:10px;border-radius:14px;display:inline-block;margin-bottom:10px;">${d.qr_svg}</div>
           <div style="display:flex;flex-direction:column;gap:8px;">
-            <button type="button" id="btnCopyCheckoutPix" class="btn btn-sm" style="width:100%;">📋 Copiar Código Pix (Copia e Cola)</button>
+            <button type="button" id="btnCopyPlanPix" class="btn btn-sm" style="width:100%;">📋 Copiar Código Pix (Copia e Cola)</button>
             <button type="button" id="btnConfirmCheckoutPix" class="btn btn-primary" style="width:100%;">✓ Já efetuei o Pix — Registrar &amp; Rastrear Ativação</button>
           </div>
         </div>
@@ -785,14 +788,18 @@ ${d.card_url ? `<a href="${esc(d.card_url)}" id="btnOpenCardCheckout" target="_b
         if (btnEl) { btnEl.disabled = true; btnEl.textContent = '✓ Pagamento Registrado em Verificação'; }
         $('checkoutConfirmStatus').style.color = '#6ee7b7';
         $('checkoutConfirmStatus').textContent = `Rastreio ${d.txid} (${label}) registrado. O plano é liberado depois que o suporte conferir o pagamento.`;
+      } else if ($('checkoutConfirmStatus')) {
+        $('checkoutConfirmStatus').style.color = '#fca5a5';
+        $('checkoutConfirmStatus').textContent = cr.data?.error || 'Não consegui registrar agora. Confira a internet e toque de novo.';
       }
     };
     $('btnClosePlanCheckout').onclick = () => bd.classList.add('hidden');
-    $('btnCopyCheckoutPix').onclick = () => {
-      navigator.clipboard?.writeText(d.br_code).then(() => {
+    $('btnCopyPlanPix').onclick = () => {
+      const copied = navigator.clipboard ? navigator.clipboard.writeText(d.br_code) : Promise.reject(new Error('no clipboard'));
+      copied.catch(() => { window.prompt('Copie o código Pix:', d.br_code); return Promise.reject(new Error('manual')); }).then(() => {
         $('checkoutConfirmStatus').style.color = '#6ee7b7';
         $('checkoutConfirmStatus').textContent = '✓ Código Pix copiado! Pague no app do seu banco e clique em confirmar.';
-      });
+      }).catch(() => {});
     };
     $('btnConfirmCheckoutPix').onclick = () => confirmPayment('Pix enviado', $('btnConfirmCheckoutPix'));
     // After the card page opens, watch until the server confirms the payment.

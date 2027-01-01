@@ -264,7 +264,6 @@
     try {
       const data = await api('/api/pix/support', { method: 'POST', body: JSON.stringify({ amount_cents: amountCents, label }) });
       $('supRecipient').textContent = data.recipient;
-      $('supKey').textContent = data.key;
       $('supQrSvg').innerHTML = data.qr_svg || '';
       $('supBrCode').textContent = data.br_code;
       $('supportPixResult').classList.remove('hidden');
@@ -312,6 +311,21 @@
   });
 
   // --- Auth (Unified Login + Create Account + Secure Recovery) ---
+  // The two tabs follow whichever form is on screen, however it was opened.
+  const syncAuthTabs = () => {
+    const creating = !$('registerForm')?.classList.contains('hidden');
+    $('btnOpenCreateAccount')?.classList.toggle('btn-primary', creating);
+    $('tabHaveAccount')?.classList.toggle('btn-primary', !creating);
+    $('btnOpenCreateAccount')?.setAttribute('aria-selected', String(creating));
+    $('tabHaveAccount')?.setAttribute('aria-selected', String(!creating));
+    $('authChoice')?.classList.toggle('hidden', !$('registerSuccessBox')?.classList.contains('hidden'));
+  };
+  ['registerForm', 'registerSuccessBox'].forEach((id) => { if ($(id)) new MutationObserver(syncAuthTabs).observe($(id), { attributes: true, attributeFilter: ['class'] }); });
+  $('tabHaveAccount')?.addEventListener('click', () => {
+    $('registerForm')?.classList.add('hidden');
+    $('recoverForm')?.classList.add('hidden');
+    $('loginForm')?.classList.remove('hidden');
+  });
   $('btnOpenCreateAccount')?.addEventListener('click', () => {
     $('loginForm')?.classList.add('hidden');
     $('recoverForm')?.classList.add('hidden');
@@ -347,11 +361,6 @@
     try {
       const code = ($('loginAccessCode')?.value || '').trim().toUpperCase();
       const emailVal = ($('loginEmail')?.value || '').trim();
-      if (!code) {
-        if (errBox) { errBox.textContent = 'Informe seu Código de Acesso Único, e-mail e senha para entrar.'; errBox.classList.remove('hidden'); }
-        $('loginAccessCode')?.focus();
-        return;
-      }
       const res = await api('/api/auth/login', {
         method: 'POST',
         body: JSON.stringify({ email: emailVal, password: $('loginPassword').value, access_code: code })
@@ -365,6 +374,7 @@
     } catch (err) {
       const m = err.message || 'Erro ao fazer login.';
       if (errBox) { errBox.textContent = m; errBox.classList.remove('hidden'); }
+      if (/código/i.test(m) && $('loginCodeBox')) $('loginCodeBox').open = true;
       if (/não foi verificado/i.test(m) && resendBtn) {
         pendingVerifyRegEmail = ($('loginEmail')?.value || '').trim().toLowerCase();
         resendBtn.classList.remove('hidden');
@@ -394,7 +404,7 @@
     $('registerForm')?.classList.add('hidden');
     $('loginForm')?.classList.remove('hidden');
     if (pendingVerifyRegEmail && $('loginEmail')) $('loginEmail').value = pendingVerifyRegEmail;
-    $('loginAccessCode')?.focus();
+    $('loginEmail')?.focus();
   });
   $('btnConfirmRegEmailCode')?.addEventListener('click', async () => {
     const code = ($('regVerifyCodeInput')?.value || '').trim();

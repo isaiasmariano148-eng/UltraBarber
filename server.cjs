@@ -24,7 +24,7 @@ const { createCloudStore } = require('./cloud-store.cjs');
 const { verifySignature: verifyStripeSignature, createStripePlans } = require('./stripe-plans.cjs');
 const os = require('node:os');
 
-const APP_VERSION = '7.11.0';
+const APP_VERSION = '7.12.0';
 const OWNER_FULL_MODE = process.env.UB_OWNER_FULL === '1';
 const SERVER_FINGERPRINT = crypto
   .createHash('sha256')
@@ -41,8 +41,8 @@ const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const PAYOUT_TICKET_TTL_MS = 3 * 60 * 1000; // 3 minutes exact
 
 const OFFICIAL_NEXUS_PIX = Object.freeze({
-  key: '08909025697',
-  key_type: 'cpf',
+  // Private: lives in the environment, never in the public code or on screen.
+  key: String(process.env.UB_PIX_KEY || '').trim(),
   merchant_name: 'ISAIAS MARIANO',
   merchant_city: 'BRASIL',
   txid_prefix: 'NEXUSUB'
@@ -1760,7 +1760,7 @@ async function handleRequest(req, res) {
     if (pathname === '/health' && method === 'GET') {
       const cloud = cloudStore ? await cloudStore.check() : null;
       res.setHeader('Cache-Control', 'no-store');
-      return sendJson(res, cloud && !cloud.ok ? 503 : 200, { ok: !cloud || cloud.ok, app: 'UltraBarber', version: APP_VERSION, assets_hash: getLiveAssetsHash(), db: UB_CLOUD_VAULT_ENABLED ? 'sqlite-wal+supabase-sa-east-1' : 'sqlite-wal', cloud_vault: Boolean(cloud && cloud.ok), cloud, pix_ready: true, owner_desktop_unlock: process.env.ULTRABARBER_OWNER_DESKTOP === '1', timestamp: nowIso() });
+      return sendJson(res, cloud && !cloud.ok ? 503 : 200, { ok: !cloud || cloud.ok, app: 'UltraBarber', version: APP_VERSION, assets_hash: getLiveAssetsHash(), db: UB_CLOUD_VAULT_ENABLED ? 'sqlite-wal+supabase-sa-east-1' : 'sqlite-wal', cloud_vault: Boolean(cloud && cloud.ok), cloud, pix_ready: Boolean(OFFICIAL_NEXUS_PIX.key), owner_desktop_unlock: process.env.ULTRABARBER_OWNER_DESKTOP === '1', timestamp: nowIso() });
     }
 
     if (pathname === '/api/nexus/heartbeat' && method === 'GET') {
@@ -1833,7 +1833,7 @@ async function handleRequest(req, res) {
         promo_label: getSeasonalPromoLabel(),
         plans: PLANS_CATALOG,
         boosters: BOOSTER_PACKAGES,
-        support_pix: { key: OFFICIAL_NEXUS_PIX.key, key_type: OFFICIAL_NEXUS_PIX.key_type, merchant_name: OFFICIAL_NEXUS_PIX.merchant_name, merchant_city: OFFICIAL_NEXUS_PIX.merchant_city }
+        support_pix: { merchant_name: OFFICIAL_NEXUS_PIX.merchant_name, merchant_city: OFFICIAL_NEXUS_PIX.merchant_city }
       });
     }
 
@@ -1895,6 +1895,7 @@ async function handleRequest(req, res) {
       const body = await readJsonBody(req);
       const amountCents = toInt(body.amount_cents, 0);
       if (amountCents < 0 || amountCents > 10000000) return sendJson(res, 400, { error: 'Valor inválido.' });
+      if (!OFFICIAL_NEXUS_PIX.key) return sendJson(res, 503, { error: 'O Pix está indisponível agora. Tente mais tarde.' });
       const label = cleanStr(body.label || 'APOIO', 15).replace(/[^A-Za-z0-9]/g, '') || 'APOIO';
       const txid = `${OFFICIAL_NEXUS_PIX.txid_prefix}${label}`.slice(0, 25);
       const brCode = buildPixBrCode({
@@ -1907,7 +1908,7 @@ async function handleRequest(req, res) {
       return sendJson(res, 200, {
         ok: true, br_code: brCode, qr_svg: generateQrSvg(brCode, 200),
         amount_cents: amountCents, recipient: OFFICIAL_NEXUS_PIX.merchant_name,
-        key: OFFICIAL_NEXUS_PIX.key, key_type: OFFICIAL_NEXUS_PIX.key_type, txid
+        txid
       });
     }
 
@@ -3109,11 +3110,10 @@ async function handleRequest(req, res) {
       const digits = identifier.replace(/\D/g, '');
       const rawPwd = String(body.password || '');
       const accessCode = cleanStr(body.access_code || '', 30).toUpperCase();
-      if (!accessCode) {
-        return sendJson(res, 400, { error: 'Informe seu Código de Acesso Único junto com o e-mail e a senha. O código identifica seu cargo e abre o painel certo.' });
-      }
+      if (!email || !rawPwd) return sendJson(res, 400, { error: 'Informe seu e-mail e sua senha.' });
+      if (!checkAuthRateLimit(`conta:${email}`)) return sendJson(res, 429, { error: 'Muitas tentativas nesta conta. Aguarde 5 minutos.' });
 
-      // 1. Direct Owner (Gerente Principal) login — requires matching shop_access_code + email/phone + password + verified email
+      // 1. Owner login: email/phone + password + verified email. The shop code is only checked when it was typed.
       let user = db.prepare('SELECT * FROM users WHERE lower(email) = ?').get(email);
       if (!user && digits.length >= 10) {
         const sRow = db.prepare("SELECT uid FROM shop_settings WHERE replace(replace(replace(replace(owner_whatsapp,'(',''),')',''),'-',''),' ','') LIKE ? OR replace(replace(replace(replace(phone,'(',''),')',''),'-',''),' ','') LIKE ?").get(`%${digits.slice(-9)}`, `%${digits.slice(-9)}`);
@@ -3121,7 +3121,7 @@ async function handleRequest(req, res) {
       }
       if (user && verifySecret(rawPwd, user.password_hash)) {
         const shop = db.prepare('SELECT shop_access_code FROM shop_settings WHERE uid = ?').get(user.id);
-        if (shop && shop.shop_access_code && shop.shop_access_code.toUpperCase() === accessCode) {
+        if (shop && (!accessCode || String(shop.shop_access_code || '').toUpperCase() === accessCode)) {
           if (Number(user.email_verified) === 0) {
             return sendJson(res, 403, {
               error: 'Seu e-mail ainda não foi verificado. Confira sua Caixa de Entrada (e Spam) e verifique seu e-mail antes de fazer login.',
@@ -3139,13 +3139,17 @@ async function handleRequest(req, res) {
       if (!partnerCandidates.length && digits.length >= 10) {
         partnerCandidates = db.prepare("SELECT * FROM partners WHERE active = 1 AND replace(replace(replace(replace(phone,'(',''),')',''),'-',''),' ','') LIKE ?").all(`%${digits.slice(-9)}`);
       }
-      for (const partner of partnerCandidates) {
-        if (!verifySecret(rawPwd, partner.password_hash)) continue;
+      // Without a code, a partner enters only when the password fits a single shop.
+      const samePassword = partnerCandidates.filter((x) => verifySecret(rawPwd, x.password_hash));
+      if (!accessCode && samePassword.length > 1) {
+        return sendJson(res, 409, { error: 'Você participa de mais de uma barbearia. Digite o código da que quer abrir.', needs_code: true });
+      }
+      for (const partner of samePassword) {
         const shop = db.prepare('SELECT * FROM shop_settings WHERE uid = ?').get(partner.uid);
         const prefix = String(partner.role || '').startsWith('subgerente') ? 'SUB' : (partner.role === 'caixa' ? 'CXA' : 'SOC');
         const partnerCode = `${prefix}-${String(partner.id).padStart(4, '0')}`;
         const shopCodeMatch = shop && shop.shop_access_code && shop.shop_access_code.toUpperCase() === accessCode;
-        if (partnerCode !== accessCode && !shopCodeMatch) continue;
+        if (accessCode && partnerCode !== accessCode && !shopCodeMatch) continue;
         const owner = db.prepare('SELECT * FROM users WHERE id = ?').get(partner.uid);
         if (owner) {
           ensureLicenseRow(owner.id, owner.plan);
@@ -3169,7 +3173,11 @@ async function handleRequest(req, res) {
       if (!barberCandidates.length && accessCode) {
         barberCandidates = db.prepare('SELECT * FROM barbers WHERE upper(barber_code) = ? AND active = 1').all(accessCode);
       }
-      const matchedBarber = barberCandidates.find((b) => {
+      // Barber PINs are short, so a barber always needs the code too.
+      if (!accessCode && barberCandidates.some((b) => verifySecret(rawPwd, b.pin_hash))) {
+        return sendJson(res, 400, { error: 'Barbeiro: digite também o código da barbearia. Peça ao gerente.', needs_code: true });
+      }
+      const matchedBarber = Boolean(accessCode) && barberCandidates.find((b) => {
         if (!verifySecret(rawPwd, b.pin_hash)) return false;
         if (String(b.barber_code || '').toUpperCase() === accessCode) return true;
         const sRow = db.prepare('SELECT shop_access_code FROM shop_settings WHERE uid = ?').get(b.uid);
@@ -3179,7 +3187,7 @@ async function handleRequest(req, res) {
         return sendJson(res, 200, { ok: true, role: 'barber', redirect: '/barber' }, { 'Set-Cookie': createBarberSession(matchedBarber.uid, matchedBarber.id, req) });
       }
 
-      return sendJson(res, 401, { error: 'Código de acesso, e-mail ou senha incorretos. Confira o código único recebido no seu e-mail.' });
+      return sendJson(res, 401, { error: accessCode ? 'Código, e-mail ou senha incorretos.' : 'E-mail ou senha incorretos. Se ainda não tem conta, toque em Criar conta.' });
     }
 
     if (pathname === '/api/auth/logout' && method === 'POST') {
@@ -5028,7 +5036,7 @@ function expireStaleExclusiveAppointments(uid) {
             recipient: 'ISAIAS MARIANO'
           });
         }
-        const brCode = buildPixBrCode({
+        const brCode = OFFICIAL_NEXUS_PIX.key && buildPixBrCode({
           key: OFFICIAL_NEXUS_PIX.key,
           merchantName: OFFICIAL_NEXUS_PIX.merchant_name,
           merchantCity: OFFICIAL_NEXUS_PIX.merchant_city,
@@ -5044,7 +5052,7 @@ function expireStaleExclusiveAppointments(uid) {
           item_name: found.name,
           amount_cents: amountCents,
           br_code: brCode,
-          qr_svg: generateQrSvg(brCode, 210),
+          qr_svg: brCode ? generateQrSvg(brCode, 210) : '',
           paypal_url: paypalUrl,
           card_url: found.stripe_checkout_url ? `${found.stripe_checkout_url}?client_reference_id=${txid}&prefilled_email=${encodeURIComponent(user.email)}` : '',
           card_auto: Boolean(found.stripe_checkout_url && STRIPE_WEBHOOK_SECRET),

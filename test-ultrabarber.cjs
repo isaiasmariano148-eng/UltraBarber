@@ -12,6 +12,7 @@ const tmpDb = path.join(os.tmpdir(), `ultrabarber-v2-test-${Date.now()}.sqlite`)
 process.env.UB_DB_PATH = tmpDb;
 process.env.UB_DISABLE_RATE_LIMIT = '1';
 
+process.env.UB_PIX_KEY = 'pix-teste@exemplo.test';
 const { server, db, OFFICIAL_NEXUS_PIX, APP_VERSION } = require('./server.cjs');
 
 async function req(baseUrl, pathname, { method = 'GET', body, cookie, headers = {} } = {}) {
@@ -219,19 +220,20 @@ async function run() {
     assert.equal(apDone.status, 200);
     check('Walk-in appointment + double-booking 409 + atomic complete');
 
-    // 11. Pix EMV CRC16 + Local QR SVG (Support 08909025697 & Chair)
+    // 11. Pix EMV CRC16 + Local QR SVG (Support & Chair)
     await req(baseUrl, '/api/settings', {
       method: 'PUT', cookie: cookieA, body: { pix_key: '11999990000', theme: 'esmeralda-fosca' }
     });
     const supPix = await req(baseUrl, '/api/pix/support', { method: 'POST', body: { amount_cents: 2990, label: 'PRO' } });
-    assert.equal(supPix.json.key, OFFICIAL_NEXUS_PIX.key);
+    assert.equal(supPix.json.key, undefined, 'the key must not be sent apart from the Pix code');
+    assert.ok(supPix.json.br_code.includes(OFFICIAL_NEXUS_PIX.key));
     assert.ok(supPix.json.qr_svg.includes('<svg'));
     verifyEmvCrc(supPix.json.br_code);
 
     const chairPix = await req(baseUrl, '/api/pix/charge', { method: 'POST', cookie: cookieA, body: { amount_cents: 8000 } });
     assert.ok(chairPix.json.qr_svg.includes('<svg'));
     verifyEmvCrc(chairPix.json.br_code);
-    check('Pix EMV Bacen CRC16 + local QR SVG (Official Support 08909025697 & Chair)');
+    check('Pix EMV Bacen CRC16 + local QR SVG (Official Support & Chair)');
 
     // 12. Modular Enterprise Quote + Anti-Fraud License Guard Unit Checks
     const modQ = await req(baseUrl, '/api/plans/modular?shops=5&extra_barbers=4');

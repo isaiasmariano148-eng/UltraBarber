@@ -93,11 +93,9 @@ async function run() {
     assert.ok(portalHref && portalHref.includes('/barber?token='));
     await page.click('[data-close="modalBarberQr"]');
 
-    // Test Apoiar modal (official Pix 08909025697 + QR SVG)
+    // Test Apoiar modal (official Pix + QR SVG)
     await page.click('#btnSupport');
     await page.waitForSelector('#supportPixResult:not(.hidden)');
-    const pixKeyText = (await page.textContent('#supKey')).trim();
-    assert.equal(pixKeyText, '08909025697');
     assert.ok((await page.innerHTML('#supQrSvg')).includes('<svg'));
     await page.click('[data-close="modalSupport"]');
 

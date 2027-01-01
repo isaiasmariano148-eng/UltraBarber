@@ -729,8 +729,7 @@
 
     const d = r.data;
     const brlVal = (Number(d.amount_cents || 0) / 100).toFixed(2);
-    const paypalEmail = 'isaiasmariano148@gmail.com';
-    const paypalUrl = `https://www.paypal.com/cgi-bin/webscr?cmd=_xclick&business=${encodeURIComponent(paypalEmail)}&item_name=${encodeURIComponent('UltraBarber - ' + d.item_name)}&amount=${encodeURIComponent(brlVal)}&currency_code=BRL&custom=${encodeURIComponent(d.txid || '')}`;
+    const paypalUrl = d.paypal_url;
     bd.innerHTML = `
       <div class="modal-box" style="max-width:490px;text-align:center;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
@@ -782,6 +781,10 @@ ${d.card_url ? `<a href="${esc(d.card_url)}" id="btnOpenCardCheckout" target="_b
         $('payPanePaypal')?.classList.toggle('hidden', mode !== 'paypal');
       };
     });
+    if (!d.br_code) { // Pix key not configured: open on the card tab instead of showing an empty code
+      bd.querySelector('[data-pay-tab="pix"]')?.classList.add('hidden');
+      bd.querySelector('[data-pay-tab="card"]')?.click();
+    }
     const confirmPayment = async (label, btnEl) => {
       const cr = await api(`/api/plans/checkout/${d.checkout_id}/confirm`, { method: 'POST', body: JSON.stringify({ receipt_note: `${label} TXID ${d.txid}` }) });
       if (cr.ok) {

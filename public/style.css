@@ -7012,3 +7012,6 @@ body.is-auth-screen #btnLogout {
     box-sizing: border-box !important;
   }
 }
+
+/* Long prices (R$ 129,90/mês) were cut in the five-column layout. */
+@media (min-width: 1100px) and (max-width: 1500px) { .ub6-tier-enterprise .ub6-price-gold { font-size: 1.6rem !important; white-space: nowrap; } }

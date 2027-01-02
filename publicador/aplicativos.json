@@ -1,0 +1,149 @@
+{
+ "ultrabarber": {
+  "ativo": true,
+  "pasta": "..",
+  "versao_arquivo": "server.cjs",
+  "versao_regra": "APP_VERSION = '([\\d.]+)'",
+  "site": "https://ultrabarber-oficial.vercel.app",
+  "versao_no_ar": "/health",
+  "versao_no_ar_regra": "\"version\":\"([\\d.]+)\"",
+  "equipe": "team_mVrtKM343Op0WRvnAvkGn2oV",
+  "projeto": "prj_kHmAIdoJd99nCPiueSycShmqzsgp",
+  "projeto_nome": "ultrabarber-oficial",
+  "github": {
+   "dono": "isaiasmariano148-eng",
+   "repo": "UltraBarber",
+   "ramo": "fix/revisao-7.11"
+  },
+  "sensiveis": [
+   "stripe-plans.cjs",
+   "license-guard.cjs",
+   "public/privacidade.html",
+   "public/termos.html",
+   "vercel.json",
+   ".github/workflows/publicar.yml"
+  ],
+  "paginas": {
+   "/": "loginForm",
+   "/agendar": "<html",
+   "/buscar": "<html",
+   "/privacidade.html": "LGPD"
+  },
+  "proibidas": [
+   "/server.cjs",
+   "/.env",
+   "/publicador/aplicativos.json"
+  ],
+  "testes": [
+   {
+    "nome": "escrita do servidor",
+    "comando": [
+     "node",
+     "--check",
+     "server.cjs"
+    ]
+   },
+   {
+    "nome": "escrita da tela",
+    "comando": [
+     "node",
+     "--check",
+     "public/app.js"
+    ]
+   },
+   {
+    "nome": "test-access",
+    "comando": [
+     "node",
+     "test-access.cjs"
+    ]
+   },
+   {
+    "nome": "test-client-accounts",
+    "comando": [
+     "node",
+     "test-client-accounts.cjs"
+    ]
+   },
+   {
+    "nome": "test-cloud-store",
+    "comando": [
+     "node",
+     "test-cloud-store.cjs"
+    ]
+   },
+   {
+    "nome": "test-escape-html",
+    "comando": [
+     "node",
+     "test-escape-html.cjs"
+    ]
+   },
+   {
+    "nome": "test-google-takeover",
+    "comando": [
+     "node",
+     "test-google-takeover.cjs"
+    ]
+   },
+   {
+    "nome": "test-mail",
+    "comando": [
+     "node",
+     "test-mail.cjs"
+    ]
+   },
+   {
+    "nome": "test-offline-policy-v79",
+    "comando": [
+     "node",
+     "test-offline-policy-v79.cjs"
+    ]
+   },
+   {
+    "nome": "test-recurrence-30d",
+    "comando": [
+     "node",
+     "test-recurrence-30d.cjs"
+    ]
+   },
+   {
+    "nome": "test-stripe-plans",
+    "comando": [
+     "node",
+     "test-stripe-plans.cjs"
+    ]
+   },
+   {
+    "nome": "test-ultrabarber",
+    "comando": [
+     "node",
+     "test-ultrabarber.cjs"
+    ]
+   },
+   {
+    "nome": "telas, botao por botao",
+    "comando": [
+     "node",
+     "testes-tela/telas.cjs"
+    ],
+    "limite": 300
+   },
+   {
+    "nome": "entrada com Google",
+    "comando": [
+     "node",
+     "testes-tela/google.cjs"
+    ]
+   }
+  ],
+  "teste_no_ar": {
+   "nome": "site oficial no celular",
+   "comando": [
+    "node",
+    "testes-tela/no-ar.cjs"
+   ],
+   "limite": 90
+  }
+ }
+}

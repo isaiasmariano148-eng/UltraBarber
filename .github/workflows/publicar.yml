@@ -1,0 +1,38 @@
+name: Conferir e publicar
+
+on:
+  push:
+    branches: ['fix/revisao-7.11']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publicar
+  cancel-in-progress: false
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - name: Navegador dos testes
+        run: |
+          npm install --prefix "$RUNNER_TEMP/nav" --ignore-scripts playwright@1.63.0
+          "$RUNNER_TEMP/nav/node_modules/.bin/playwright" install --with-deps chromium
+          echo "NODE_PATH=$RUNNER_TEMP/nav/node_modules" >> "$GITHUB_ENV"
+      - name: Testar tudo
+        run: python3 publicador/publica.py verificar ultrabarber
+      - name: Publicar se houver versão nova
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          r=0; python3 publicador/publica.py publicar ultrabarber || r=$?
+          if [ "$r" = 3 ]; then echo "::warning::Tudo conferido. Falta cadastrar a chave VERCEL_TOKEN para publicar."; exit 0; fi
+          exit "$r"

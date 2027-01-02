@@ -17,3 +17,5 @@ android-twa/local.properties
 
 .vercel
 .env*
+
+publicador/historico.*

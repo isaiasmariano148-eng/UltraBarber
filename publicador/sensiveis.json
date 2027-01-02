@@ -1,0 +1,14 @@
+{
+ "ultrabarber": {
+  "autorizado": "Dono, 01/01/2027: publicar a 7.16.0 com o novo texto de privacidade; publicacao automatica do que for conferido",
+  "quando": "2027-01-02 02:52:11",
+  "arquivos": {
+   "stripe-plans.cjs": "50473efe90104ea0ad4487ddd768e3c33d4bbecdc53edb71ab2170f66859dc49",
+   "license-guard.cjs": "90ad66791870f82df2d2dedb02b1c8f6260727cdf1ff7b5608a262cae8cacf2f",
+   "public/privacidade.html": "66a148ea88b9b57b8c7ad0de721bb58919c8fdcea423b1395cdeab52a12890ee",
+   "public/termos.html": "8e4a58b99d479bf590b4a800b596d6b2334089160a801623e09f383fdf55cf0f",
+   "vercel.json": "cb95bc850593db37e9694c3fe0205caa1147351cc3aa40868578b74472a51012",
+   ".github/workflows/publicar.yml": "d6edecfa1422688ea4bd2394e10c994726edc8d27ff33a7829fa352049d0edf7"
+  }
+ }
+}

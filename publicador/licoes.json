@@ -1,0 +1,82 @@
+[
+ {
+  "quando": "2027-01-02",
+  "app": "geral",
+  "sintoma": "Impressão sai em branco",
+  "causa": "Só os filhos diretos da área de impressão aparecem no papel",
+  "correcao": "Colocar a folha como filha direta da área de impressão",
+  "teste": "Gerar a imagem da impressão e olhar, não confiar só no botão"
+ },
+ {
+  "quando": "2027-01-02",
+  "app": "geral",
+  "sintoma": "Pacote do site leva pastas internas",
+  "causa": "O empacotador copiava a pasta inteira",
+  "correcao": "Empacotar só a lista do que é público",
+  "teste": "No site oficial, arquivos internos respondem 404"
+ },
+ {
+  "quando": "2027-01-02",
+  "app": "geral",
+  "sintoma": "Senha criada por outra pessoa continua valendo após o dono entrar com Google",
+  "causa": "A conta existente era ligada sem apagar a senha antiga",
+  "correcao": "No primeiro Google do dono, trocar a senha e encerrar sessões",
+  "teste": "test-google-takeover"
+ },
+ {
+  "quando": "2027-01-02",
+  "app": "geral",
+  "sintoma": "Cadastro novo não aparece na lista",
+  "causa": "O filtro de unidade escondia o registro recém-criado",
+  "correcao": "Ao salvar, marcar o filtro da unidade do registro",
+  "teste": "Cadastrar em outra unidade e ver na lista"
+ },
+ {
+  "quando": "2027-01-02",
+  "app": "geral",
+  "sintoma": "Teste termina certo mesmo com passo quebrado",
+  "causa": "O programa de teste sempre saía com código 0",
+  "correcao": "Contar falhas e sair com código 1",
+  "teste": "Quebrar um passo de propósito e ver reprovar"
+ },
+ {
+  "quando": "2027-01-02",
+  "app": "geral",
+  "sintoma": "Teste no ar clica em botão escondido",
+  "causa": "O botão fica dentro de outra tela que precisa ser aberta antes",
+  "correcao": "Seguir o caminho da pessoa: abrir Esqueci minha senha e só então Perdi meu e-mail",
+  "teste": "testes-tela/no-ar.cjs"
+ },
+ {
+  "quando": "2027-01-02",
+  "app": "geral",
+  "sintoma": "Publicação presa esperando o computador ligar",
+  "causa": "O envio do código dependia de uma só máquina",
+  "correcao": "Enviar o código pelo GitHub e publicar de lá",
+  "teste": "Comparar a versão no ar com a do código"
+ },
+ {
+  "quando": "2027-01-02",
+  "app": "ultrabarber",
+  "sintoma": "Versão nova não aparece para quem já usa",
+  "causa": "O aplicativo guarda os arquivos antigos no aparelho",
+  "correcao": "Subir a versão em server.cjs, public/index.html e public/sw.js juntos",
+  "teste": "test-ultrabarber e versão em /health"
+ },
+ {
+  "quando": "2027-01-02",
+  "app": "ultrabarber",
+  "sintoma": "Localização não funciona no site mesmo com permissão",
+  "causa": "O cabeçalho Permissions-Policy bloqueava geolocation",
+  "correcao": "Liberar geolocation só para o próprio site em vercel.json",
+  "teste": "Passo de busca por perto em testes-tela/telas.cjs"
+ },
+ {
+  "quando": "2027-01-02",
+  "app": "ultrabarber",
+  "sintoma": "Arquivo novo do servidor falta só no site publicado",
+  "causa": "vercel.json lista os arquivos incluídos um a um",
+  "correcao": "Acrescentar o arquivo novo em includeFiles",
+  "teste": "Conferir /health e a função nova no ar"
+ }
+]

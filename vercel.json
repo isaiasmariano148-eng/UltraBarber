@@ -1,6 +1,7 @@
 {
   "version": 2,
   "buildCommand": "",
+  "git": { "deploymentEnabled": { "*": false, "**": false, "producao": true } },
   "regions": ["gru1"],
   "functions": {
     "api/index.js": {

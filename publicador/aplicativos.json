@@ -13,7 +13,8 @@
   "github": {
    "dono": "isaiasmariano148-eng",
    "repo": "UltraBarber",
-   "ramo": "fix/revisao-7.11"
+   "ramo": "fix/revisao-7.11",
+   "ramo_producao": "producao"
   },
   "sensiveis": [
    "stripe-plans.cjs",

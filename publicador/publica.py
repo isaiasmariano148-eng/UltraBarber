@@ -10,9 +10,10 @@
   publica.py historico
 
 Saida: 0 certo ou nada a fazer; 1 reprovado; 2 precisa do dono; 3 falta a chave de publicacao.
-A chave fica so na variavel VERCEL_TOKEN. Nunca e mostrada nem gravada.
+Com "ramo_producao" nao existe chave: a Vercel segue esse ramo do GitHub, e so entra nele o que passou em tudo.
+Sem ele, usa a variavel VERCEL_TOKEN, que nunca e mostrada nem gravada.
 """
-import concurrent.futures, contextlib, hashlib, json, os, pathlib, re, shutil, sqlite3, subprocess, sys, time
+import base64, concurrent.futures, contextlib, hashlib, json, os, pathlib, re, shutil, sqlite3, subprocess, sys, time
 import urllib.error, urllib.parse, urllib.request
 
 AQUI = pathlib.Path(__file__).resolve().parent
@@ -131,7 +132,7 @@ def sensiveis(c):
 def roda(t, pasta):
     ini = time.time()
     cmd = [shutil.which(t['comando'][0]) or t['comando'][0], *t['comando'][1:]]
-    amb = {k: v for k, v in os.environ.items() if k != 'VERCEL_TOKEN'}
+    amb = {k: v for k, v in os.environ.items() if k not in ('VERCEL_TOKEN', 'GITHUB_TOKEN')}
     try:
         r = subprocess.run(cmd, cwd=pasta, capture_output=True, text=True, encoding='utf-8', errors='replace',
                            timeout=t.get('limite', 180), env=amb)
@@ -177,7 +178,7 @@ def verificar(c):
 
 def confere_no_ar(c, versao):
     problemas = []
-    for _ in range(12):
+    for _ in range(c.get('esperas', 40)):
         if versao_no_ar(c) == versao:
             break
         time.sleep(ESPERA)
@@ -195,6 +196,49 @@ def confere_no_ar(c, versao):
         if r:
             problemas.append(r)
     return problemas
+
+
+def empurra(c, commit):
+    ramo = c['github']['ramo_producao']
+    amb = dict(os.environ)
+    chave = amb.pop('GITHUB_TOKEN', '')
+    if chave:
+        cab = 'AUTHORIZATION: basic ' + base64.b64encode(('x-access-token:' + chave).encode()).decode()
+        amb.update(GIT_CONFIG_COUNT='1', GIT_CONFIG_KEY_0='http.https://github.com/.extraheader', GIT_CONFIG_VALUE_0=cab)
+    r = subprocess.run(['git', 'push', '-q', 'origin', f'{commit}:refs/heads/{ramo}'], cwd=c['raiz'], env=amb,
+                       capture_output=True, text=True, encoding='utf-8', errors='replace')
+    if r.returncode:
+        raise Parar(1, 'O GitHub recusou o envio para ' + ramo + ': ' + r.stderr.strip()[-300:])
+
+
+def por_ramo(c, versao, codigo, no_ar):
+    p, ramo = c['raiz'], c['github']['ramo_producao']
+    git(p, 'fetch', '-q', 'origin', f'+refs/heads/{ramo}:refs/remotes/origin/{ramo}')
+    velho = git(p, 'rev-parse', f'refs/remotes/origin/{ramo}')
+    if f'Volta automatica da {versao}:' in git(p, 'log', '-n', '200', '--format=%s', velho):
+        raise Parar(1, 'Esta versao ja falhou no ar. Corrija e suba o numero.')
+    junta = ['-c', 'user.name=publicador', '-c', 'user.email=publicador@users.noreply.github.com', '-c', 'commit.gpgsign=false',
+             'commit-tree']
+    novo = git(p, *junta, codigo + '^{tree}', '-p', velho, '-p', codigo, '-m', f'Publica {versao}')
+    empurra(c, novo)
+    try:
+        problemas = confere_no_ar(c, versao)
+    except Exception as e:
+        problemas = ['conferencia interrompida: ' + str(e)[:200]]
+    if not problemas:
+        anota(c['nome'], versao, codigo, 'publicado', 'antes ' + no_ar)
+        print(f"PUBLICADO {c['nome']} {versao} (antes {no_ar})")
+        return 0
+    volta = git(p, *junta, velho + '^{tree}', '-p', novo, '-m', f'Volta automatica da {versao}: ' + problemas[0].split('\n')[0][:120])
+    empurra(c, volta)
+    voltou = False
+    for _ in range(c.get('esperas', 40)):
+        voltou = versao_no_ar(c) == no_ar
+        if voltou:
+            break
+        time.sleep(ESPERA)
+    anota(c['nome'], versao, codigo, 'voltou', '; '.join(problemas))
+    raise Parar(1, ('Voltei para ' + no_ar if voltou else 'PEDI A VOLTA, MAS NAO CONFIRMOU; olhe agora') + ': ' + '; '.join(problemas))
 
 
 def publicar(c):
@@ -218,6 +262,8 @@ def publicar(c):
         raise Parar(1, 'Outra publicacao esta em andamento.')
     try:
         versao, codigo = verificar(c)
+        if c['github'].get('ramo_producao'):
+            return por_ramo(c, versao, codigo, no_ar)
         g, eq = c['github'], {'teamId': c['equipe']}
         remoto = git(c['raiz'], 'ls-remote', 'origin', 'refs/heads/' + g['ramo']).split()
         if not remoto or remoto[0] != codigo:

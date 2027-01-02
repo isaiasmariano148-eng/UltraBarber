@@ -4,7 +4,7 @@
   "regions": ["gru1"],
   "functions": {
     "api/index.js": {
-      "includeFiles": "{server.cjs,pix-emv.cjs,qr-svg.cjs,license-guard.cjs,cloud-store.cjs,stripe-plans.cjs,public/**}"
+      "includeFiles": "{server.cjs,pix-emv.cjs,qr-svg.cjs,license-guard.cjs,cloud-store.cjs,stripe-plans.cjs,mail.cjs,public/**}"
     }
   },
   "headers": [

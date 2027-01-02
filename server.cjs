@@ -24,7 +24,7 @@ const { createCloudStore } = require('./cloud-store.cjs');
 const { verifySignature: verifyStripeSignature, createStripePlans } = require('./stripe-plans.cjs');
 const os = require('node:os');
 
-const APP_VERSION = '7.12.0';
+const APP_VERSION = '7.12.1';
 const OWNER_FULL_MODE = process.env.UB_OWNER_FULL === '1';
 const SERVER_FINGERPRINT = crypto
   .createHash('sha256')
@@ -65,36 +65,38 @@ const UB_SUPABASE_URL = String(process.env.UB_CLOUD_URL || 'https://njkykzvbnnvw
 const UB_SUPABASE_ANON_KEY = String(process.env.UB_CLOUD_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5qa3lrenZibm52d2pubXFncXloIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTg3NDk1NzIsImV4cCI6MjExNDMyNTU3Mn0.UlcxoUTg1Vc2nL6ko6XO1kabXZwiUqtWGSUYs824MZQ');
 const UB_VAULT_SECRET = String(process.env.UB_VAULT_SECRET || '');
 const UB_CLOUD_VAULT_ENABLED = Boolean(UB_SUPABASE_URL && UB_SUPABASE_ANON_KEY && UB_VAULT_SECRET);
+const { sendMail, mailReady } = require('./mail.cjs');
 const RESEND_API_KEY = String(process.env.RESEND_API_KEY || '');
 const RESEND_FROM_EMAIL = String(process.env.RESEND_FROM_EMAIL || 'UltraBarber <onboarding@resend.dev>');
+
+async function deliverBrandedEmail(to, subject, html) {
+  if (mailReady()) {
+    try { await sendMail({ to, subject, html }); return true; } catch (e) { console.error('[mail]', e.message); }
+  }
+  if (!RESEND_API_KEY) return false;
+  try {
+    const r = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${RESEND_API_KEY}` },
+      body: JSON.stringify({ from: RESEND_FROM_EMAIL, to: [to], subject, html }),
+      signal: AbortSignal.timeout(8000)
+    });
+    return r.ok;
+  } catch { return false; }
+}
 
 async function sendRealRecoveryEmail(email, shopName) {
   const cleanEmail = String(email || '').trim().toLowerCase();
   // 1) Primary branded transactional email via Resend (if configured)
-  if (RESEND_API_KEY) {
+  if (mailReady() || RESEND_API_KEY) {
     const code = String(crypto.randomInt(100000, 999999));
-    try {
-      const r = await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${RESEND_API_KEY}`
-        },
-        body: JSON.stringify({
-          from: RESEND_FROM_EMAIL,
-          to: [cleanEmail],
-          subject: `UltraBarber — Código de recuperação de senha: ${code}`,
-          html: `<div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:20px;background:#0f172a;color:#f8fafc;border-radius:12px;">
+    const html = `<div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:20px;background:#0f172a;color:#f8fafc;border-radius:12px;">
             <h2 style="color:#facc15;margin-top:0;">✂️ UltraBarber — Recuperação de Senha</h2>
             <p>Você solicitou a redefinição de senha da conta de gerente (${shopName || 'Sua Barbearia'}).</p>
             <div style="font-size:32px;font-weight:800;letter-spacing:6px;text-align:center;background:#1e293b;padding:16px;border-radius:10px;color:#34d399;margin:18px 0;">${code}</div>
             <p style="font-size:13px;color:#94a3b8;">Este código expira em 15 minutos. Se não foi você, ignore este e-mail.</p>
-          </div>`
-        }),
-        signal: AbortSignal.timeout(8000)
-      });
-      if (r.ok) return { ok: true, provider: 'resend', code };
-    } catch {}
+          </div>`;
+    if (await deliverBrandedEmail(cleanEmail, `UltraBarber — Código de recuperação de senha: ${code}`, html)) return { ok: true, provider: 'resend', code };
   }
 
   // 2) Built-in Live Cloud Email OTP via Supabase Auth (/auth/v1/otp)
@@ -179,19 +181,8 @@ async function sendWelcomeVerificationEmail(email, name, shopName, accessCode, v
   const safeShop = escapeHtml(shopName || 'Sua Barbearia');
   const safeCode = escapeHtml(accessCode || '');
   // 1) Branded custom HTML email via Resend (if configured)
-  if (RESEND_API_KEY) {
-    try {
-      const r = await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${RESEND_API_KEY}`
-        },
-        body: JSON.stringify({
-          from: RESEND_FROM_EMAIL,
-          to: [cleanEmail],
-          subject: `Bem-vindo ao UltraBarber — Código de Acesso: ${accessCode}`,
-          html: `<div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:24px;background:#0f172a;color:#f8fafc;border-radius:14px;">
+  if (mailReady() || RESEND_API_KEY) {
+    const html = `<div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:24px;background:#0f172a;color:#f8fafc;border-radius:14px;">
             <h2 style="color:#facc15;margin-top:0;">✂️ Olá, ${safeName}! Seja muito bem-vindo ao UltraBarber</h2>
             <p>Sua barbearia <strong>${safeShop}</strong> foi cadastrada com sucesso no perfil <strong>Gerente Principal</strong>.</p>
             <p>Esse é o seu <strong>código de acesso único</strong> que você deverá usar toda vez que for fazer o login:</p>
@@ -201,12 +192,8 @@ async function sendWelcomeVerificationEmail(email, name, shopName, accessCode, v
               <a href="${verifyUrl}" style="display:inline-block;background:#10b981;color:#052e16;font-weight:800;text-decoration:none;padding:13px 26px;border-radius:10px;font-size:16px;">✅ Verificar meu e-mail</a>
             </p>
             <p style="font-size:12px;color:#94a3b8;">Após verificar, volte à tela de login e entre informando seu Código de Acesso (${safeCode}), seu e-mail e sua senha.</p>
-          </div>`
-        }),
-        signal: AbortSignal.timeout(8000)
-      });
-      if (r.ok) return { ok: true, provider: 'resend' };
-    } catch {}
+          </div>`;
+    if (await deliverBrandedEmail(cleanEmail, `Bem-vindo ao UltraBarber — Código de Acesso: ${accessCode}`, html)) return { ok: true, provider: 'resend' };
   }
 
   // 2) Live Cloud Email via Supabase Auth OTP (/auth/v1/otp) with redirect to /api/auth/verify-email
@@ -1764,7 +1751,7 @@ async function handleRequest(req, res) {
     if (pathname === '/health' && method === 'GET') {
       const cloud = cloudStore ? await cloudStore.check() : null;
       res.setHeader('Cache-Control', 'no-store');
-      return sendJson(res, cloud && !cloud.ok ? 503 : 200, { ok: !cloud || cloud.ok, app: 'UltraBarber', version: APP_VERSION, assets_hash: getLiveAssetsHash(), db: UB_CLOUD_VAULT_ENABLED ? 'sqlite-wal+supabase-sa-east-1' : 'sqlite-wal', cloud_vault: Boolean(cloud && cloud.ok), cloud, pix_ready: Boolean(OFFICIAL_NEXUS_PIX.key), owner_desktop_unlock: process.env.ULTRABARBER_OWNER_DESKTOP === '1', timestamp: nowIso() });
+      return sendJson(res, cloud && !cloud.ok ? 503 : 200, { ok: !cloud || cloud.ok, app: 'UltraBarber', version: APP_VERSION, mail_ready: mailReady() || Boolean(RESEND_API_KEY), assets_hash: getLiveAssetsHash(), db: UB_CLOUD_VAULT_ENABLED ? 'sqlite-wal+supabase-sa-east-1' : 'sqlite-wal', cloud_vault: Boolean(cloud && cloud.ok), cloud, pix_ready: Boolean(OFFICIAL_NEXUS_PIX.key), owner_desktop_unlock: process.env.ULTRABARBER_OWNER_DESKTOP === '1', timestamp: nowIso() });
     }
 
     if (pathname === '/api/nexus/heartbeat' && method === 'GET') {

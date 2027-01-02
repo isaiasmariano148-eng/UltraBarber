@@ -399,8 +399,8 @@
       const revMsg = $('barberRevokedMsg');
       if (revBanner && revMsg) {
         if (data.revoked_readonly) {
-          const revDateBr = data.revoked_at ? String(data.revoked_at).slice(0, 10).split('-').reverse().join('/') : '—';
-          const expDateBr = data.archive_expires_at ? String(data.archive_expires_at).slice(0, 10).split('-').reverse().join('/') : '—';
+          const revDateBr = data.revoked_at ? window.UBMundo.dia(String(data.revoked_at).slice(0, 10)) : '—';
+          const expDateBr = data.archive_expires_at ? window.UBMundo.dia(String(data.archive_expires_at).slice(0, 10)) : '—';
           revMsg.textContent = `Seu acesso ativo à barbearia foi revogado em ${revDateBr}. Você pode consultar e imprimir seu histórico completo até essa data. Caso não seja restaurado pelo gerente, o acesso será encerrado definitivamente em ${expDateBr} (1 ano). Imprima seus comprovantes se precisar.`;
           revBanner.classList.remove('hidden');
         } else {

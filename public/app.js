@@ -4,7 +4,7 @@
   const $ = (id) => document.getElementById(id);
   const esc = (s) =>
     String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-  const fmtMoney = (cents) => (Number(cents || 0) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  const fmtMoney = (cents) => window.UBMundo.dinheiro(cents);
 
   let toastTimer = null;
   function showToast(msg) {
@@ -1263,7 +1263,7 @@
   }
 
   // --- Form Submissions ---
-  $('btnDemoSeed').addEventListener('click', async () => {
+  $('btnDemoSeed')?.addEventListener('click', async () => {
     try { await api('/api/demo/seed', { method: 'POST' }); await refreshAll(); showToast('Dados de demonstração adicionados!'); }
     catch (err) { showToast(err.message); }
   });
@@ -1552,7 +1552,7 @@
       };
       if (state.pendingLogoData !== undefined) body.logo_data_url = state.pendingLogoData;
       const res = await api('/api/settings', { method: 'PUT', body: JSON.stringify(body) });
-      state.settings = res.settings;
+      state.settings = res.settings; window.UBMundo.loja(state.settings?.owner_whatsapp, state.settings?.phone);
       state.pendingLogoData = undefined;
       applyBrandHeader();
       await refreshAll();
@@ -1689,7 +1689,7 @@
         bd.style.zIndex = '9998';
         document.body.appendChild(bd);
       }
-      const nowStr = new Date().toLocaleString('pt-BR');
+      const nowStr = new Date().toLocaleString(window.UBMundo.local());
       bd.innerHTML = `
         <div class="modal-box" style="max-width:430px;text-align:left;">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
@@ -1724,12 +1724,12 @@
             method: 'POST',
             body: JSON.stringify({
               payment_method: method,
-              paid_note: `Conta atrasada/fiado quitada em ${new Date().toLocaleString('pt-BR')} via ${labels[method] || method}`
+              paid_note: `Conta atrasada/fiado quitada em ${new Date().toLocaleString(window.UBMundo.local())} via ${labels[method] || method}`
             })
           });
           closeQ();
           await refreshAll();
-          showToast(`✓ Dívida quitada via ${labels[method] || method} em ${new Date().toLocaleDateString('pt-BR')}!`);
+          showToast(`✓ Dívida quitada via ${labels[method] || method} em ${new Date().toLocaleDateString(window.UBMundo.local())}!`);
         } catch (err) { showToast(err.message); }
       };
       return;
@@ -2009,13 +2009,14 @@
     }
     if (me && me.authenticated && me.user) {
       state.user = me.user;
-      state.settings = me.settings;
+      state.settings = me.settings; window.UBMundo.loja(state.settings?.owner_whatsapp, state.settings?.phone);
       state.license = me.license;
       state.update = me.update;
       $('authView').classList.add('hidden');
       $('registerForm')?.classList.add('hidden');
       $('appView').classList.remove('hidden');
       $('btnLogout').classList.remove('hidden');
+      document.body.classList.remove('is-auth-screen'); $('btnOpenProfile')?.classList.remove('hidden'); // without this a new account had no Profile or Sign out until a reload
       try {
         const now = new Date();
         const pad = (n) => String(n).padStart(2, '0');
@@ -3438,7 +3439,7 @@
     if (!btn) return;
     const s = state.sales.find((x) => String(x.id) === btn.dataset.saleReceipt);
     if (!s) return;
-    const dt = s.created_at ? new Date(s.created_at).toLocaleString('pt-BR') : '';
+    const dt = s.created_at ? new Date(s.created_at).toLocaleString(window.UBMundo.local()) : '';
     const itemsHtml = (s.items || []).map((i) => `<li>${i.qty}x ${esc(i.name)} — <strong>${fmtMoney(i.subtotal_cents)}</strong></li>`).join('');
     const waMsg = encodeURIComponent(`Comprovante ${state.settings?.shop_name || 'UltraBarber'} #${s.id}\nData: ${dt}\nCliente: ${s.client_label}\nTotal: ${fmtMoney(s.total_cents)} (${s.payment_status.toUpperCase()} · ${s.payment_method.toUpperCase()})`);
     const digits = String(s.client_phone || '').replace(/\D/g, '');
@@ -4636,7 +4637,7 @@
           const shopNm = (state.settings && state.settings.shop_name) || 'UltraBarber';
           const w = window.open('', '_blank', 'width=680,height=840');
           if (!w) return;
-          w.document.write(`<html><head><title>Certificado de Conquistas — ${esc(clientName)}</title><style>body{font-family:system-ui,sans-serif;padding:28px;color:#0f172a;text-align:center}.box{border:3px double #ca8a04;border-radius:16px;padding:26px;max-width:560px;margin:0 auto}.cli{font-size:28px;font-weight:900;color:#0f172a;margin:10px 0 4px}.shop{font-size:14px;color:#64748b;text-transform:uppercase;letter-spacing:2px}.list{text-align:left;margin-top:18px;border-top:1px solid #e2e8f0;padding-top:14px}.row{display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px dashed #e2e8f0}.ico{width:28px;height:28px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;background:#0f172a;flex-shrink:0}.ico svg{width:18px;height:18px}</style></head><body><div class="box"><div class="shop">${esc(shopNm)} · Certificado Oficial de Insígnias</div><div class="cli">${esc(clientName)}</div><div style="font-size:13px;color:#475569;">Total de atendimentos registrados: <strong>${vCount}</strong></div><div class="list">${earnedTiers.map((et) => `<div class="row"><span class="ico">${et.icon}</span><div><strong style="font-size:14px;">${esc(et.name)}</strong><div style="font-size:12px;color:#475569;">${esc(et.desc)}</div></div></div>`).join('')}</div><div style="margin-top:18px;font-size:11px;color:#94a3b8;">Emitido em ${new Date().toLocaleDateString('pt-BR')} · UltraBarber</div></div></body></html>`);
+          w.document.write(`<html><head><title>Certificado de Conquistas — ${esc(clientName)}</title><style>body{font-family:system-ui,sans-serif;padding:28px;color:#0f172a;text-align:center}.box{border:3px double #ca8a04;border-radius:16px;padding:26px;max-width:560px;margin:0 auto}.cli{font-size:28px;font-weight:900;color:#0f172a;margin:10px 0 4px}.shop{font-size:14px;color:#64748b;text-transform:uppercase;letter-spacing:2px}.list{text-align:left;margin-top:18px;border-top:1px solid #e2e8f0;padding-top:14px}.row{display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px dashed #e2e8f0}.ico{width:28px;height:28px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;background:#0f172a;flex-shrink:0}.ico svg{width:18px;height:18px}</style></head><body><div class="box"><div class="shop">${esc(shopNm)} · Certificado Oficial de Insígnias</div><div class="cli">${esc(clientName)}</div><div style="font-size:13px;color:#475569;">Total de atendimentos registrados: <strong>${vCount}</strong></div><div class="list">${earnedTiers.map((et) => `<div class="row"><span class="ico">${et.icon}</span><div><strong style="font-size:14px;">${esc(et.name)}</strong><div style="font-size:12px;color:#475569;">${esc(et.desc)}</div></div></div>`).join('')}</div><div style="margin-top:18px;font-size:11px;color:#94a3b8;">Emitido em ${new Date().toLocaleDateString(window.UBMundo.local())} · UltraBarber</div></div></body></html>`);
           w.document.close();
           w.print();
         };
@@ -6073,7 +6074,7 @@
       for (let i = 0; i < 6; i++) {
         const d = new Date(base.getFullYear(), base.getMonth(), base.getDate() + i);
         const iso = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-        const lbl = i === 0 ? 'Hoje' : (i === 1 ? 'Amanhã' : `${weekNames[d.getDay()]} ${p(d.getDate())}/${p(d.getMonth() + 1)}`);
+        const lbl = i === 0 ? 'Hoje' : (i === 1 ? 'Amanhã' : window.UBMundo.diaCurto(iso, `${weekNames[d.getDay()]} ${p(d.getDate())}/${p(d.getMonth() + 1)}`));
         pills.push(`<button type="button" class="btn btn-sm ${selDate === iso ? 'btn-primary' : ''}" data-comanda-day="${iso}">${lbl}</button>`);
       }
       pillsEl.innerHTML = pills.join('');
@@ -6131,7 +6132,7 @@
           if ($('btnComandaConfirmSchedule')) $('btnComandaConfirmSchedule').disabled = true;
         } else {
           _comandaSelectedSlot = picked;
-          if ($('comandaSchedTimeDisplay')) $('comandaSchedTimeDisplay').value = _comandaSelectedSlot.replace('T', ' às ');
+          if ($('comandaSchedTimeDisplay')) $('comandaSchedTimeDisplay').value = (window.UBMundo.dia(_comandaSelectedSlot.slice(0, 10)) + ' · ' + _comandaSelectedSlot.slice(11, 16));
           if ($('btnComandaConfirmSchedule')) $('btnComandaConfirmSchedule').disabled = false;
         }
         renderComandaScheduleSlots();
@@ -6246,7 +6247,7 @@
         if ($('daySvcDate')) $('daySvcDate').value = bookedDate;
         await refreshAll();
         const avulsoNote = !info.serviceId ? ' Será reservado automaticamente 30 minutos para esse atendimento.' : '';
-        showToast(`📅 Horário marcado para ${info.clientLabel} em ${bookedDate.split('-').reverse().join('/')} às ${bookedHm}!${avulsoNote}`);
+        showToast(`📅 Horário marcado para ${info.clientLabel} em ${window.UBMundo.dia(bookedDate)} às ${bookedHm}!${avulsoNote}`);
       } catch (err) {
         showToast(err.message || 'Erro ao confirmar marcação.', true);
       }
@@ -6446,7 +6447,7 @@
     const rawLogo = state.user?.logo_data_url || localStorage.getItem('ub_shop_logo') || '';
     const customLogo = (rawLogo && !String(rawLogo).includes('icon-192.png')) ? esc(rawLogo) : '';
     const safeShop = esc(shopName || state.user?.shop_name || 'Minha Barbearia');
-    const nowBr = new Date().toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+    const nowBr = new Date().toLocaleString(window.UBMundo.local(), { dateStyle: 'short', timeStyle: 'short' });
     const oldFrame = document.getElementById('ubPrintIframeV3210');
     if (oldFrame) oldFrame.remove();
     const iframe = document.createElement('iframe');
@@ -6509,7 +6510,7 @@
   function buildBrandedPrintShellV325(docTitle, shopName, innerHtml) {
     const logoUrl = state.user?.logo_data_url || localStorage.getItem('ub_shop_logo') || '/icon-192.png';
     const safeShop = esc(shopName || state.user?.shop_name || 'Minha Barbearia');
-    const nowBr = new Date().toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+    const nowBr = new Date().toLocaleString(window.UBMundo.local(), { dateStyle: 'short', timeStyle: 'short' });
     return `
       <div class="print-doc-wrap">
         <div class="print-watermark-bg"><img src="${esc(logoUrl)}" alt="" onerror="this.src='/icon-192.png'"></div>
@@ -7268,7 +7269,7 @@
       editCliAvatarData = c.avatar_data_url || '';
       if ($('editCliId')) $('editCliId').value = c.id;
       if ($('editCliNameReadonly')) $('editCliNameReadonly').textContent = c.name || '';
-      const createdFmt = c.created_at ? new Date(c.created_at).toLocaleDateString('pt-BR') : '—';
+      const createdFmt = c.created_at ? new Date(c.created_at).toLocaleDateString(window.UBMundo.local()) : '—';
       if ($('editCliMetaReadonly')) $('editCliMetaReadonly').textContent = `Cadastrado em: ${createdFmt} · Visitas: ${c.total_visits || 0}`;
       if ($('editCliAvatarPreview')) $('editCliAvatarPreview').src = editCliAvatarData || '/icon-192.png';
       if ($('editCliPhone')) $('editCliPhone').value = c.phone || '';
@@ -7445,7 +7446,7 @@
           ? s.by_barber.map((b) => `<div>• ${esc(b.barber_name)}: ${b.count} venda(s) — <strong>${fmtMoney(b.total_cents)}</strong></div>`).join('')
           : '<div class="muted">Nenhuma venda paga registrada nesta data.</div>';
         const fiadoRecHtml = (s.fiado_received_items || []).length
-          ? s.fiado_received_items.map((f) => `<div>• ${esc(f.client_name)} (origem ${f.origin_date.split('-').reverse().join('/')}): <strong>${fmtMoney(f.amount_cents)}</strong> (${esc(f.method)})</div>`).join('')
+          ? s.fiado_received_items.map((f) => `<div>• ${esc(f.client_name)} (origem ${window.UBMundo.dia(f.origin_date)}): <strong>${fmtMoney(f.amount_cents)}</strong> (${esc(f.method)})</div>`).join('')
           : '<div class="muted">Nenhum recebimento de fiado anterior nesta data.</div>';
         const unfinHtml = (s.unfinalized_items || []).length
           ? s.unfinalized_items.map((u) => `<div>• ${esc(String(u.scheduled_at || '').slice(11, 16))} — ${esc(u.client_label || 'Cliente')} (${esc(u.service_name || 'Serviço')}): ${fmtMoney(u.price_cents || 0)}</div>`).join('')
@@ -7554,7 +7555,7 @@
       if (!w) return;
       w.document.write(`<html><head><title>Fechamento de Caixa ${_lastCashCloseData.date}</title><style>body{font-family:monospace;padding:18px;font-size:13px}h2{margin:0 0 8px}hr{border:0;border-top:1px dashed #333;margin:10px 0}</style></head><body>
         <h2>FECHAMENTO DE CAIXA (${detailed ? 'DETALHADO' : 'RESUMIDO'})</h2>
-        <div>Data: ${_lastCashCloseData.date.split('-').reverse().join('/')}</div><hr>
+        <div>Data: ${window.UBMundo.dia(_lastCashCloseData.date)}</div><hr>
         <div>Dinheiro: ${fmtMoney(m.dinheiro || 0)}</div>
         <div>Pix: ${fmtMoney(m.pix || 0)}</div>
         <div>Debito: ${fmtMoney(m.cartao_debito || 0)}</div>

@@ -24,8 +24,9 @@ const { createCloudStore } = require('./cloud-store.cjs');
 const { verifySignature: verifyStripeSignature, createStripePlans } = require('./stripe-plans.cjs');
 const os = require('node:os');
 
-const APP_VERSION = '7.17.1';
-const OWNER_FULL_MODE = process.env.UB_OWNER_FULL === '1';
+const APP_VERSION = '7.18.0';
+const PC_DO_CRIADOR = !process.env.VERCEL && process.env.ULTRABARBER_OWNER_DESKTOP === '1'; // regra R18: na nuvem nunca vale
+const OWNER_FULL_MODE = !process.env.VERCEL && process.env.UB_OWNER_FULL === '1';
 const SERVER_FINGERPRINT = crypto
   .createHash('sha256')
   .update(`${os.hostname()}|${os.platform()}|${os.arch()}`)
@@ -1890,7 +1891,7 @@ async function handleRequest(req, res) {
 
     // Owner local desktop test mode (ONLY active when ULTRABARBER_OWNER_DESKTOP=1 — disabled in distribution/tests!)
     if (pathname === '/api/auth/owner-desktop' && method === 'POST') {
-      if (process.env.ULTRABARBER_OWNER_DESKTOP !== '1') {
+      if (!PC_DO_CRIADOR) {
         return sendJson(res, 403, { error: 'OWNER_DESKTOP_DISABLED' });
       }
       const email = 'isaias@barbeariaimperio.local';
@@ -2283,8 +2284,8 @@ async function handleRequest(req, res) {
       const ownerRow = db.prepare('SELECT plan FROM users WHERE id = ?').get(s.uid) || { plan: 'free' };
       const licRow = ensureLicenseRow(s.uid, ownerRow.plan || 'free');
       const licEval = evaluateLicense(licRow);
-      const isPaidOrTrial = process.env.ULTRABARBER_OWNER_DESKTOP === '1' || (licEval && licEval.trial_active) || (ownerRow.plan && ownerRow.plan !== 'free');
-      const isProPlus = process.env.ULTRABARBER_OWNER_DESKTOP === '1' || (licEval && licEval.trial_active) || ['pro', 'master', 'pro_master', 'enterprise', 'empresas'].includes(ownerRow.plan);
+      const isPaidOrTrial = PC_DO_CRIADOR || (licEval && licEval.trial_active) || (ownerRow.plan && ownerRow.plan !== 'free');
+      const isProPlus = PC_DO_CRIADOR || (licEval && licEval.trial_active) || ['pro', 'master', 'pro_master', 'enterprise', 'empresas'].includes(ownerRow.plan);
       const safeCardUrl = isSafePublicHttpsUrl(s.card_checkout_url || '') ? s.card_checkout_url : '';
       return sendJson(res, 200, {
         ok: true,
@@ -3713,7 +3714,7 @@ async function handleRequest(req, res) {
       const body = await readJsonBody(req);
       const email = cleanStr(body.email || '', 120).toLowerCase();
       if (!email || !email.includes('@')) return sendJson(res, 400, { error: 'Informe o e-mail cadastrado pelo dono da barbearia.' });
-      const isLocal = process.env.ULTRABARBER_OWNER_DESKTOP === '1';
+      const isLocal = PC_DO_CRIADOR;
       const barber = db.prepare('SELECT * FROM barbers WHERE LOWER(email) = ? AND active = 1').get(email);
       let previewCode;
       if (barber) {
@@ -4158,6 +4159,7 @@ async function handleRequest(req, res) {
 
       // Demo Seed
       if (pathname === '/api/demo/seed' && method === 'POST') {
+        if (!PC_DO_CRIADOR) return sendJson(res, 403, { error: 'SO_NO_PC_DO_CRIADOR' });
         const ts = nowIso();
         const barber = db.prepare('SELECT * FROM barbers WHERE uid = ? AND active = 1 ORDER BY id ASC LIMIT 1').get(uid);
         const service = db.prepare('SELECT * FROM services WHERE uid = ? ORDER BY id ASC LIMIT 1').get(uid);
@@ -5719,7 +5721,7 @@ function expireStaleExclusiveAppointments(uid) {
       if (pathname === '/api/auth/account' && method === 'DELETE') {
         if (user.role && user.role !== 'dono') return sendJson(res, 403, { error: 'Apenas o Gerente Principal pode excluir a conta.' });
         const body = await readJsonBody(req);
-        if (process.env.ULTRABARBER_OWNER_DESKTOP !== '1') {
+        if (!PC_DO_CRIADOR) {
           if (!verifySecret(String(body.password || ''), user.password_hash)) {
             return sendJson(res, 401, { error: 'Senha atual incorreta. Confirme sua senha para agendar a exclusão da conta.' });
           }
@@ -5848,7 +5850,7 @@ function expireStaleExclusiveAppointments(uid) {
         const units = db.prepare('SELECT * FROM shop_units WHERE uid = ? AND active = 1 ORDER BY id ASC').all(uid);
         const alertStmt = db.prepare('SELECT COUNT(*) AS c FROM branch_alerts WHERE uid = ? AND unit_id = ? AND read_flag = 0');
         const subStmt = db.prepare("SELECT id, name, email, role FROM partners WHERE uid = ? AND unit_id = ? AND active = 1");
-        const isOwnerDesktop = process.env.ULTRABARBER_OWNER_DESKTOP === '1';
+        const isOwnerDesktop = PC_DO_CRIADOR;
         const planId = user.plan || 'free';
         const branchesUnlocked = isOwnerDesktop || ['pro', 'master', 'enterprise', 'empresas'].includes(planId) || (license && license.trial_active);
         const p = user.permissions || {};

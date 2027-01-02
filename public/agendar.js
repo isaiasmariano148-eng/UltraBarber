@@ -50,7 +50,7 @@
   }
 
   function brl(cents) {
-    return (Number(cents || 0) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+    return window.UBMundo.dinheiro(cents);
   }
 
   function toast(msg) {
@@ -392,6 +392,7 @@
   }
 
   function formatBrPhone(val) {
+    const fora = window.UBMundo.telefone(val); if (fora !== null) return fora;   // outro pais: aceita +DDI
     const d = String(val || '').replace(/\D/g, '').slice(0, 11);
     if (d.length <= 2) return d;
     if (d.length <= 6) return `(${d.slice(0, 2)}) ${d.slice(2)}`;
@@ -478,7 +479,7 @@
     for (let i = 0; i < 7; i++) {
       const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() + i);
       const ds = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-      const label = i === 0 ? 'Hoje' : i === 1 ? 'Amanhã' : `${weekNames[d.getDay()]} ${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
+      const label = i === 0 ? 'Hoje' : i === 1 ? 'Amanhã' : window.UBMundo.diaCurto(ds, `${weekNames[d.getDay()]} ${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`);
       dayPills.push(`<button type="button" class="chip ${state.booking.date === ds ? 'active' : ''}" data-pick-date="${ds}">${label}</button>`);
     }
 
@@ -546,7 +547,7 @@
           <div class="alert-box alert-warn" style="margin-top:6px;">
             Sem horários livres nesta data.
             ${state.booking.nextDates.length ? `<div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:6px;">
-              ${state.booking.nextDates.slice(0, 4).map((nd) => `<button type="button" class="chip" data-pick-date="${nd.date}">${nd.date.split('-').reverse().join('/')} (${nd.free_count} vagas)</button>`).join('')}
+              ${state.booking.nextDates.slice(0, 4).map((nd) => `<button type="button" class="chip" data-pick-date="${nd.date}">${window.UBMundo.dia(nd.date)} (${nd.free_count} vagas)</button>`).join('')}
             </div>` : ''}
           </div>
         `}
@@ -558,7 +559,7 @@
       </div>
       <div class="field-group">
         <label class="field-label">Seu WhatsApp / Telefone * (somente números)</label>
-        <input type="tel" inputmode="numeric" id="bkClientPhone" class="field-input" placeholder="(32) 99999-9999" maxlength="15" value="${esc(formatBrPhone(state.booking.clientPhone))}" />
+        <input type="tel" inputmode="numeric" id="bkClientPhone" class="field-input" placeholder="${window.UBMundo.pais().pais === 'BR' ? '(32) 99999-9999' : '+' + window.UBMundo.pais().ddi}" maxlength="20" value="${esc(formatBrPhone(state.booking.clientPhone))}" />
       </div>
 
       ${(() => {
@@ -776,7 +777,7 @@ async function submitBooking() {
       <div class="alert-box alert-ok">
         <strong>Tudo certo, ${esc(a.client_name)}!</strong><br/>
         ${esc(a.services.map((x) => x.name).join(' + '))} com <strong>${esc(a.barber_name)}</strong><br/>
-        Dia <strong>${esc(a.scheduled_at.slice(0, 10).split('-').reverse().join('/'))}</strong> às <strong>${esc(a.scheduled_at.slice(11, 16))}</strong>
+        Dia <strong>${esc(window.UBMundo.dia(a.scheduled_at.slice(0, 10)))}</strong> às <strong>${esc(a.scheduled_at.slice(11, 16))}</strong>
       </div>
 
       ${pix ? `
@@ -1200,7 +1201,7 @@ async function submitBooking() {
     sec.style.display = 'block';
     updateAlarmBtnUI();
     list.innerHTML = upcoming.map((u) => {
-      const dt = u.scheduled_at.slice(0, 10).split('-').reverse().join('/');
+      const dt = window.UBMundo.dia(u.scheduled_at.slice(0, 10));
       const hm = u.scheduled_at.slice(11, 16);
       const minsLeft = Math.round((Date.parse(u.scheduled_at) - Date.now()) / 60000);
       let badgeTxt = `${dt} às ${hm}`;
@@ -1287,7 +1288,7 @@ async function submitBooking() {
       if ($('shopFooterCard')) $('shopFooterCard').style.display = 'none';
       return;
     }
-    state.shop = r.data.shop;
+    state.shop = r.data.shop; window.UBMundo.loja(state.shop.owner_whatsapp, state.shop.phone);
     state.services = r.data.services || [];
     state.products = r.data.products || [];
     state.reviews = r.data.reviews || {};

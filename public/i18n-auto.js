@@ -153,10 +153,12 @@
     locale,
     currency,
     timeZone,
+    normLang,
     setLanguage(nextLang) {
       const k = normLang(nextLang);
       localStorage.setItem('ub_lang', localeMap[k] || 'pt-BR');
       applyLangToDom(k);
+      window.NexusTelas?.muda(k);
     },
     fmtMoney(cents) {
       try {

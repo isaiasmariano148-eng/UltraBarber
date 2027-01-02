@@ -24,7 +24,7 @@ const { createCloudStore } = require('./cloud-store.cjs');
 const { verifySignature: verifyStripeSignature, createStripePlans } = require('./stripe-plans.cjs');
 const os = require('node:os');
 
-const APP_VERSION = '7.17.0';
+const APP_VERSION = '7.17.1';
 const OWNER_FULL_MODE = process.env.UB_OWNER_FULL === '1';
 const SERVER_FINGERPRINT = crypto
   .createHash('sha256')

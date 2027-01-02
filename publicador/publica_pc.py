@@ -16,6 +16,8 @@ import publica as p
 
 p.BANCO = AQUI / 'historico.sqlite'
 CONTA = (PONTE / 'conta.txt').read_text('utf-8').strip()  # qual conta da Vercel usar
+ALVO = {}
+os.environ.update(NODE_COMPILE_CACHE=str(PONTE / 'cache_node'), VERCEL_TELEMETRY_DISABLED='1', NO_UPDATE_NOTIFIER='1')  # computador lento: o comando abre mais rapido
 OCULTA = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 
 
@@ -28,12 +30,19 @@ def git(pasta, *a):
 
 
 def vercel(metodo, caminho, corpo=None, **busca):
+    if metodo == 'GET' and caminho.startswith('/v13/') and ALVO:
+        time.sleep(p.ESPERA * 3)
+        if p.versao_no_ar(ALVO['c']) == ALVO['versao']:
+            return {'readyState': 'READY'}  # o site ja responde com a versao nova
     a = ['api', caminho + '?' + urllib.parse.urlencode(busca), '-X', metodo, '--raw', '--non-interactive']
     if corpo is not None:
         f = PONTE / 'corpo.json'
         f.write_text(json.dumps(corpo), 'utf-8')
         a += ['--input', str(f)]
-    cod, saida, erro = ponte.vc(CONTA, *a)
+    for vez in range(3 if metodo == 'GET' else 1):  # so repete o que nao muda nada
+        cod, saida, erro = ponte.vc(CONTA, *a, limite=300)
+        if not cod:
+            break
     if cod:
         raise p.Parar(1, f'A Vercel recusou {metodo} {caminho}: {erro.strip()[-200:]}')
     i = saida.find('{')
@@ -92,6 +101,7 @@ def ronda(so_olhar):
     if so_olhar:
         conferido(c)
         return diz(f'{versao}: aprovada; seria publicada.')
+    ALVO.update(c=c, versao=versao)
     p.publicar(c)
     diz(f'PUBLICADO {versao} (antes {no_ar}).')
 

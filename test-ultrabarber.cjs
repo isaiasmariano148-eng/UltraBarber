@@ -10,6 +10,7 @@ const { evaluateLicense, signLicenseRecord } = require('./license-guard.cjs');
 
 const tmpDb = path.join(os.tmpdir(), `ultrabarber-v2-test-${Date.now()}.sqlite`);
 process.env.UB_DB_PATH = tmpDb;
+process.env.UB_CLOUD_URL = 'http://127.0.0.1:9'; // nunca manda e-mail de verdade durante o teste
 process.env.UB_DISABLE_RATE_LIMIT = '1';
 
 process.env.UB_PIX_KEY = 'pix-teste@exemplo.test';

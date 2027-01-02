@@ -3880,6 +3880,25 @@
   }
   let clientsPage = 1;
   const CLIENTS_PER_PAGE = 10;
+  // Relatório de clientes: imprime a lista inteira do filtro escolhido (não só a página da tela).
+  let clientsShown = [];
+  function printClientsReport() {
+    renderClientsV26();
+    let list = clientsShown;
+    if ($('chkFilterClientDebts')?.checked) {
+      list = list.filter((c) => Number(c.pending_cents) > 0 || Number(c.cancel_debt_cents) > 0);
+      $('chkFilterClientDebts').dispatchEvent(new Event('change')); // volta a tela para a lista de débitos
+    }
+    if (!list.length) return showToast('Nenhum cliente para imprimir com este filtro.', true);
+    const sort = $('clientSortSelect');
+    const search = ($('clientSearch')?.value || '').trim();
+    const rows = list.map((c, i) => `<tr><td>${i + 1}</td><td>${esc(c.name)}</td><td>${esc(c.phone || '—')}</td><td>${esc(c.email || '—')}</td></tr>`).join('');
+    printBrandedDocumentV3210('Relatório de Clientes', null, `
+      <style>.cli{width:100%;border-collapse:collapse;font-size:9.5pt}.cli th,.cli td{border:1px solid #cbd5e1;padding:5px 7px;text-align:left;color:#111;overflow-wrap:anywhere}.cli th{background:#eef2f7}.cli thead{display:table-header-group}.cli tr{break-inside:avoid}</style>
+      <p class="muted">${list.length} ${list.length === 1 ? 'cliente' : 'clientes'} · ${esc(sort?.selectedOptions?.[0]?.textContent || '')}${search ? ` · Busca: ${esc(search)}` : ''}</p>
+      <table class="cli"><thead><tr><th>Nº</th><th>Nome</th><th>Telefone</th><th>E-mail</th></tr></thead><tbody>${rows}</tbody></table>`);
+  }
+  $('btnPrintClients')?.addEventListener('click', printClientsReport);
   function renderClientsV26() {
     const box = $('clientsList');
     const pager = $('clientsPager');
@@ -3911,6 +3930,7 @@
       arr.sort((a, b) => b.id - a.id);
     }
 
+    clientsShown = arr;
     const totalPages = Math.max(1, Math.ceil(arr.length / CLIENTS_PER_PAGE));
     if (clientsPage > totalPages) clientsPage = totalPages;
     const slice = arr.slice((clientsPage - 1) * CLIENTS_PER_PAGE, clientsPage * CLIENTS_PER_PAGE);
@@ -4158,7 +4178,12 @@
 
   // Re-render Clients V2.6 whenever #clientsList refreshes
   const cliObs = new MutationObserver(() => {
-    if (!$('clientsList')?.querySelector('.client-insignia') && state.clients?.length) renderClientsV26();
+    if (!$('clientsList')?.querySelector('.client-insignia') && state.clients?.length) {
+      renderClientsV26();
+      // A busca sem resultado nunca tem .client-insignia: sem isto, o proprio desenho
+      // da lista vazia dispara o observador de novo, sem fim, e a tela congela.
+      cliObs.takeRecords();
+    }
   });
   if ($('clientsList')) cliObs.observe($('clientsList'), { childList: true });
 

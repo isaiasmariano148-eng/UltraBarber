@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>UltraBarber Busca — ache uma barbearia perto de você</title>
+  <meta name="description" content="Procure barbearias perto de você, marque horário e receba aviso do seu agendamento.">
+  <meta name="theme-color" content="#10b981">
+  <link rel="manifest" href="/buscar.webmanifest">
+  <link rel="icon" href="/icon-192.png">
+  <link rel="apple-touch-icon" href="/icon-192.png">
+  <link rel="stylesheet" href="/agendar.css?v=7130">
+  <style>
+    body { padding-bottom: 24px; }
+    h1 { font-size: 20px; } h2 { font-size: 17px; margin: 18px 0 8px; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 14px; margin-bottom: 10px; }
+    .card p { font-size: 14px; color: var(--muted); margin-top: 4px; overflow-wrap: anywhere; }
+    .ours { border-color: var(--emerald); }
+    .tag { display: inline-block; background: var(--emerald-soft); color: #6ee7b7; font-size: 12px; font-weight: 700; padding: 3px 8px; border-radius: 99px; margin-bottom: 6px; }
+    .notice { background: #422006; border: 1px solid var(--gold); color: #fde68a; border-radius: 14px; padding: 14px; margin-bottom: 10px; font-weight: 600; }
+    .notice.now { background: #450a0a; border-color: var(--danger); color: #fecaca; }
+    .warn { font-size: 13px; color: #fde68a; background: rgba(245, 158, 11, 0.1); border-radius: 10px; padding: 10px; margin: 8px 0; }
+    .err { background: #450a0a; border: 1px solid var(--danger); color: #fecaca; border-radius: 10px; padding: 10px; font-size: 14px; margin-bottom: 10px; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .row > input { flex: 1; min-width: 0; }
+    .btn2 { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font: inherit; font-weight: 600; font-size: 14px; cursor: pointer; text-decoration: none; }
+    .btn2.main { background: var(--emerald); color: #052e16; border-color: var(--emerald); }
+    .btn2.wide { width: 100%; margin-top: 8px; }
+    .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px; }
+    .ph { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; background: var(--surface-2); display: inline-flex; align-items: center; justify-content: center; font-weight: 800; flex: none; }
+    .hidden { display: none !important; }
+    :focus-visible { outline: 3px solid #fbbf24; outline-offset: 2px; }
+  </style>
+</head>
+<body>
+  <main class="app-shell">
+    <header class="row" style="justify-content:space-between;padding:8px 0 14px;">
+      <h1>UltraBarber Busca</h1>
+      <button id="btnMe" class="btn2 hidden" type="button">Meus dados</button>
+    </header>
+    <div id="root" aria-live="polite"><p>Carregando…</p></div>
+  </main>
+  <script src="/buscar.js?v=7130"></script>
+</body>
+</html>

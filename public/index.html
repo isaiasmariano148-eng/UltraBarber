@@ -4,11 +4,11 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#d4a64a">
-  <title>UltraBarber v7.12.1 — Gestão Profissional de Barbearia</title>
+  <title>UltraBarber v7.13.0 — Gestão Profissional de Barbearia</title>
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" type="image/png" href="/icon-192.png">
   <link rel="apple-touch-icon" href="/icon-192.png">
-  <link rel="stylesheet" href="/style.css?v=7110">
+  <link rel="stylesheet" href="/style.css?v=7130">
 </head>
 <body data-theme="barber-gold" class="is-auth-screen">
   <!-- Subtle License / Auto-Update Banner -->
@@ -65,7 +65,7 @@
           </span>
           <span id="ubPlanBadge" class="ub-plan-badge is-free">FREE</span>
         </div>
-        <div id="shopSubtitle" class="brand-sub" title="Atualização automática ativa em tempo real">v7.12.1 · Atualização automática</div>
+        <div id="shopSubtitle" class="brand-sub" title="Atualização automática ativa em tempo real">v7.13.0 · Atualização automática</div>
       </div>
     </div>
 
@@ -126,60 +126,47 @@
       <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px;">
         <img src="/icon-192.png" alt="UltraBarber" style="width:52px;height:52px;border-radius:12px;">
         <div>
-          <h2 style="margin:0;">Bem-vindo ao UltraBarber</h2>
-          <div class="muted">15 dias grátis completos · Comanda rápida, Portal QR do Barbeiro, Pix e Estoque.</div>
+          <h2 style="margin:0;">UltraBarber</h2>
+          <div class="muted">Sua barbearia organizada. 15 dias grátis.</div>
         </div>
       </div>
 
       <div id="authChoice" role="tablist" aria-label="Entrar ou criar conta" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px;">
-        <button type="button" role="tab" id="tabHaveAccount" class="btn btn-primary" aria-selected="true">Já tenho conta</button>
-        <button type="button" role="tab" id="btnOpenCreateAccount" class="btn" aria-selected="false">Criar conta grátis</button>
+        <button type="button" role="tab" id="tabHaveAccount" class="btn btn-primary" aria-selected="true">Entrar</button>
+        <button type="button" role="tab" id="btnOpenCreateAccount" class="btn" aria-selected="false">Criar conta</button>
       </div>
 
       <form id="loginForm">
-        <div id="loginVerifiedBanner" class="hidden" style="background:rgba(16,185,129,0.16);border:1px solid #10b981;color:#6ee7b7;border-radius:10px;padding:10px 12px;font-size:0.84rem;font-weight:700;margin-bottom:10px;">
-          ✅ E-mail verificado! Agora entre com seu e-mail e sua senha.
-        </div>
+        <div id="loginVerifiedBanner" class="hidden auth-ok">E-mail confirmado! Agora entre com seu e-mail e sua senha.</div>
+        <button type="button" class="btn sso-btn" data-sso="google" style="width:100%;"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="#EA4335" d="M12 10.2v3.9h5.5c-.2 1.3-1.5 3.9-5.5 3.9-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.9 1.5l2.6-2.5C16.9 3.4 14.7 2.5 12 2.5 6.8 2.5 2.5 6.8 2.5 12s4.3 9.5 9.5 9.5c5.5 0 9.1-3.8 9.1-9.2 0-.6-.1-1.1-.2-1.6H12z"/></svg> Entrar com Google</button>
+        <div class="sso-divider"><span>ou com e-mail</span></div>
         <label class="field" style="margin-bottom:10px;">E-mail ou telefone
-          <input id="loginEmail" type="text" required autocomplete="username" placeholder="dono@barbearia.com ou (32) 99999-8888">
+          <input id="loginEmail" type="text" required autocomplete="username" placeholder="nome@gmail.com">
         </label>
         <label class="field" style="margin-bottom:8px;">Senha
           <div class="pwd-wrap">
-            <input id="loginPassword" type="password" required autocomplete="current-password" placeholder="Digite sua senha">
+            <input id="loginPassword" type="password" required autocomplete="current-password" placeholder="Sua senha">
             <button type="button" class="pwd-eye-btn" data-toggle-pwd="loginPassword" aria-label="Visualizar senha" title="Mostrar/Ocultar senha"></button>
           </div>
         </label>
         <details id="loginCodeBox" style="margin-bottom:10px;">
-          <summary style="cursor:pointer;font-size:0.84rem;">Sou barbeiro ou sócio e tenho um código</summary>
+          <summary id="loginCodeLabel" style="cursor:pointer;font-size:0.84rem;">Trabalho na barbearia e tenho um código</summary>
           <label class="field" style="margin-top:8px;">Seu código
-            <input id="loginAccessCode" type="text" autocomplete="off" placeholder="Ex.: BRB-1234, SUB-0001 ou UB-7959E9" style="text-transform:uppercase;font-family:monospace;letter-spacing:0.06em;">
+            <input id="loginAccessCode" type="text" autocomplete="off" placeholder="Ex.: UB-482913" style="text-transform:uppercase;font-family:monospace;letter-spacing:0.06em;">
           </label>
+          <button id="btnSendAccessCode" type="button" class="link-btn hidden" style="margin-top:6px;">Não acho o código. Enviar para o meu e-mail</button>
         </details>
-        <div id="loginErrorBox" class="hidden" style="background:rgba(239,68,68,0.18);border:1px solid #ef4444;color:#fca5a5;border-radius:10px;padding:10px 12px;font-size:0.84rem;font-weight:600;margin-bottom:8px;"></div>
-        <button id="btnResendVerifyFromLogin" type="button" class="btn btn-sm hidden" style="width:100%;margin-bottom:10px;border-color:rgba(250,204,21,0.5);color:#fde68a;">📧 Reenviar e-mail de verificação</button>
-        <div style="display:flex;justify-content:flex-end;margin-bottom:12px;">
-          <button id="btnOpenRecover" type="button" class="link-btn">Esqueci minha senha / Recuperar acesso</button>
-        </div>
+        <div id="loginErrorBox" class="hidden auth-error" role="alert"></div>
         <button class="btn btn-primary" type="submit" style="width:100%;">Entrar</button>
-        <div class="sso-divider"><span>ou</span></div>
-        <div class="sso-row" style="display:grid;gap:8px;">
-          <button type="button" class="btn sso-btn" data-sso="google" style="width:100%;">
-            <svg viewBox="0 0 24 24" width="16" height="16"><path fill="#EA4335" d="M12 10.2v3.9h5.5c-.2 1.3-1.5 3.9-5.5 3.9-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.9 1.5l2.6-2.5C16.9 3.4 14.7 2.5 12 2.5 6.8 2.5 2.5 6.8 2.5 12s4.3 9.5 9.5 9.5c5.5 0 9.1-3.8 9.1-9.2 0-.6-.1-1.1-.2-1.6H12z"/></svg>
-            Google / Gmail
-          </button>
+        <div style="display:flex;justify-content:center;margin-top:12px;">
+          <button id="btnOpenRecover" type="button" class="link-btn">Esqueci minha senha</button>
         </div>
       </form>
 
       <form id="recoverForm" class="hidden">
         <div id="recoverStepInput">
-          <div style="background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.3);border-radius:10px;padding:9px 10px;font-size:0.78rem;margin-bottom:10px;">
-            <strong>🔐 Recuperação Segura:</strong> <strong>Gerente</strong> recebe um <strong>código real no e-mail</strong> para redefinir a senha; <strong>Subgerente/Sócio ou Barbeiro</strong> envia o pedido direto para o sininho do Gerente Principal.
-          </div>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:10px;">
-            <button type="button" id="btnRecModePwd" class="btn btn-sm btn-primary">Recuperar Senha</button>
-            <button type="button" id="btnRecModeCode" class="btn btn-sm">Recuperar Código</button>
-          </div>
-          <label class="field" style="margin-bottom:10px;">E-mail ou Telefone cadastrado (com DDD/DDI)
+          <p style="margin:0 0 10px;font-size:0.88rem;">Digite seu e-mail. Enviamos um código para você criar uma senha nova. Se você trabalha na barbearia, o pedido vai para o gerente.</p>
+          <label class="field" style="margin-bottom:10px;">E-mail ou telefone cadastrado
             <input id="recoverIdentifier" type="text" required placeholder="dono@barbearia.com ou +55 32 99999-8888">
           </label>
           <label class="field hidden" id="recoverSecFieldWrap" style="margin-bottom:12px;"><span id="recoverSecFieldLabel">Confirme sua Senha Atual</span>
@@ -187,7 +174,7 @@
           </label>
           <div id="recoverErrorBox" class="hidden" style="background:rgba(239,68,68,0.18);border:1px solid #ef4444;color:#fca5a5;border-radius:10px;padding:10px 12px;font-size:0.84rem;font-weight:600;margin-bottom:10px;"></div>
           <div style="display:flex;gap:8px;">
-            <button class="btn btn-primary" type="submit" style="flex:1;">Enviar Recuperação</button>
+            <button class="btn btn-primary" type="submit" style="flex:1;">Enviar código</button>
             <button id="btnCancelRecover" class="btn" type="button">← Voltar</button>
           </div>
         </div>
@@ -228,59 +215,42 @@
       </form>
 
       <form id="registerForm" class="hidden">
-        <div id="googleSignupBanner" class="hidden" style="background:rgba(16,185,129,0.16);border:1px solid rgba(52,211,153,0.55);border-radius:10px;padding:10px 12px;font-size:0.82rem;margin-bottom:10px;display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
-          <span>✓ <strong>Conta Google verificada!</strong> Complete seu cadastro abaixo.</span>
+        <div id="googleSignupBanner" class="hidden auth-ok"><span>Conta Google confirmada! Complete seu cadastro abaixo.</span>
           <button type="button" id="btnCloseGoogleBanner" class="btn btn-sm btn-ghost" style="padding:2px 6px;line-height:1;">✕</button>
         </div>
-        <div style="background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.3);border-radius:10px;padding:8px 10px;font-size:0.78rem;margin-bottom:10px;">
-          Crie sua conta apenas com <strong>E-mail e Senha</strong> ou entre direto com <strong>Google / Gmail</strong>. Os dados pessoais e da barbearia você preenche já logado no seu <strong>Perfil</strong> (15 dias grátis completos).
-        </div>
-        <input id="regName" type="hidden" value="">
+        <button type="button" class="btn sso-btn" data-sso="google" style="width:100%;"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="#EA4335" d="M12 10.2v3.9h5.5c-.2 1.3-1.5 3.9-5.5 3.9-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.9 1.5l2.6-2.5C16.9 3.4 14.7 2.5 12 2.5 6.8 2.5 2.5 6.8 2.5 12s4.3 9.5 9.5 9.5c5.5 0 9.1-3.8 9.1-9.2 0-.6-.1-1.1-.2-1.6H12z"/></svg> Criar conta com Google</button>
+        <div class="sso-divider"><span>ou com e-mail</span></div>
         <input id="regShop" type="hidden" value="">
         <input id="regOwnerIsBarber" type="checkbox" checked class="hidden">
-        <label class="field" style="margin-bottom:10px;">E-mail válido
-          <input id="regEmail" type="email" required autocomplete="email" placeholder="dono@gmail.com">
-          <div id="regEmailLiveErr" class="hidden" style="color:#fca5a5;font-size:0.76rem;font-weight:700;margin-top:4px;">Este e-mail é inválido</div>
+        <label class="field" style="margin-bottom:10px;">Seu nome
+          <input id="regName" type="text" required maxlength="80" autocomplete="name" placeholder="Nome e sobrenome">
         </label>
-        <label class="field" style="margin-bottom:12px;">Senha (mín. 6 caracteres)
+        <label class="field" style="margin-bottom:10px;">E-mail
+          <input id="regEmail" type="email" required autocomplete="email" placeholder="nome@gmail.com">
+          <div id="regEmailLiveErr" class="hidden" style="color:#fca5a5;font-size:0.76rem;font-weight:700;margin-top:4px;">Confira o e-mail. Ele parece incompleto.</div>
+        </label>
+        <label class="field" style="margin-bottom:12px;">Crie uma senha (6 letras ou números, no mínimo)
           <div class="pwd-wrap">
-            <input id="regPassword" type="password" required minlength="6" autocomplete="new-password" placeholder="Crie uma senha forte">
+            <input id="regPassword" type="password" required minlength="6" autocomplete="new-password" placeholder="Sua senha">
             <button type="button" class="pwd-eye-btn" data-toggle-pwd="regPassword" aria-label="Visualizar senha" title="Mostrar/Ocultar senha"></button>
           </div>
         </label>
-        <div id="registerErrorBox" class="hidden" style="background:rgba(239,68,68,0.18);border:1px solid #ef4444;color:#fca5a5;border-radius:10px;padding:10px 12px;font-size:0.84rem;font-weight:600;margin-bottom:10px;"></div>
-        <div style="display:flex;gap:8px;margin-bottom:10px;">
-          <button class="btn btn-primary" type="submit" style="flex:1;">Criar Minha Conta</button>
-          <button id="btnBackToLoginFromReg" class="btn" type="button">← Entrar</button>
-        </div>
-        <button type="button" class="btn sso-btn" data-sso="google" style="width:100%;">
-          <svg viewBox="0 0 24 24" width="16" height="16"><path fill="#EA4335" d="M12 10.2v3.9h5.5c-.2 1.3-1.5 3.9-5.5 3.9-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.9 1.5l2.6-2.5C16.9 3.4 14.7 2.5 12 2.5 6.8 2.5 2.5 6.8 2.5 12s4.3 9.5 9.5 9.5c5.5 0 9.1-3.8 9.1-9.2 0-.6-.1-1.1-.2-1.6H12z"/></svg>
-          Cadastrar / Entrar direto com Google
-        </button>
+        <div id="registerErrorBox" class="hidden auth-error" role="alert"></div>
+        <button class="btn btn-primary" type="submit" style="width:100%;">Criar conta</button>
       </form>
 
-      <div id="registerSuccessBox" class="hidden" style="background:rgba(16,185,129,0.14);border:1px solid #10b981;border-radius:14px;padding:16px;text-align:center;">
-        <div style="font-size:1.3rem;font-weight:800;color:#6ee7b7;margin-bottom:6px;">✅ Conta cadastrada com sucesso!</div>
-        <p style="font-size:0.9rem;font-weight:700;color:#f8fafc;margin:0 0 8px;">Conta cadastrada com sucesso. Verifique o seu e-mail para fazer login.</p>
-        <p id="regSuccessEmailHint" style="font-size:0.82rem;color:#cbd5e1;line-height:1.45;margin:0 0 10px;"></p>
-        <div style="font-size:0.78rem;color:#fde68a;background:rgba(245,158,11,0.14);border:1px solid rgba(245,158,11,0.35);border-radius:8px;padding:8px 10px;margin-bottom:12px;">
-          💡 Confira sua <strong>Caixa de Entrada</strong> e também a pasta de <strong>Spam / Lixo Eletrônico</strong>. No e-mail você receberá a confirmação e o seu <strong>Código de Acesso Único de Gerente</strong>.
-        </div>
-        <div id="regQuickVerifyWrap" style="text-align:left;background:rgba(15,23,42,0.55);border:1px solid rgba(148,163,184,0.3);border-radius:10px;padding:10px;margin-bottom:12px;">
-          <label class="field" style="margin-bottom:8px;">Recebeu um código numérico no e-mail? Confirme aqui para verificar agora:
-            <input id="regVerifyCodeInput" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="Digite o código recebido no e-mail">
-          </label>
-          <div id="regVerifyCodeErr" class="hidden" style="background:rgba(239,68,68,0.18);border:1px solid #ef4444;color:#fca5a5;border-radius:8px;padding:7px 9px;font-size:0.78rem;font-weight:600;margin-bottom:8px;"></div>
-          <button type="button" id="btnConfirmRegEmailCode" class="btn btn-sm btn-primary" style="width:100%;">✅ Verificar e-mail com o código</button>
-        </div>
-        <div id="regVerifiedCodeResult" class="hidden" style="background:rgba(16,185,129,0.2);border:1px dashed #34d399;border-radius:10px;padding:12px;margin-bottom:12px;">
-          <div style="font-weight:800;color:#6ee7b7;margin-bottom:4px;">✅ E-mail verificado!</div>
-          <div style="font-size:0.8rem;color:#e2e8f0;margin-bottom:6px;">Guarde o código da sua barbearia (sua equipe usa para entrar):</div>
-          <div id="regVerifiedCodeValue" style="font-family:monospace;font-size:1.4rem;font-weight:900;letter-spacing:3px;color:#34d399;"></div>
-        </div>
-        <button type="button" id="btnResendVerifyFromReg" class="btn btn-sm" style="width:100%;margin-bottom:8px;">Reenviar e-mail de verificação</button>
-        <button type="button" id="btnBackToLoginAfterReg" class="btn btn-primary" style="width:100%;font-weight:800;">Clique para voltar à tela inicial de login</button>
-      </div>
+      <form id="registerSuccessBox" class="hidden" autocomplete="off">
+        <h3 style="margin:0 0 6px;text-align:center;">Verifique seu e-mail</h3>
+        <p style="margin:0 0 12px;text-align:center;font-size:0.9rem;">Enviamos um código para <strong id="codeEmail" style="word-break:break-all;"></strong>. Digite aqui:</p>
+        <input id="regVerifyCodeInput" type="text" inputmode="numeric" maxlength="12" autocomplete="one-time-code" aria-label="Código recebido no e-mail" placeholder="000000" style="width:100%;text-align:center;font-family:monospace;font-size:1.7rem;font-weight:800;letter-spacing:0.25em;padding:12px;margin-bottom:10px;">
+        <div id="regVerifyCodeErr" class="hidden auth-error" role="alert"></div>
+        <div id="codeNotice" class="hidden auth-ok" role="status"></div>
+        <button type="submit" id="btnConfirmRegEmailCode" class="btn btn-primary" style="width:100%;">Confirmar e abrir o aplicativo</button>
+        <p id="codeTimer" class="muted" style="text-align:center;font-size:0.8rem;margin:10px 0;" role="timer"></p>
+        <button type="button" id="btnResendVerifyFromReg" class="btn btn-sm" style="width:100%;margin-bottom:8px;">Não chegou? Reenviar código</button>
+        <div style="display:flex;justify-content:center;"><button type="button" id="btnBackToLoginAfterReg" class="link-btn">Usar outro e-mail</button></div>
+        <p class="muted" style="text-align:center;font-size:0.78rem;margin:8px 0 0;">Olhe também a pasta de Spam. Guarde esse e-mail: o código é seu e será pedido em aparelhos novos.</p>
+      </form>
 
       <p class="muted" style="margin-top:12px;text-align:center;font-size:0.78rem;">
         Ao continuar, você concorda com a <a href="/privacidade.html" style="color:var(--gold);">Privacidade (LGPD)</a> e <a href="/termos.html" style="color:var(--gold);">Termos</a>.
@@ -682,6 +652,7 @@
               <span>Débitos</span>
             </label>
             <button id="btnRequirePrepayAll" class="btn btn-sm" type="button" style="border-color:rgba(250,204,21,0.5);color:#fde68a;">💳 Exige Pré-Pago: Todos</button>
+            <button id="btnClientAccess" class="btn btn-sm btn-primary" type="button">Enviar acesso aos clientes</button>
             <button id="btnImportContacts" class="btn btn-sm" type="button" style="border-color:rgba(56,189,248,0.45);color:#7dd3fc;">📥 Importar Contatos</button>
             <input id="importContactsFile" type="file" accept=".vcf,.csv,.txt" class="hidden">
             <button id="btnBdayTemplates" class="btn btn-sm" type="button">🎂 Mensagens de Aniversário</button>
@@ -714,6 +685,9 @@
             </label>
             <label class="field">WhatsApp / Telefone (DDD + número válido)
               <input id="clientPhone" type="tel" maxlength="15" placeholder="(32) 99999-8888">
+            </label>
+            <label class="field">E-mail (opcional)
+              <input id="clientEmail" type="email" maxlength="120" placeholder="cliente@gmail.com">
             </label>
           </div>
           <div class="form-row">
@@ -2102,9 +2076,32 @@
     </div>
   </div>
 
+  <!-- ACESSO DOS CLIENTES -->
+  <div id="modalClientAccess" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Enviar acesso aos clientes">
+    <div class="modal modal-box" style="max-width:520px;max-height:92vh;overflow-y:auto;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+        <h2 style="margin:0;">Enviar acesso aos clientes</h2>
+        <button type="button" id="btnCloseClientAccess" class="btn btn-sm btn-ghost" aria-label="Fechar">✕</button>
+      </div>
+      <div id="accessPick">
+        <p class="muted" style="margin:0 0 10px;font-size:0.84rem;">Cada cliente recebe um link e um código só dele, que valem só na sua barbearia.</p>
+        <div style="display:flex;gap:14px;margin-bottom:10px;font-size:0.9rem;" role="radiogroup" aria-label="Enviar por">
+          <label><input type="radio" name="accessChannel" value="whatsapp" checked> WhatsApp</label>
+          <label><input type="radio" name="accessChannel" value="email"> E-mail</label>
+        </div>
+        <input id="accessSearch" type="search" placeholder="Procurar pelo nome ou telefone" style="width:100%;margin-bottom:8px;">
+        <label style="display:flex;gap:8px;align-items:center;margin-bottom:6px;font-weight:700;"><input id="accessAll" type="checkbox"> Marcar todos da lista</label>
+        <div id="accessList" style="max-height:38vh;overflow-y:auto;border:1px solid rgba(148,163,184,0.25);border-radius:10px;padding:4px 10px;margin-bottom:10px;"></div>
+        <label style="display:flex;gap:8px;align-items:flex-start;margin-bottom:10px;font-size:0.82rem;"><input id="accessRenew" type="checkbox" style="margin-top:3px;"> Trocar o código (use se o cliente perdeu ou alguém mais viu; o antigo para de valer)</label>
+        <button type="button" id="btnAccessSend" class="btn btn-primary" style="width:100%;" disabled>Marque pelo menos um cliente</button>
+      </div>
+      <div id="accessQueue" class="hidden" role="status"></div>
+    </div>
+  </div>
+
   <!-- PROFILE & BLURRED ONBOARDING MODAL (Gerente + Barbearia + Código Único + Pix + WhatsApp) -->
   <div id="profileModal" class="modal-backdrop ub-blur-backdrop hidden" role="dialog" aria-modal="true" aria-label="Perfil do Gerente e Barbearia">
-    <div class="modal" style="max-width:700px;max-height:92vh;overflow-y:auto;">
+    <div class="modal modal-box" style="max-width:700px;max-height:92vh;overflow-y:auto;">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
         <div>
           <h2 id="profileModalTitle" style="margin:0;">👤 Perfil do Gerente &amp; Barbearia</h2>
@@ -2206,6 +2203,7 @@
           <div class="form-row" style="align-items:flex-end;">
             <label class="field"><span id="profPixLabel">Chave Pix Principal (CPF, Tel, E-mail ou Aleatória)</span>
               <input id="profPixKey" type="text" placeholder="Digite sua chave principal">
+              <button type="button" id="btnPixFromEmail" class="link-btn" style="font-size:0.78rem;margin-top:4px;">Usar meu e-mail como chave Pix</button>
             </label>
             <label class="field"><span id="profExtraPixLabel">Chaves Pix Extras</span> · <small id="profMaxPixInfo" style="color:var(--gold);">Plano atual</small>
               <input id="profExtraPix" type="text" placeholder="Separe por vírgula se permitido pelo plano">
@@ -2224,6 +2222,11 @@
           <label class="field" style="margin-bottom:10px;">Mensagem Automática de WhatsApp (para colar na Saudação do WhatsApp Business com seu link de marcação)
             <textarea id="profWaGreeting" rows="2" placeholder="Olá! Seja bem-vindo! Clique no link para agendar seu horário..."></textarea>
           </label>
+          <div style="border:1px solid rgba(148,163,184,0.3);border-radius:10px;padding:10px 12px;margin-bottom:10px;font-size:0.84rem;">
+            <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer;"><input id="profInDirectory" type="checkbox" checked style="margin-top:3px;"> <span><strong>Aparecer no aplicativo de busca de clientes.</strong> Mostra nome, endereço, horário, avaliações e logo para quem procura barbearia.</span></label>
+            <button type="button" id="btnProfPosition" class="btn btn-sm" style="margin-top:8px;">Estou na barbearia: marcar este ponto no mapa</button>
+            <span id="profPositionMsg" class="muted" style="font-size:0.78rem;" role="status"></span>
+          </div>
           <div id="profErrorBox" class="hidden" style="background:rgba(239,68,68,0.18);border:1px solid #ef4444;color:#fca5a5;border-radius:10px;padding:10px 12px;font-size:0.84rem;font-weight:600;margin-bottom:10px;"></div>
           <div style="display:flex;gap:8px;justify-content:flex-end;">
             <button type="button" id="btnProfReviewNext" class="btn btn-primary">Revisar e Confirmar →</button>
@@ -2246,7 +2249,7 @@
 
   <!-- CASH CLOSING MODAL (Blurred Backdrop, Full Barbershop Accounting + Print Brief/Detailed) -->
   <div id="cashCloseModal" class="modal-backdrop ub-blur-backdrop hidden" role="dialog" aria-modal="true" aria-label="Fechamento de Caixa">
-    <div class="modal" style="max-width:640px;max-height:90vh;overflow-y:auto;">
+    <div class="modal modal-box" style="max-width:640px;max-height:90vh;overflow-y:auto;">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
         <h2 style="margin:0;color:#6ee7b7;">🧾 Fechamento de Caixa</h2>
         <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
@@ -2286,7 +2289,7 @@
 
   <!-- EDIT PARTNER MODAL (Edit Name/Role/Perms, View Permanent Code, Resend Code via Email/WhatsApp — NEVER shows personal password!) -->
   <div id="editPartnerModal" class="modal-backdrop ub-blur-backdrop hidden" role="dialog" aria-modal="true" aria-label="Editar Sócio / Subgerente">
-    <div class="modal" style="max-width:500px;">
+    <div class="modal modal-box" style="max-width:500px;">
       <h2 style="margin-top:0;">✏️ Editar Sócio / Subgerente / Caixa</h2>
       <div id="editPartnerCodeBanner" style="font-family:monospace;font-size:1rem;font-weight:800;color:#34d399;background:rgba(16,185,129,0.12);border:1px dashed #10b981;border-radius:10px;padding:8px 10px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
         <span id="editPartnerPermCodeText">Código Único: —</span>
@@ -2340,7 +2343,7 @@
 
   <!-- MASS CANCEL REQUEST MODAL (Manager Password + Unique Code -> Notifies Clients without auto-canceling!) -->
   <div id="massCancelRequestModal" class="modal-backdrop ub-blur-backdrop hidden" role="dialog" aria-modal="true" aria-label="Solicitar Cancelamento aos Clientes">
-    <div class="modal" style="max-width:490px;">
+    <div class="modal modal-box" style="max-width:490px;">
       <h2 style="margin-top:0;color:#fde68a;">📢 Solicitar Cancelamento aos Clientes</h2>
       <p class="muted" style="font-size:0.82rem;margin-top:0;">Esta ação <strong>NÃO cancela</strong> os serviços automaticamente: ela envia um alerta com som/vibração no link de cada cliente para que ele escolha <strong>Sim (cancelar sem taxa)</strong> ou <strong>Não (manter marcação)</strong>, ficando tudo registrado como prova.</p>
       <form id="massCancelRequestForm">
@@ -2372,7 +2375,7 @@
 
   <!-- EDIT CLIENT PROFILE MODAL (Telefone, 2º Telefone, Preferências, CPF, Foto) -->
   <div id="editClientProfileModal" class="modal-backdrop ub-blur-backdrop hidden" role="dialog" aria-modal="true" aria-label="Editar Ficha do Cliente">
-    <div class="modal" style="max-width:460px;">
+    <div class="modal modal-box" style="max-width:460px;">
       <h2 style="margin-top:0;">✏️ Editar Ficha do Cliente</h2>
       <div id="editCliNameReadonly" style="font-weight:800;font-size:1rem;color:var(--gold);margin-bottom:4px;"></div>
       <div id="editCliMetaReadonly" class="muted" style="font-size:0.78rem;margin-bottom:12px;"></div>
@@ -2407,7 +2410,7 @@
 
   <!-- DIRECT CLIENT WHATSAPP MESSAGE MODAL (Aniversário, Cobrança c/ Pix, Outros) -->
   <div id="clientMsgModal" class="modal-backdrop ub-blur-backdrop hidden" role="dialog" aria-modal="true" aria-label="Enviar Mensagem ao Cliente">
-    <div class="modal" style="max-width:470px;">
+    <div class="modal modal-box" style="max-width:470px;">
       <h2 style="margin-top:0;color:#6ee7b7;">💬 Enviar Mensagem ao Cliente</h2>
       <div id="clientMsgTargetInfo" style="font-size:0.84rem;font-weight:700;color:#fde68a;margin-bottom:10px;"></div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
@@ -2437,9 +2440,9 @@
     <span id="floatingUndoCount" class="ub-undo-count">0</span>
   </button>
 
-  <script src="/i18n-auto.js?v=7110"></script>
-  <script src="/app.js?v=7110"></script>
-  <script src="/client-page-editor.js?v=7110"></script>
-  <script src="/v34-upgrades.js?v=7110"></script>
+  <script src="/i18n-auto.js?v=7130"></script>
+  <script src="/app.js?v=7130"></script>
+  <script src="/client-page-editor.js?v=7130"></script>
+  <script src="/v34-upgrades.js?v=7130"></script>
 </body>
 </html>

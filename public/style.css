@@ -7015,3 +7015,9 @@ body.is-auth-screen #btnLogout {
 
 /* Long prices (R$ 129,90/mês) were cut in the five-column layout. */
 @media (min-width: 1100px) and (max-width: 1500px) { .ub6-tier-enterprise .ub6-price-gold { font-size: 1.6rem !important; white-space: nowrap; } }
+
+.auth-error,.auth-ok{border-radius:10px;padding:10px 12px;font-size:0.86rem;font-weight:600;margin-bottom:10px;}
+.auth-error{background:rgba(239,68,68,0.18);border:1px solid #ef4444;color:#fecaca;}
+.auth-ok{background:rgba(16,185,129,0.16);border:1px solid #10b981;color:#a7f3d0;}
+.auth-error.hidden,.auth-ok.hidden{display:none;}
+#modalClientAccess input[type="checkbox"],#modalClientAccess input[type="radio"],#profileModal input[type="checkbox"]{width:20px;height:20px;min-height:0;flex:none;accent-color:var(--gold);}

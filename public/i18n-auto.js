@@ -30,12 +30,12 @@
 
   const DICT = {
     pt: {
-      welcome: 'Bem-vindo ao UltraBarber',
-      subWelcome: '15 dias grátis completos · Comanda rápida, Portal QR do Barbeiro, Pix e Estoque.',
+      welcome: 'UltraBarber',
+      subWelcome: 'Sua barbearia organizada. 15 dias grátis.',
       btnLogin: 'Entrar',
-      btnCreate: '✨ Criar Conta',
-      btnRecover: 'Esqueci minha senha / Recuperar acesso',
-      orContinue: 'ou acesse / crie sua conta',
+      btnCreate: 'Criar conta',
+      btnRecover: 'Esqueci minha senha',
+      orContinue: 'ou com e-mail',
       tabServices: '✂ Serviços & Agenda',
       tabAgenda: '📅 Agenda',
       tabClients: '👥 Clientes',

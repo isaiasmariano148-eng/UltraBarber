@@ -351,7 +351,8 @@
       $('loggedAccessView').style.display = 'block';
       $('clientAvatarLetter').textContent = (c.name || 'C').slice(0, 1).toUpperCase();
       $('clientLoggedName').textContent = c.name;
-      $('clientLoggedSub').textContent = c.phone ? `${c.phone} • Dados salvos` : c.email;
+      if ($('btnOpenProfile')) $('btnOpenProfile').style.display = c.shop_only ? 'none' : '';
+      $('clientLoggedSub').textContent = c.shop_only ? 'Acesso enviado pela barbearia' : c.phone ? `${c.phone} • Dados salvos` : c.email;
     } else {
       $('guestAccessView').style.display = 'block';
       $('loggedAccessView').style.display = 'none';
@@ -900,6 +901,7 @@ async function submitBooking() {
       `;
       $('btnSubmitLogin').onclick = async () => {
         const r = await api('/api/public/client/login', { method: 'POST', body: JSON.stringify({ email: $('lEmail').value, password: $('lPwd').value }) });
+        if (r.data.needs_code) return openAuthModal('code', { email: r.data.email, password: $('lPwd').value, wait: 0 });
         if (!r.ok) return toast(r.data.error || 'E-mail ou senha inválidos.');
         toast('Bem-vindo de volta!');
         closeModal('authModal');
@@ -931,11 +933,46 @@ async function submitBooking() {
           body: JSON.stringify({ name: $('rName').value, phone: $('rPhone').value, email: $('rEmail').value, password: $('rPwd').value, phone2: $('rPhone2').value, birthday: $('rBday').value })
         });
         if (!r.ok) return toast(r.data.error || 'Erro ao cadastrar.');
+        if (r.data.needs_code) return openAuthModal('code', { email: r.data.email, password: $('rPwd').value, wait: r.data.wait_seconds, again: { name: $('rName').value, phone: $('rPhone').value, phone2: $('rPhone2').value, birthday: $('rBday').value } });
         toast('Cadastro salvo! Seus próximos agendamentos serão em 1 clique.');
         closeModal('authModal');
         await loadClientSession();
       };
       $('lnkBackLogin').onclick = () => openAuthModal('login');
+      return;
+    }
+
+    if (mode === 'code') {
+      title.textContent = 'Verifique seu e-mail';
+      body.innerHTML = `
+        <p style="font-size:13px;margin-bottom:12px;">Enviamos um código para <strong>${esc(prefill.email)}</strong>. Olhe também a pasta de Spam.</p>
+        <div class="field-group"><label class="field-label" for="vCode">Código</label><input type="text" id="vCode" class="field-input" inputmode="numeric" maxlength="6" autocomplete="one-time-code" /></div>
+        <button type="button" class="btn-primary-full" id="btnVerify">Confirmar</button>
+        <div class="quick-sublinks" style="margin-top:10px;"><button type="button" class="link-btn" id="btnVerifyAgain">Não chegou? Reenviar código</button></div>`;
+      $('btnVerify').onclick = async () => {
+        const r = await api('/api/public/client/verify', { method: 'POST', body: JSON.stringify({ email: prefill.email, code: $('vCode').value, password: prefill.password }) });
+        if (!r.ok) return toast(r.data.error || 'Código incorreto.');
+        toast('E-mail confirmado!');
+        closeModal('authModal');
+        await loadClientSession();
+      };
+      $('btnVerifyAgain').onclick = async () => {
+        if (!prefill.again) return openAuthModal('register');
+        const r = await api('/api/public/client/register', { method: 'POST', body: JSON.stringify({ ...prefill.again, email: prefill.email, password: prefill.password }) });
+        toast(!r.ok ? r.data.error : r.data.wait_seconds < 60 ? `Já enviamos. Aguarde ${r.data.wait_seconds} segundos para pedir de novo.` : 'Código enviado de novo.');
+      };
+      $('vCode').focus();
+      return;
+    }
+
+    if (mode === 'access') {
+      title.textContent = 'Código da barbearia';
+      body.innerHTML = `
+        <p style="font-size:13px;margin-bottom:12px;">Digite o código que a barbearia enviou para você. Se perdeu, peça outro para ela.</p>
+        <div class="field-group"><label class="field-label" for="aCode">Seu código</label><input type="text" id="aCode" class="field-input" maxlength="9" autocomplete="off" placeholder="ABCD-2345" style="text-transform:uppercase;" /></div>
+        <button type="button" class="btn-primary-full" id="btnAccess">Entrar</button>`;
+      $('btnAccess').onclick = async () => { if (await enterWithShopCode($('aCode').value)) closeModal('authModal'); };
+      $('aCode').focus();
       return;
     }
 
@@ -1033,6 +1070,16 @@ async function submitBooking() {
         };
       });
     }
+  }
+
+  // Link or code sent by the shop: it opens this shop only.
+  async function enterWithShopCode(code) {
+    const r = await api('/api/public/client/access', { method: 'POST', body: JSON.stringify({ code }) });
+    if (!r.ok) { toast(r.data.error || 'Código não encontrado.'); return false; }
+    if (state.shop && Number(r.data.uid) !== Number(state.shop.uid)) { location.href = `/agendar/${encodeURIComponent(r.data.slug)}`; return true; }
+    await loadClientSession();
+    toast(`Olá, ${r.data.name}!`);
+    return true;
   }
 
   async function loadClientSession() {
@@ -1253,6 +1300,12 @@ async function submitBooking() {
     renderReviewsTicker();
     bindAmenitiesInteraction();
     await loadClientSession();
+    $('btnOpenShopCode')?.addEventListener('click', () => openAuthModal('access'));
+    const sentCode = new URLSearchParams(location.search).get('acesso');
+    if (sentCode) {
+      history.replaceState({}, '', location.pathname); // the code does not stay in the address bar
+      await enterWithShopCode(sentCode);
+    }
 
     const alarmBtn = $('btnEnableAlarm');
     if (alarmBtn) {

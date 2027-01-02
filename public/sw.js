@@ -1,5 +1,5 @@
 'use strict';
-const CACHE_NAME = 'ultrabarber-shell-v7.12.1';
+const CACHE_NAME = 'ultrabarber-shell-v7.13.0';
 const SHELL_ASSETS = [
   '/',
   '/index.html',
@@ -7,6 +7,9 @@ const SHELL_ASSETS = [
   '/style.css',
   '/app.js',
   '/barber.js',
+  '/buscar',
+  '/buscar.js',
+  '/agendar.css',
   '/manifest.webmanifest',
   '/icon-192.png',
   '/icon-512.png',
@@ -39,7 +42,7 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     fetch(event.request, { cache: 'no-store' })
       .then((res) => {
-        if (res.ok && url.origin === self.location.origin) {
+        if (res.ok && url.origin === self.location.origin && !url.searchParams.has('acesso')) {
           const clone = res.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
         }

@@ -149,7 +149,7 @@
         ...opts
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || `Erro HTTP ${res.status}`);
+      if (!res.ok) throw Object.assign(new Error(data.error || `Erro HTTP ${res.status}`), { data });
       return data;
     } catch (err) {
       const isNetErr = err && (err.name === 'TypeError' || /failed to fetch|network/i.test(String(err.message || '')));
@@ -336,101 +336,114 @@
     $('recoverForm')?.classList.add('hidden');
     $('loginForm')?.classList.remove('hidden');
   });
-  $('btnRecModePwd')?.addEventListener('click', () => {
-    $('btnRecModePwd')?.classList.add('btn-primary');
-    $('btnRecModeCode')?.classList.remove('btn-primary');
-    $('recoverSecFieldWrap')?.classList.add('hidden');
-  });
-  $('btnRecModeCode')?.addEventListener('click', () => {
-    $('btnRecModeCode')?.classList.add('btn-primary');
-    $('btnRecModePwd')?.classList.remove('btn-primary');
-    $('recoverSecFieldWrap')?.classList.remove('hidden');
-    if ($('recoverSecFieldLabel')) $('recoverSecFieldLabel').textContent = 'Confirme sua Senha Atual';
-    if ($('recoverSecValue')) { $('recoverSecValue').type = 'password'; $('recoverSecValue').placeholder = 'Digite sua senha atual'; }
-  });
   if (new URLSearchParams(window.location.search).get('verified') === '1') {
     $('loginVerifiedBanner')?.classList.remove('hidden');
   }
-  let pendingVerifyRegEmail = '';
+  // Code step: the screen waits for the code that went to the e-mail. The password stays only in this page's memory.
+  const codeStep = { email: '', password: '', until: 0, resendAt: 0, tick: 0 };
+  const setText = (id, text) => { const el = $(id); if (el) { el.textContent = text || ''; el.classList.toggle('hidden', !text); } };
+  const showAuthForm = (id) => ['loginForm', 'registerForm', 'recoverForm', 'registerSuccessBox'].forEach((f) => $(f)?.classList.toggle('hidden', f !== id));
+  const mmss = (ms) => { const t = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
+  const paintCodeStep = () => {
+    if ($('registerSuccessBox')?.classList.contains('hidden')) { clearInterval(codeStep.tick); return; }
+    const left = codeStep.until - Date.now();
+    const wait = codeStep.resendAt - Date.now();
+    $('codeTimer').textContent = left > 0 ? `O código vale por mais ${mmss(left)}` : 'O código venceu. Peça outro abaixo.';
+    $('btnConfirmRegEmailCode').disabled = left <= 0;
+    $('btnResendVerifyFromReg').disabled = wait > 0;
+    $('btnResendVerifyFromReg').textContent = wait > 0 ? `Não chegou? Reenviar em ${mmss(wait)}` : 'Não chegou? Reenviar código';
+  };
+  const openCodeStep = (email, password, waitSeconds = 60) => {
+    Object.assign(codeStep, { email, password, until: Date.now() + 15 * 60 * 1000 - Math.max(0, 60 - waitSeconds) * 1000, resendAt: Date.now() + waitSeconds * 1000 });
+    $('codeEmail').textContent = email;
+    $('regVerifyCodeInput').value = '';
+    setText('regVerifyCodeErr', ''); setText('codeNotice', '');
+    showAuthForm('registerSuccessBox');
+    clearInterval(codeStep.tick);
+    codeStep.tick = setInterval(paintCodeStep, 1000);
+    paintCodeStep();
+    $('regVerifyCodeInput').focus();
+  };
+  const enterApp = async (isNew) => {
+    window.dispatchEvent(new CustomEvent('ub:authenticated'));
+    await boot();
+    if (isNew && typeof window.ubOpenProfileModal === 'function') window.ubOpenProfileModal(true);
+  };
+  const resendCode = async () => {
+    setText('regVerifyCodeErr', '');
+    $('btnResendVerifyFromReg').disabled = true;
+    try {
+      const r = await api('/api/auth/resend-verification', { method: 'POST', body: JSON.stringify({ email: codeStep.email }) });
+      codeStep.until = Date.now() + 15 * 60 * 1000;
+      codeStep.resendAt = Date.now() + (r.wait_seconds || 60) * 1000;
+      setText('codeNotice', 'Código enviado de novo. Use o do e-mail mais recente.');
+    } catch (err) {
+      if (err.data?.wait_seconds) codeStep.resendAt = Date.now() + err.data.wait_seconds * 1000;
+      setText('codeNotice', ''); setText('regVerifyCodeErr', err.message);
+    }
+    paintCodeStep();
+  };
+  $('btnResendVerifyFromReg')?.addEventListener('click', resendCode);
+  $('btnBackToLoginAfterReg')?.addEventListener('click', () => { codeStep.password = ''; showAuthForm('registerForm'); $('regEmail')?.focus(); });
+  const confirmCode = async () => {
+    const btn = $('btnConfirmRegEmailCode');
+    const code = $('regVerifyCodeInput').value.replace(/\D/g, '');
+    if (btn.disabled) return;
+    setText('regVerifyCodeErr', ''); setText('codeNotice', '');
+    if (code.length < 4) { setText('regVerifyCodeErr', 'Digite o código que chegou no seu e-mail.'); return; }
+    btn.disabled = true; btn.textContent = 'Conferindo...';
+    try {
+      await api('/api/auth/verify-email-code', { method: 'POST', body: JSON.stringify({ email: codeStep.email, code, password: codeStep.password }) });
+      codeStep.password = '';
+      clearInterval(codeStep.tick);
+      showAuthForm('loginForm');
+      await enterApp(true);
+      showToast('E-mail confirmado! Agora complete os dados da barbearia.');
+    } catch (err) {
+      if (err.data?.expired) codeStep.until = 0;
+      setText('regVerifyCodeErr', err.message);
+    } finally { btn.textContent = 'Confirmar e abrir o aplicativo'; btn.disabled = false; paintCodeStep(); }
+  };
+  $('registerSuccessBox')?.addEventListener('submit', (e) => { e.preventDefault(); confirmCode(); });
+  $('regVerifyCodeInput')?.addEventListener('input', () => { if ($('regVerifyCodeInput').value.replace(/\D/g, '').length === 6) confirmCode(); });
+
   $('loginForm').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const errBox = $('loginErrorBox');
-    const resendBtn = $('btnResendVerifyFromLogin');
-    errBox?.classList.add('hidden');
-    resendBtn?.classList.add('hidden');
+    setText('loginErrorBox', '');
+    const email = $('loginEmail').value.trim();
+    const password = $('loginPassword').value;
+    const submit = $('loginForm').querySelector('button[type="submit"]');
+    submit.disabled = true;
     try {
-      const code = ($('loginAccessCode')?.value || '').trim().toUpperCase();
-      const emailVal = ($('loginEmail')?.value || '').trim();
-      const res = await api('/api/auth/login', {
-        method: 'POST',
-        body: JSON.stringify({ email: emailVal, password: $('loginPassword').value, access_code: code })
-      });
-      if (res && res.redirect) {
-        window.location.href = res.redirect;
-        return;
-      }
-      await boot();
+      const res = await api('/api/auth/login', { method: 'POST', body: JSON.stringify({ email, password, access_code: $('loginAccessCode').value.trim().toUpperCase() }) });
+      if (res && res.redirect) { window.location.href = res.redirect; return; }
+      $('loginPassword').value = ''; $('loginAccessCode').value = '';
+      $('btnSendAccessCode').classList.add('hidden');
+      $('loginCodeLabel').textContent = 'Trabalho na barbearia e tenho um código';
+      $('loginCodeBox').open = false;
+      await enterApp(false);
       showToast('Bem-vindo de volta!');
     } catch (err) {
-      const m = err.message || 'Erro ao fazer login.';
-      if (errBox) { errBox.textContent = m; errBox.classList.remove('hidden'); }
-      if (/código/i.test(m) && $('loginCodeBox')) $('loginCodeBox').open = true;
-      if (/não foi verificado/i.test(m) && resendBtn) {
-        pendingVerifyRegEmail = ($('loginEmail')?.value || '').trim().toLowerCase();
-        resendBtn.classList.remove('hidden');
+      if (err.data?.needs_verification) {
+        openCodeStep(err.data.email, password, 0);
+        await resendCode();
+        return;
       }
-    }
+      setText('loginErrorBox', err.message || 'Erro ao fazer login.');
+      if (err.data?.needs_access_code) {
+        $('loginCodeLabel').textContent = 'Seu código de acesso';
+        $('btnSendAccessCode').classList.remove('hidden');
+      }
+      if (err.data?.needs_access_code || err.data?.needs_code || /código/i.test(err.message || '')) { $('loginCodeBox').open = true; $('loginAccessCode').focus(); }
+    } finally { submit.disabled = false; }
   });
-  const doResendVerification = async (btn) => {
-    const targetEmail = pendingVerifyRegEmail || ($('loginEmail')?.value || '').trim().toLowerCase();
-    if (!targetEmail) { showToast('Informe seu e-mail primeiro.'); return; }
-    if (btn) { btn.disabled = true; btn.textContent = 'Reenviando...'; }
+  $('btnSendAccessCode')?.addEventListener('click', async () => {
+    const btn = $('btnSendAccessCode');
+    btn.disabled = true;
     try {
-      const r = await api('/api/auth/resend-verification', {
-        method: 'POST',
-        body: JSON.stringify({ email: targetEmail })
-      });
-      showToast(r.message || '📧 E-mail de verificação reenviado!');
-    } catch (err) {
-      showToast(err.message || 'Não foi possível reenviar agora.');
-    } finally {
-      if (btn) { btn.disabled = false; btn.textContent = '📧 Reenviar e-mail de verificação'; }
-    }
-  };
-  $('btnResendVerifyFromLogin')?.addEventListener('click', () => doResendVerification($('btnResendVerifyFromLogin')));
-  $('btnResendVerifyFromReg')?.addEventListener('click', () => doResendVerification($('btnResendVerifyFromReg')));
-  $('btnBackToLoginAfterReg')?.addEventListener('click', () => {
-    $('registerSuccessBox')?.classList.add('hidden');
-    $('registerForm')?.classList.add('hidden');
-    $('loginForm')?.classList.remove('hidden');
-    if (pendingVerifyRegEmail && $('loginEmail')) $('loginEmail').value = pendingVerifyRegEmail;
-    $('loginEmail')?.focus();
-  });
-  $('btnConfirmRegEmailCode')?.addEventListener('click', async () => {
-    const code = ($('regVerifyCodeInput')?.value || '').trim();
-    const errEl = $('regVerifyCodeErr');
-    errEl?.classList.add('hidden');
-    if (!/^\d{6,8}$/.test(code)) {
-      if (errEl) { errEl.textContent = 'Digite o código numérico (6 a 8 dígitos) recebido no seu e-mail.'; errEl.classList.remove('hidden'); }
-      return;
-    }
-    const btn = $('btnConfirmRegEmailCode');
-    if (btn) { btn.disabled = true; btn.textContent = 'Verificando...'; }
-    try {
-      const r = await api('/api/auth/verify-email-code', {
-        method: 'POST',
-        body: JSON.stringify({ email: pendingVerifyRegEmail, code })
-      });
-      $('regQuickVerifyWrap')?.classList.add('hidden');
-      $('regVerifiedCodeResult')?.classList.remove('hidden');
-      if ($('regVerifiedCodeValue')) $('regVerifiedCodeValue').textContent = r.shop_access_code || '';
-      if ($('loginAccessCode') && r.shop_access_code) $('loginAccessCode').value = r.shop_access_code;
-      showToast('✅ E-mail verificado com sucesso!');
-    } catch (err) {
-      if (errEl) { errEl.textContent = err.message || 'Código inválido ou expirado.'; errEl.classList.remove('hidden'); }
-    } finally {
-      if (btn) { btn.disabled = false; btn.textContent = '✅ Verificar e-mail com o código'; }
-    }
+      const r = await api('/api/auth/send-access-code', { method: 'POST', body: JSON.stringify({ email: $('loginEmail').value.trim(), password: $('loginPassword').value }) });
+      setText('loginErrorBox', ''); showToast(r.message);
+    } catch (err) { setText('loginErrorBox', err.message); } finally { btn.disabled = false; }
   });
   $('regEmail')?.addEventListener('input', () => {
     const v = ($('regEmail')?.value || '').trim();
@@ -452,40 +465,18 @@
       $('regEmail')?.focus();
       return;
     }
-    if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Criando conta...'; }
+    const password = $('regPassword').value;
+    submitBtn.disabled = true; submitBtn.textContent = 'Criando conta...';
     try {
-      const res = await api('/api/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          email: emailVal,
-          password: $('regPassword').value,
-          owner_is_barber: true
-        })
-      });
-      pendingVerifyRegEmail = (res?.email || emailVal).toLowerCase();
+      const res = await api('/api/auth/register', { method: 'POST', body: JSON.stringify({ name: $('regName').value.trim(), email: emailVal, password, owner_is_barber: true }) });
       $('registerForm').reset();
-      $('registerForm').classList.add('hidden');
-      $('authView')?.classList.add('hidden');
-      $('appView')?.classList.remove('hidden');
-      document.body.classList.remove('is-auth-screen');
-      window.dispatchEvent(new CustomEvent('ub:authenticated'));
-      $('btnLogout')?.classList.remove('hidden');
-      $('btnOpenProfile')?.classList.remove('hidden');
-      await boot();
-      if (typeof window.ubOpenProfileModal === 'function') {
-        window.ubOpenProfileModal(true);
-      }
-      showToast('🎉 Conta criada! Complete seu Perfil e os dados da barbearia para prosseguir.');
+      if (res.needs_code) { openCodeStep(res.email, password, res.wait_seconds); return; }
+      showAuthForm('loginForm');
+      await enterApp(true);
+      showToast('Conta criada! Agora complete os dados da barbearia.');
     } catch (err) {
-      if (regErr) {
-        regErr.textContent = err.message || 'Não foi possível concluir o cadastro.';
-        regErr.classList.remove('hidden');
-      } else {
-        showToast(err.message);
-      }
-    } finally {
-      if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Criar Minha Conta'; }
-    }
+      setText('registerErrorBox', err.message || 'Não foi possível concluir o cadastro.');
+    } finally { submitBtn.disabled = false; submitBtn.textContent = 'Criar conta'; }
   });
   $('btnLogout').addEventListener('click', async () => {
     await api('/api/auth/logout', { method: 'POST' }).catch(() => {});
@@ -1266,22 +1257,93 @@
   $('filterBarber').addEventListener('change', refreshAll);
   $('btnClearFilter').addEventListener('click', () => { $('filterDate').value = ''; $('filterBarber').value = ''; refreshAll(); });
 
+  // --- Personal access: one link and one code per client, sent one by one, by search or to everyone. ---
+  const accessPicked = new Set();
+  const accessChannel = () => document.querySelector('input[name="accessChannel"]:checked')?.value || 'whatsapp';
+  const canReceive = (c) => (accessChannel() === 'email' ? /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(c.email || '') : String(c.phone || '').replace(/\D/g, '').length >= 10);
+  const accessShown = () => {
+    const plain = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const q = plain($('accessSearch').value.trim());
+    return (state.clients || []).filter((c) => !q || plain(`${c.name} ${c.phone} ${c.email || ''}`).includes(q)).sort((x, y) => String(x.name).localeCompare(String(y.name), 'pt-BR'));
+  };
+  function paintAccess() {
+    const shown = accessShown();
+    for (const c of state.clients || []) if (!canReceive(c)) accessPicked.delete(Number(c.id));
+    $('accessList').innerHTML = shown.length ? shown.map((c) => {
+      const ok = canReceive(c);
+      const info = ok ? (accessChannel() === 'email' ? c.email : formatBrPhone(c.phone)) : (accessChannel() === 'email' ? 'sem e-mail' : 'sem WhatsApp');
+      return `<label style="display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid rgba(148,163,184,0.14);${ok ? '' : 'opacity:0.55;'}"><input type="checkbox" data-access-id="${Number(c.id)}" ${accessPicked.has(Number(c.id)) ? 'checked' : ''} ${ok ? '' : 'disabled'}><span style="min-width:0;"><strong>${esc(c.name)}</strong><br><small class="muted">${esc(info)}${c.access_sent_at ? ' · já recebeu' : ''}</small></span></label>`;
+    }).join('') : '<p class="muted" style="margin:8px 0;">Nenhum cliente encontrado.</p>';
+    const able = shown.filter(canReceive);
+    $('accessAll').checked = able.length > 0 && able.every((c) => accessPicked.has(Number(c.id)));
+    $('accessAll').disabled = !able.length;
+    const n = accessPicked.size;
+    $('btnAccessSend').disabled = !n;
+    $('btnAccessSend').textContent = n ? `Enviar para ${n} ${n === 1 ? 'cliente' : 'clientes'}` : 'Marque pelo menos um cliente';
+  }
+  function openClientAccess(ids = [], channel = 'whatsapp') {
+    accessPicked.clear();
+    ids.forEach((id) => accessPicked.add(Number(id)));
+    $('accessSearch').value = ''; $('accessRenew').checked = false;
+    document.querySelector(`input[name="accessChannel"][value="${channel}"]`).checked = true;
+    $('accessPick').classList.remove('hidden'); $('accessQueue').classList.add('hidden');
+    paintAccess();
+    openModal('modalClientAccess');
+  }
+  window.ubOpenClientAccess = openClientAccess;
+  $('btnClientAccess')?.addEventListener('click', () => openClientAccess());
+  $('btnCloseClientAccess')?.addEventListener('click', () => closeModal('modalClientAccess'));
+  $('accessSearch')?.addEventListener('input', paintAccess);
+  document.querySelectorAll('input[name="accessChannel"]').forEach((el) => el.addEventListener('change', paintAccess));
+  $('accessAll')?.addEventListener('change', () => { accessShown().filter(canReceive).forEach((c) => ($('accessAll').checked ? accessPicked.add(Number(c.id)) : accessPicked.delete(Number(c.id)))); paintAccess(); });
+  $('accessList')?.addEventListener('change', (e) => { const id = Number(e.target.dataset.accessId); if (!id) return; if (e.target.checked) accessPicked.add(id); else accessPicked.delete(id); paintAccess(); });
+  $('btnAccessSend')?.addEventListener('click', async () => {
+    const n = accessPicked.size; const channel = accessChannel(); const renew = $('accessRenew').checked;
+    const ok = await window.ubDialog.confirm(`Confirmar envio por ${channel === 'email' ? 'e-mail' : 'WhatsApp'} para ${n} ${n === 1 ? 'cliente' : 'clientes'}?${renew ? '\n\nO código antigo de cada um para de valer.' : ''}`);
+    if (!ok) return;
+    const btn = $('btnAccessSend'); btn.disabled = true; btn.textContent = 'Preparando...';
+    try {
+      const r = await api('/api/clients/send-access', { method: 'POST', body: JSON.stringify({ client_ids: [...accessPicked], channel, renew }) });
+      const box = $('accessQueue');
+      $('accessPick').classList.add('hidden'); box.classList.remove('hidden');
+      const done = (text) => { box.innerHTML = `<p style="font-weight:700;">${esc(text)}</p><button type="button" class="btn btn-primary" style="width:100%;">Concluir</button>`; box.querySelector('button').onclick = () => { closeModal('modalClientAccess'); refreshAll(); }; };
+      if (channel === 'email') {
+        done([`${r.sent} ${r.sent === 1 ? 'e-mail enviado' : 'e-mails enviados'}.`, r.failed ? `${r.failed} não saíram; tente de novo mais tarde.` : '', r.left ? `${r.left} ficam para amanhã: o limite é de 50 por dia.` : ''].filter(Boolean).join(' '));
+      } else {
+        // WhatsApp opens one conversation at a time; the person presses send in each one.
+        let i = 0;
+        const step = () => {
+          if (i >= r.messages.length) { done('Pronto! Todos foram abertos.'); return; }
+          const m = r.messages[i];
+          box.innerHTML = `<p style="margin-top:0;">${i + 1} de ${r.messages.length}: <strong>${esc(m.name)}</strong></p><a class="btn btn-primary" style="width:100%;text-align:center;display:block;box-sizing:border-box;" target="_blank" rel="noopener" href="${esc(m.url)}">Abrir o WhatsApp de ${esc(m.name)}</a><button type="button" class="btn btn-sm" style="width:100%;margin-top:8px;">Pular</button><p class="muted" style="font-size:0.8rem;">No WhatsApp, toque em enviar e volte aqui para o próximo.</p>`;
+          box.querySelector('a').addEventListener('click', () => { i += 1; setTimeout(step, 400); });
+          box.querySelector('button').onclick = () => { i += 1; step(); };
+        };
+        step();
+      }
+    } catch (err) { showToast(err.message); paintAccess(); }
+  });
+
   $('clientForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     try {
-      await api('/api/clients', {
+      const made = await api('/api/clients', {
         method: 'POST',
         body: JSON.stringify({
           name: $('clientName').value,
           phone: $('clientPhone').value,
+          email: $('clientEmail')?.value || '',
           notes: $('clientNotes').value,
           allow_booking_without_prepay: Boolean($('clientAllowNoPrepay')?.checked)
         })
       });
+      const contact = $('clientPhone').value || $('clientEmail')?.value;
       $('clientName').value = ''; $('clientPhone').value = ''; $('clientNotes').value = '';
+      if ($('clientEmail')) $('clientEmail').value = '';
       if ($('clientAllowNoPrepay')) $('clientAllowNoPrepay').checked = false;
       await refreshAll();
       showToast('Cliente cadastrado!');
+      if (contact && made?.client && await window.ubDialog.confirm(`Enviar agora o acesso de ${made.client.name}, para marcar horário pelo celular?`)) openClientAccess([made.client.id], made.client.phone ? 'whatsapp' : 'email');
     } catch (err) { showToast(err.message); }
   });
   $('clientSearch').addEventListener('input', refreshAll);
@@ -2306,7 +2368,7 @@
       $('recoverIdentifier')?.focus();
       return;
     }
-    const mode = $('btnRecModeCode')?.classList.contains('btn-primary') ? 'code' : 'password';
+    const mode = 'password';
     const secVal = ($('recoverSecValue')?.value || '').trim();
     if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Verificando e enviando...'; }
     try {
@@ -6758,6 +6820,7 @@
     let profCodeTimerInt = null;
     let profCodeVal = '';
     let profOnboardingRequired = false;
+    let profPosition = null;
     let profDraftTimer = null;
 
     function lockProfCodeBox() {
@@ -6836,6 +6899,9 @@
         if ($('profMapsUrl')) $('profMapsUrl').value = d.maps_url ?? p.maps_url ?? '';
         if ($('profShopWa')) $('profShopWa').value = d.owner_whatsapp ?? p.owner_whatsapp ?? '';
         if ($('profPhoneIsPix')) $('profPhoneIsPix').checked = Boolean(d.phone_is_pix ?? p.phone_is_pix);
+        if ($('profInDirectory')) $('profInDirectory').checked = p.in_directory !== false;
+        profPosition = null;
+        if ($('profPositionMsg')) $('profPositionMsg').textContent = p.has_position ? 'Ponto já marcado.' : '';
         if ($('profPixKey')) $('profPixKey').value = d.pix_key ?? p.pix_key ?? '';
         if ($('profExtraPix')) $('profExtraPix').value = d.extra_pix ?? (Array.isArray(p.extra_pix_keys) ? p.extra_pix_keys.join(', ') : '');
         if ($('profMaxPixInfo')) $('profMaxPixInfo').textContent = `Até ${p.max_pix_keys || 1} chave(s) no plano ${String(p.plan || 'free').toUpperCase()}`;
@@ -6859,6 +6925,17 @@
       if ($('profPhoneIsPix')?.checked && $('profShopWa')?.value && $('profPixKey')) {
         $('profPixKey').value = $('profShopWa').value.trim();
       }
+    });
+    $('btnPixFromEmail')?.addEventListener('click', () => { $('profPhoneIsPix').checked = false; $('profPixKey').value = ($('profPrimaryEmail')?.textContent || '').trim(); $('profPixKey').dispatchEvent(new Event('input', { bubbles: true })); });
+    $('btnProfPosition')?.addEventListener('click', () => {
+      const msg = $('profPositionMsg');
+      if (!navigator.geolocation) { msg.textContent = 'Este aparelho não informa a localização.'; return; }
+      msg.textContent = 'Procurando...';
+      navigator.geolocation.getCurrentPosition(
+        (p) => { profPosition = { lat: p.coords.latitude, lng: p.coords.longitude }; msg.textContent = 'Ponto marcado. Salve o perfil para valer.'; },
+        () => { msg.textContent = 'Permita a localização no navegador e tente de novo. Sem isso, usamos o endereço.'; },
+        { enableHighAccuracy: true, timeout: 12000 }
+      );
     });
     $('profileForm')?.addEventListener('input', () => {
       if (!profOnboardingRequired) return;
@@ -7004,7 +7081,9 @@
             extra_pix_keys: extraPix,
             bank_account_info: $('profBankInfo')?.value || '',
             card_checkout_url: $('profCardUrl')?.value || '',
-            whatsapp_greeting_msg: $('profWaGreeting')?.value || ''
+            whatsapp_greeting_msg: $('profWaGreeting')?.value || '',
+            in_directory: Boolean($('profInDirectory')?.checked),
+            position: profPosition
           })
         });
         showToast(r.message || '✅ Perfil salvo com sucesso!');

@@ -78,5 +78,29 @@
   "causa": "vercel.json lista os arquivos incluídos um a um",
   "correcao": "Acrescentar o arquivo novo em includeFiles",
   "teste": "Conferir /health e a função nova no ar"
+ },
+ {
+  "sintoma": "teste passa e falha sem motivo; 401 AUTH_REQUIRED logo apos criar conta",
+  "causa": "o teste usava o servico de e-mail real: quando o envio dava certo a conta pedia codigo, quando a cota acabava abria direto",
+  "correcao": "UB_CLOUD_URL=http://127.0.0.1:9 em todo teste e no publicador; teste nunca fala com servico real",
+  "teste": "test-stripe-plans exige status 201 no cadastro",
+  "app": "geral",
+  "quando": "2027-01-02"
+ },
+ {
+  "sintoma": "comando da Vercel passa de 2 minutos no computador lento",
+  "causa": "o programa da Vercel e grande e era lido do zero a cada comando",
+  "correcao": "NODE_COMPILE_CACHE, limite de 5 minutos, repetir so leitura (GET), olhar o site em vez de perguntar a Vercel",
+  "teste": "medido: de mais de 120 s para 32 s e depois 4 s",
+  "app": "geral",
+  "quando": "2027-01-02"
+ },
+ {
+  "sintoma": "Vercel diz You need admin or write access to the repository ao ligar projeto",
+  "causa": "a conta da Vercel usa um GitHub sem escrita no repositorio",
+  "correcao": "nao mexer em permissao: publica_pc.py publica pelo computador depois que o GitHub aprova",
+  "teste": "8 situacoes simuladas",
+  "app": "geral",
+  "quando": "2027-01-02"
  }
 ]

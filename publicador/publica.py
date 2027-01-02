@@ -132,6 +132,7 @@ def roda(t, pasta):
     ini = time.time()
     cmd = [shutil.which(t['comando'][0]) or t['comando'][0], *t['comando'][1:]]
     amb = {k: v for k, v in os.environ.items() if k != 'VERCEL_TOKEN'}
+    amb['UB_CLOUD_URL'] = 'http://127.0.0.1:9'  # teste nunca usa o servico de verdade (e-mail, cofre)
     try:
         r = subprocess.run(cmd, cwd=pasta, capture_output=True, text=True, encoding='utf-8', errors='replace',
                            timeout=t.get('limite', 180), env=amb)

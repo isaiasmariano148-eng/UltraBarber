@@ -2,13 +2,13 @@
 const PORTA = String(20000 + (process.pid % 12000)); // porta propria: dois testes ao mesmo tempo nao se misturam
 const assert = require('node:assert/strict'); const crypto = require('node:crypto'); const { spawn } = require('node:child_process'); const path = require('node:path'); const fs = require('node:fs'); const os = require('node:os');
 const SECRET = 'whsec_teste_local'; const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ubpay-')); const B = `http://127.0.0.1:${PORTA}`; let n = 0;
-const kid = spawn(process.execPath, [path.join(__dirname, 'server.cjs')], { stdio: 'ignore', env: { ...process.env, PORT: PORTA, HOST: '127.0.0.1', VERCEL: '', UB_DB_PATH: path.join(tmp, 'a.sqlite'), UB_DISABLE_RATE_LIMIT: '1', UB_VAULT_SECRET: '', UB_STRIPE_WEBHOOK_SECRET: SECRET, RESEND_API_KEY: '' } });
+const kid = spawn(process.execPath, [path.join(__dirname, 'server.cjs')], { stdio: 'ignore', env: { ...process.env, PORT: PORTA, HOST: '127.0.0.1', VERCEL: '', UB_DB_PATH: path.join(tmp, 'a.sqlite'), UB_DISABLE_RATE_LIMIT: '1', UB_VAULT_SECRET: '', UB_STRIPE_WEBHOOK_SECRET: SECRET, RESEND_API_KEY: '', UB_CLOUD_URL: 'http://127.0.0.1:9' } });
 const send = async (type, object, { secret = SECRET, id = `evt_${++n}`, t = Math.floor(Date.now() / 1000) } = {}) => { const raw = JSON.stringify({ id, type, data: { object } }); const v1 = crypto.createHmac('sha256', secret).update(`${t}.${raw}`).digest('hex'); const r = await fetch(`${B}/api/stripe/webhook`, { method: 'POST', headers: { 'stripe-signature': `t=${t},v1=${v1}` }, body: raw }); return { status: r.status, ...(await r.json()) }; };
 (async () => {
   for (let i = 0; i < 60; i++) { try { await fetch(`${B}/health`); break; } catch { await new Promise((r) => setTimeout(r, 100)); } }
   const H = { 'Content-Type': 'application/json' };
   let r = await fetch(`${B}/api/auth/register`, { method: 'POST', headers: H, body: JSON.stringify({ email: 'p@teste.org', password: 'Fix2026!Prova', name: 'P', shop_name: 'P' }) });
-  assert.ok(r.ok, `cadastro ${r.status}: ${r.ok ? '' : await r.text()}`);
+  assert.ok(r.status === 201, `cadastro ${r.status}: ${await r.clone().text()}`);
   H.cookie = r.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
   const call = async (m, u, b) => { const x = await fetch(B + u, { method: m, headers: H, body: b && JSON.stringify(b) }); return { status: x.status, ...(await x.json()) }; };
   const plan = async () => { const me = await call('GET', '/api/auth/me'); return { u: me.user.plan, l: me.license }; };

@@ -120,6 +120,21 @@ const codeTo = (to) => lastTo(to).match(/monospace;">([^<]+)</)[1];
   assert.equal((await g2('/api/public/appointment/rate', { appointment_id: bk.past[0].id, rating: 1 })).status, 403); assert.equal((await f('/api/public/appointment/rate', { appointment_id: bk.past[0].id, rating: 4 })).ok, true); bk = await f('/api/public/client/bookings'); assert.equal(bk.past[0].client_rating, 4);
   await f('/api/public/client/favorite', { uid: u1, on: false }); assert.equal((await f('/api/public/client/bookings')).favorites.length, 0);
   assert.equal((await g2('/api/public/client/delete-account', { password: 'errada' })).status, 401); assert.equal((await g2('/api/public/client/delete-account', { password: reg.password })).ok, true); assert.equal((await g2('/api/public/client/me')).authenticated, false); assert.equal((await person(B)('/api/public/client/login', { email: 'g2@exemplo.test', password: reg.password })).status, 401);
+  // --- owner who came from Google creates a password; who lost the e-mail recovers with phone + code
+  const go = person(B); const gm = 'google@exemplo.test'; await go('/api/auth/register', { name: 'G', email: gm, password: 'Senha2027!' }); const ub = codeTo(gm); await go('/api/auth/verify-email-code', { email: gm, code: ub, password: 'Senha2027!' });
+  db.prepare('UPDATE users SET google_linked = 1, has_password = 0 WHERE email = ?').run(gm);
+  let gp = (await go('/api/profile')).profile; assert.equal(gp.shop_access_code, ub, 'code is ready on the last step'); assert.equal(gp.has_password, false);
+  const gs = { ...profile, shop_name: 'Google Cuts', phone: '32955550000', owner_whatsapp: '32955550000', recovery_email: 'aviso@exemplo.test' };
+  assert.equal((await go('/api/profile', gs, 'PUT')).needs_password, true); assert.equal((await go('/api/profile', { ...gs, new_password: 'Minha2027!' }, 'PUT')).ok, true);
+  gp = (await go('/api/profile')).profile; assert.equal(gp.shop_access_code, '', 'later the code needs the password'); assert.equal(gp.has_password, true);
+  assert.equal((await go('/api/profile', { ...gs, new_password: 'Trocada2027!' }, 'PUT')).status, 403, 'changing needs the current password'); assert.equal((await go('/api/profile', { ...gs, new_password: 'Minha2028!', current_password: 'Minha2027!' }, 'PUT')).ok, true);
+  const lo = person(B); const lost = { phone: '(32) 95555-0000', access_code: ub, new_email: 'novo@exemplo.test' };
+  assert.equal((await lo('/api/auth/lost-email', { ...lost, access_code: 'UB-000000' })).status, 401); assert.equal((await lo('/api/auth/lost-email', { ...lost, phone: '32900000000' })).status, 401); assert.equal((await lo('/api/auth/lost-email', { ...lost, new_email: mail })).status, 409);
+  assert.equal((await lo('/api/auth/lost-email', lost)).sent, true); assert.equal((await lo('/api/auth/lost-email', lost)).status, 429); const lc = codeTo('novo@exemplo.test');
+  assert.equal((await lo('/api/auth/lost-email', { ...lost, code: '000000', new_password: 'Nova2029!' })).status, 401); assert.equal((await lo('/api/auth/lost-email', { ...lost, new_email: 'outro2@exemplo.test', code: lc, new_password: 'Nova2029!' })).status, 410, 'code belongs to one address');
+  assert.equal((await lo('/api/auth/me')).authenticated, false); assert.equal((await lo('/api/auth/lost-email', { ...lost, code: lc, new_password: 'Nova2029!' })).ok, true); assert.equal((await lo('/api/auth/me')).user.email, 'novo@exemplo.test');
+  assert.equal((await go('/api/auth/me')).authenticated, false, 'old sessions close'); assert.equal(db.prepare('SELECT COUNT(*) AS n FROM users WHERE email = ?').get(gm).n, 0, 'no ghost account'); assert.match(lastTo(gm), /foi trocado/); assert.match(lastTo('aviso@exemplo.test'), /foi trocado/); assert.equal((await person(B)('/api/auth/login', { email: gm, password: 'Minha2028!' })).ok, undefined);
+  for (let i = 0; i < 5; i += 1) await lo('/api/auth/lost-email', { ...lost, access_code: 'UB-000000' }); assert.equal((await lo('/api/auth/lost-email', lost)).status, 429, 'five mistakes a day');
   // --- mailbox down
   mailUp = false; assert.equal((await f('/api/public/client/register', { ...reg, email: 'x@exemplo.test' })).status, 503); mailUp = true;
   console.log('ACCESS_TEST_PASS');

@@ -343,7 +343,7 @@
   // Code step: the screen waits for the code that went to the e-mail. The password stays only in this page's memory.
   const codeStep = { email: '', password: '', until: 0, resendAt: 0, tick: 0 };
   const setText = (id, text) => { const el = $(id); if (el) { el.textContent = text || ''; el.classList.toggle('hidden', !text); } };
-  const showAuthForm = (id) => ['loginForm', 'registerForm', 'recoverForm', 'registerSuccessBox'].forEach((f) => $(f)?.classList.toggle('hidden', f !== id));
+  const showAuthForm = (id) => ['loginForm', 'registerForm', 'recoverForm', 'registerSuccessBox', 'lostEmailForm'].forEach((f) => $(f)?.classList.toggle('hidden', f !== id));
   const mmss = (ms) => { const t = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
   const paintCodeStep = () => {
     if ($('registerSuccessBox')?.classList.contains('hidden')) { clearInterval(codeStep.tick); return; }
@@ -438,6 +438,23 @@
       if (err.data?.needs_access_code || err.data?.needs_code || /código/i.test(err.message || '')) { $('loginCodeBox').open = true; $('loginAccessCode').focus(); }
     } finally { submit.disabled = false; }
   });
+  // Lost e-mail: registered phone + access code, then the code that goes to the new e-mail.
+  $('btnLostEmail')?.addEventListener('click', () => { $('lostEmailForm').reset(); $('lostStep').classList.add('hidden'); $('btnLostAgain').classList.add('hidden'); $('btnLostGo').textContent = 'Enviar código para o novo e-mail'; setText('lostErr', ''); showAuthForm('lostEmailForm'); });
+  $('btnLostBack')?.addEventListener('click', () => showAuthForm('loginForm'));
+  ['tabHaveAccount', 'btnOpenCreateAccount'].forEach((id) => $(id)?.addEventListener('click', () => $('lostEmailForm')?.classList.add('hidden')));
+  const lostAsk = async (withCode) => {
+    setText('lostErr', '');
+    $('btnLostGo').disabled = true; $('btnLostAgain').disabled = true;
+    try {
+      const r = await api('/api/auth/lost-email', { method: 'POST', body: JSON.stringify({ phone: $('lostPhone').value, access_code: $('lostAccess').value, new_email: $('lostMail').value.trim(), ...(withCode ? { code: $('lostCode').value.trim() || '0', new_password: $('lostPwd').value } : {}) }) });
+      if (r.sent) {
+        $('lostStep').classList.remove('hidden'); $('btnLostAgain').classList.remove('hidden');
+        $('btnLostGo').textContent = 'Confirmar e abrir o aplicativo'; $('lostCode').focus(); showToast(r.message);
+      } else { $('lostEmailForm').reset(); showAuthForm('loginForm'); await enterApp(false); showToast(r.message); }
+    } catch (err) { setText('lostErr', err.message); } finally { $('btnLostGo').disabled = false; $('btnLostAgain').disabled = false; }
+  };
+  $('lostEmailForm')?.addEventListener('submit', (e) => { e.preventDefault(); lostAsk(!$('lostStep').classList.contains('hidden')); });
+  $('btnLostAgain')?.addEventListener('click', () => lostAsk(false));
   $('btnSendAccessCode')?.addEventListener('click', async () => {
     const btn = $('btnSendAccessCode');
     btn.disabled = true;
@@ -467,7 +484,7 @@
       return;
     }
     const password = $('regPassword').value;
-    submitBtn.disabled = true; submitBtn.textContent = 'Criando conta...';
+    submitBtn.disabled = true; submitBtn.textContent = 'Enviando o código...';
     try {
       const res = await api('/api/auth/register', { method: 'POST', body: JSON.stringify({ name: $('regName').value.trim(), email: emailVal, password, owner_is_barber: true }) });
       $('registerForm').reset();
@@ -477,7 +494,7 @@
       showToast('Conta criada! Agora complete os dados da barbearia.');
     } catch (err) {
       setText('registerErrorBox', err.message || 'Não foi possível concluir o cadastro.');
-    } finally { submitBtn.disabled = false; submitBtn.textContent = 'Criar conta'; }
+    } finally { submitBtn.disabled = false; submitBtn.textContent = 'Continuar e verificar e-mail'; }
   });
   $('btnLogout').addEventListener('click', async () => {
     await api('/api/auth/logout', { method: 'POST' }).catch(() => {});
@@ -6842,12 +6859,12 @@
       $('profErrorBox')?.classList.add('hidden');
       if ($('profileModalTitle')) {
         $('profileModalTitle').textContent = isOnboarding
-          ? '🎉 Bem-vindo! Complete seu Perfil e os Dados da Barbearia'
+          ? 'Finalizar cadastro'
           : '👤 Perfil do Gerente & Barbearia';
       }
       if ($('profileModalSub')) {
         $('profileModalSub').textContent = isOnboarding
-          ? 'Você já está logado! Preencha os dados abaixo para liberar o painel completo (seu progresso é pré-salvo automaticamente).'
+          ? 'Passo 3 de 3. Seu e-mail já está confirmado e o aplicativo já é seu. Faltam só estes dados; o resto você completa depois, em Perfil.'
           : 'Gerencie seus dados pessoais, verificação de e-mail, código único, Pix e dados da barbearia.';
       }
       // Pre-populate email & badge immediately from state.user so it NEVER gets stuck on "Verificando..."
@@ -6882,13 +6899,16 @@
         }
         $('btnProfSendVerifyEmail')?.classList.toggle('hidden', Boolean(p.email_verified));
         $('btnProfEmailMyCode')?.classList.toggle('hidden', !p.code_reveal_locked);
-        // On first-time onboarding / Google sign-in, show the user's unique access code immediately so they never get locked out!
-        if (p.shop_access_code && (isOnboarding || !p.onboarding_completed || p.google_linked)) {
-          const codeBox = $('profUniqueCodeValue');
-          const revealBox = $('profUniqueCodeRevealed');
-          if (codeBox) codeBox.textContent = p.shop_access_code;
-          if (revealBox) revealBox.classList.remove('hidden');
-        }
+        // While the sign-up is being finished the code is shown ready; later it needs the password.
+        const fresh = profOnboardingRequired && Boolean(p.shop_access_code);
+        $('profCodeFresh')?.classList.toggle('hidden', !fresh);
+        $('profCodeLocked')?.classList.toggle('hidden', fresh);
+        if ($('profCodeFreshValue')) $('profCodeFreshValue').textContent = fresh ? p.shop_access_code : '';
+        $('profNewPwdWrap')?.classList.toggle('hidden', p.has_password !== false);
+        if ($('profNewPwd')) $('profNewPwd').value = '';
+        // Only the essential fields appear in the sign-up; the others stay in the profile.
+        ['profCpf', 'profBirthDate', 'profMapsUrl', 'profExtraPix', 'profBankInfo', 'profCardUrl', 'profWaGreeting'].forEach((id) => $(id)?.closest('label')?.classList.toggle('hidden', profOnboardingRequired));
+        if ($('btnProfReviewNext')) $('btnProfReviewNext').textContent = profOnboardingRequired ? 'Finalizar cadastro' : 'Revisar e Confirmar →';
         if ($('profName')) $('profName').value = d.name ?? p.name ?? '';
         if ($('profCpf')) $('profCpf').value = d.cpf ?? p.cpf ?? '';
         if ($('profBirthDate')) $('profBirthDate').value = d.birth_date ?? p.birth_date ?? '';
@@ -6927,6 +6947,7 @@
         $('profPixKey').value = $('profShopWa').value.trim();
       }
     });
+    $('btnCopyFreshCode')?.addEventListener('click', async () => { try { await navigator.clipboard.writeText($('profCodeFreshValue').textContent); showToast('Código copiado.'); } catch { showToast('Anote o código que aparece na tela.'); } });
     $('btnPixFromEmail')?.addEventListener('click', () => { $('profPhoneIsPix').checked = false; $('profPixKey').value = ($('profPrimaryEmail')?.textContent || '').trim(); $('profPixKey').dispatchEvent(new Event('input', { bubbles: true })); });
     $('btnProfPosition')?.addEventListener('click', () => {
       const msg = $('profPositionMsg');
@@ -7041,6 +7062,17 @@
         if (errBox) { errBox.textContent = `Revise os dados obrigatórios em vermelho: ${missing.join(', ')}.`; errBox.classList.remove('hidden'); }
         return;
       }
+      if (profOnboardingRequired) {
+        const needsPwd = !$('profNewPwdWrap').classList.contains('hidden') && $('profNewPwd').value.length < 6;
+        const noPhone = ($('profPhone')?.value || '').replace(/\D/g, '').length < 10;
+        if (needsPwd || noPhone) {
+          errBox.textContent = needsPwd ? 'Crie uma senha com pelo menos 6 letras ou números.' : 'Coloque seu telefone com DDD. Ele recupera sua conta se você perder o e-mail.';
+          errBox.classList.remove('hidden'); $(needsPwd ? 'profNewPwd' : 'profPhone').focus();
+          return;
+        }
+        $('btnProfFinalSave').click();
+        return;
+      }
       const lines = [
         `<strong>Nome:</strong> ${esc(nameVal)}`,
         `<strong>Barbearia:</strong> ${esc(shopVal)}`,
@@ -7083,6 +7115,7 @@
             bank_account_info: $('profBankInfo')?.value || '',
             card_checkout_url: $('profCardUrl')?.value || '',
             whatsapp_greeting_msg: $('profWaGreeting')?.value || '',
+            new_password: $('profNewPwd')?.value || undefined,
             in_directory: Boolean($('profInDirectory')?.checked),
             position: profPosition
           })
@@ -7096,6 +7129,8 @@
         await boot();
       } catch (err) {
         showToast(err.message || 'Erro ao salvar perfil.');
+        const errShown = $('profErrorBox'); if (errShown) { errShown.textContent = err.message; errShown.classList.remove('hidden'); }
+        $('profileReviewStep')?.classList.add('hidden'); $('profileEditStep')?.classList.remove('hidden');
       } finally {
         if (btn) { btn.disabled = false; btn.textContent = '✅ Confirmar e Salvar'; }
       }

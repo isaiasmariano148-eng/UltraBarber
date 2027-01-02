@@ -24,7 +24,7 @@ const { createCloudStore } = require('./cloud-store.cjs');
 const { verifySignature: verifyStripeSignature, createStripePlans } = require('./stripe-plans.cjs');
 const os = require('node:os');
 
-const APP_VERSION = '7.14.0';
+const APP_VERSION = '7.15.0';
 const OWNER_FULL_MODE = process.env.UB_OWNER_FULL === '1';
 const SERVER_FINGERPRINT = crypto
   .createHash('sha256')
@@ -720,6 +720,10 @@ ensureColumn('users', 'google_linked', 'INTEGER NOT NULL DEFAULT 0');
 ensureColumn('users', 'email_proved', 'INTEGER NOT NULL DEFAULT 0'); // 1 only when the person answered a message sent to the e-mail
 ensureColumn('users', 'email_verify_provider', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('users', 'email_verify_attempts', 'INTEGER NOT NULL DEFAULT 0');
+ensureColumn('users', 'has_password', 'INTEGER NOT NULL DEFAULT 1'); // 0 = came from Google and did not create one yet
+ensureColumn('users', 'lost_json', "TEXT NOT NULL DEFAULT '{}'"); // change of a lost e-mail waiting for its code
+ensureColumn('users', 'lost_fails', 'INTEGER NOT NULL DEFAULT 0');
+ensureColumn('users', 'lost_fail_day', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('shop_settings', 'lat', 'REAL');
 ensureColumn('shop_settings', 'lng', 'REAL');
 ensureColumn('shop_settings', 'geo_source', "TEXT NOT NULL DEFAULT ''"); // 'aparelho', or the address already looked up
@@ -1170,11 +1174,13 @@ function getSessionUser(req) {
     const parsed = verifySessionToken(token, 's1');
     if (!parsed || !parsed.u) return null;
     let uRow = db.prepare('SELECT id, email, name, shop_name, plan, password_hash FROM users WHERE id = ?').get(parsed.u);
-    if (uRow && parsed.e && String(uRow.email).toLowerCase() !== String(parsed.e).toLowerCase()) uRow = null;
+    const sameIdOtherEmail = Boolean(uRow && parsed.e && String(uRow.email).toLowerCase() !== String(parsed.e).toLowerCase());
+    if (sameIdOtherEmail) uRow = null;
     if (!uRow && parsed.e) {
       uRow = db.prepare('SELECT id, email, name, shop_name, plan, password_hash FROM users WHERE lower(email) = ?').get(String(parsed.e).toLowerCase());
     }
     if (uRow && parsed.h !== passwordMark(uRow.password_hash)) return null; // the password changed after this session
+    if (!uRow && sameIdOtherEmail) return null; // the account changed its e-mail: this session is over, and no empty account is created
     if (!uRow && parsed.e) {
       // Auto-rehydrate user row on cold Vercel lambda from HMAC-verified session token (zero 401 Auth required!)
       try {
@@ -2154,7 +2160,7 @@ async function handleRequest(req, res) {
         return sendJson(res, 401, { error: 'Código incorreto ou expirado. Confira o código no seu e-mail (e na caixa de Spam) e tente novamente.' });
       }
       const ts = nowIso();
-      db.prepare('UPDATE users SET password_hash = ?, email_proved = 1 WHERE id = ?').run(hashSecret(newPassword), tokenRow.uid);
+      db.prepare('UPDATE users SET password_hash = ?, email_proved = 1, has_password = 1 WHERE id = ?').run(hashSecret(newPassword), tokenRow.uid);
       db.prepare('DELETE FROM trusted_devices WHERE uid = ?').run(tokenRow.uid);
       db.prepare('UPDATE password_reset_tokens SET used_at = ? WHERE id = ?').run(ts, tokenRow.id);
       db.prepare('DELETE FROM sessions WHERE uid = ? AND partner_id IS NULL').run(tokenRow.uid);
@@ -3217,6 +3223,53 @@ async function handleRequest(req, res) {
         { 'Set-Cookie': [createOwnerSession(userRow.id, req, null), ...trustDevice(userRow.id, req)] });
     }
 
+    // The person lost the main e-mail: registered phone + access code allow a new e-mail, which is then proved by a code.
+    if (pathname === '/api/auth/lost-email' && method === 'POST') {
+      if (!checkAuthRateLimit(getClientIp(req))) return sendJson(res, 429, { error: 'Muitas tentativas. Aguarde alguns minutos.' });
+      const body = await readJsonBody(req);
+      const plain = (v) => String(v || '').replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, '');
+      const phone = plain(body.phone); const access = plain(body.access_code);
+      const newEmail = cleanStr(body.new_email, 120).trim().toLowerCase();
+      if (phone.length < 10 || access.length < 4) return sendJson(res, 400, { error: 'Digite o telefone cadastrado, com DDD, e o seu código de acesso.' });
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(newEmail)) return sendJson(res, 400, { error: 'Confira o novo e-mail. Ele parece incompleto.' });
+      const today = nowIso().slice(0, 10);
+      const near = db.prepare('SELECT u.*, s.shop_access_code, s.owner_whatsapp, s.shop_name AS shop FROM users u JOIN shop_settings s ON s.uid = u.id').all()
+        .filter((u) => [u.phone, u.recovery_phone, u.owner_whatsapp].some((p) => plain(p) === phone));
+      // Five mistakes a day for each account. Old four-digit codes are easier to guess, so those wait for a normal sign-in.
+      const open = near.filter((u) => u.lost_fails < 5 || (plain(u.shop_access_code).length >= 6 && u.lost_fail_day !== today));
+      if (near.length && !open.length) return sendJson(res, 429, { error: 'Muitos erros nesta conta. Tente de novo amanhã.' });
+      const owner = open.find((u) => plain(u.shop_access_code) === access);
+      if (!owner) {
+        for (const u of open) db.prepare('UPDATE users SET lost_fails = ?, lost_fail_day = ? WHERE id = ?').run(u.lost_fail_day === today || plain(u.shop_access_code).length < 6 ? u.lost_fails + 1 : 1, today, u.id);
+        return sendJson(res, 401, { error: 'Telefone ou código de acesso incorreto.' });
+      }
+      if (db.prepare('SELECT 1 FROM users WHERE lower(email) = ? AND id <> ?').get(newEmail, owner.id)) return sendJson(res, 409, { error: 'Este e-mail já tem outra conta. Use um diferente.' });
+      let lost = {}; try { lost = JSON.parse(owner.lost_json || '{}'); } catch {}
+      if (!body.code) {
+        const left = codeWaitLeft(lost.sent_at);
+        if (left > 0) return sendJson(res, 429, { error: `Já enviamos. Aguarde ${left} segundos para pedir de novo.`, wait_seconds: left });
+        const code = String(crypto.randomInt(100000, 1000000));
+        if (!canSendCodes() || !(await sendClientCode(newEmail, owner.name, code))) return sendJson(res, 503, { error: 'Não conseguimos enviar o código agora. Tente de novo em alguns minutos.' });
+        db.prepare('UPDATE users SET lost_json = ? WHERE id = ?').run(JSON.stringify({ email: newEmail, hash: hashSecret(code), sent_at: nowIso(), tries: 0 }), owner.id);
+        return sendJson(res, 200, { ok: true, sent: true, message: `Enviamos um código para ${newEmail}.` });
+      }
+      const password = String(body.new_password || '');
+      if (password.length < 6) return sendJson(res, 400, { error: 'Crie uma senha com pelo menos 6 letras ou números.' });
+      if (lost.email !== newEmail || !lost.hash || lost.tries >= 5 || Date.now() - new Date(lost.sent_at || 0).getTime() > CODE_TTL_MS) return sendJson(res, 410, { error: 'O código venceu. Peça outro.', expired: true });
+      if (!verifySecret(String(body.code).replace(/\D/g, ''), lost.hash)) {
+        db.prepare('UPDATE users SET lost_json = ? WHERE id = ?').run(JSON.stringify({ ...lost, tries: lost.tries + 1 }), owner.id);
+        return sendJson(res, 401, { error: 'Código incorreto. Confira o e-mail mais recente.' });
+      }
+      db.prepare("UPDATE users SET email = ?, email_verified = 1, email_proved = 1, google_linked = 0, has_password = 1, password_hash = ?, lost_json = '{}', lost_fails = 0 WHERE id = ?").run(newEmail, hashSecret(password), owner.id);
+      db.prepare('DELETE FROM sessions WHERE uid = ?').run(owner.id);
+      db.prepare('DELETE FROM trusted_devices WHERE uid = ?').run(owner.id);
+      logAudit(owner.id, owner.name || newEmail, 'OWNER_EMAIL_RECOVERED', 'user', owner.id, 'E-mail principal trocado com telefone e código de acesso');
+      // The old address and the recovery address are told, in case it was not the owner.
+      const notice = mailCard('O e-mail da sua conta foi trocado', `O acesso da <strong>${escapeHtml(owner.shop || 'sua barbearia')}</strong> agora usa outro e-mail.`, '', 'A troca foi feita com o telefone cadastrado e o código de acesso. Se não foi você, procure o suporte agora.');
+      await Promise.all([...new Set([owner.email, owner.recovery_email])].filter((m) => m && m !== newEmail).map((m) => deliverBrandedEmail(m, 'UltraBarber — o e-mail da sua conta foi trocado', notice)));
+      return sendJson(res, 200, { ok: true, message: 'Pronto! Conta recuperada.' }, { 'Set-Cookie': [createOwnerSession(owner.id, req, null), ...trustDevice(owner.id, req)] });
+    }
+
     // New device: e-mail and password were right, and the person asks for the code again.
     if (pathname === '/api/auth/send-access-code' && method === 'POST') {
       if (!checkAuthRateLimit(getClientIp(req))) return sendJson(res, 429, { error: 'Aguarde alguns instantes.' });
@@ -3405,10 +3458,10 @@ async function handleRequest(req, res) {
       if (user) {
         if (Number(user.google_linked) !== 1 && Number(user.email_proved) !== 1) {
           // Nobody had proved this e-mail before. Google proves it now, so a password set by someone else stops working.
-          db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashSecret(crypto.randomBytes(18).toString('hex')), user.id);
+          db.prepare('UPDATE users SET password_hash = ?, has_password = 0 WHERE id = ?').run(hashSecret(crypto.randomBytes(18).toString('hex')), user.id);
           db.prepare('DELETE FROM sessions WHERE uid = ?').run(user.id);
         }
-        db.prepare('UPDATE users SET email_verified = 1, google_linked = 1 WHERE id = ?').run(user.id);
+        db.prepare('UPDATE users SET email_verified = 1, email_proved = 1, google_linked = 1 WHERE id = ?').run(user.id);
         ensureLicenseRow(user.id, user.plan);
         res.writeHead(302, {
           Location: Number(user.onboarding_completed) === 0 ? '/?twa=1&welcome=1' : '/?twa=1',
@@ -3423,7 +3476,7 @@ async function handleRequest(req, res) {
       // New Google user -> create account immediately & open DIRECTLY inside the app into the blurred Profile Onboarding Modal!
       const ts = nowIso();
       const randomPwd = crypto.randomBytes(18).toString('hex');
-      const info = db.prepare('INSERT INTO users (email, name, shop_name, password_hash, plan, email_verified, google_linked, onboarding_completed, created_at) VALUES (?, ?, ?, ?, ?, 1, 1, 0, ?)')
+      const info = db.prepare('INSERT INTO users (email, name, shop_name, password_hash, plan, email_verified, email_proved, google_linked, has_password, onboarding_completed, created_at) VALUES (?, ?, ?, ?, ?, 1, 1, 1, 0, 0, ?)')
         .run(email, name, '', hashSecret(randomPwd), 'free', ts);
       const uid = Number(info.lastInsertRowid);
       seedStarterData(uid, name, 'Minha Barbearia', true);
@@ -4215,7 +4268,7 @@ async function handleRequest(req, res) {
 
       // --- PROFILE & ONBOARDING API (Personal + Barbershop + Plan-Tiered Pix Keys + Email Verification) ---
       if (pathname === '/api/profile' && method === 'GET') {
-        const uRow = db.prepare('SELECT id, email, name, shop_name, plan, email_verified, google_linked, onboarding_completed, recovery_email, phone, recovery_phone, cpf, birth_date, onboarding_draft_json, code_reveal_locked FROM users WHERE id = ?').get(uid) || {};
+        const uRow = db.prepare('SELECT id, email, name, shop_name, plan, email_verified, google_linked, has_password, onboarding_completed, recovery_email, phone, recovery_phone, cpf, birth_date, onboarding_draft_json, code_reveal_locked FROM users WHERE id = ?').get(uid) || {};
         const sRow = db.prepare('SELECT shop_name, shop_access_code, address, maps_url, in_directory, geo_source, owner_whatsapp, phone, phone_is_pix, pix_key, extra_pix_keys_json, bank_account_info, card_checkout_url, whatsapp_greeting_msg, public_slug FROM shop_settings WHERE uid = ?').get(uid) || {};
         const planKey = String(uRow.plan || 'free').toLowerCase();
         const maxPix = planKey.includes('enterprise') || planKey.includes('master') ? 5 : (planKey.includes('pro') ? 3 : (planKey.includes('plus') ? 2 : 1));
@@ -4223,7 +4276,8 @@ async function handleRequest(req, res) {
         try { extraPix = JSON.parse(sRow.extra_pix_keys_json || '[]'); } catch {}
         let draft = {};
         try { draft = JSON.parse(uRow.onboarding_draft_json || '{}'); } catch {}
-        const showInitialCode = Number(uRow.onboarding_completed) !== 1 || Number(uRow.google_linked) === 1;
+        // Shown by itself only while the sign-up is being finished, and only to the owner.
+        const showInitialCode = Number(uRow.onboarding_completed) !== 1 && (!user.role || user.role === 'dono');
         return sendJson(res, 200, {
           ok: true,
           profile: {
@@ -4231,6 +4285,7 @@ async function handleRequest(req, res) {
             email: uRow.email || '',
             email_verified: Number(uRow.email_verified) === 1,
             google_linked: Number(uRow.google_linked) === 1,
+            has_password: Number(uRow.has_password) !== 0,
             onboarding_completed: Number(uRow.onboarding_completed) === 1,
             shop_access_code: showInitialCode ? (sRow.shop_access_code || '') : '',
             recovery_email: uRow.recovery_email || '',
@@ -4268,7 +4323,7 @@ async function handleRequest(req, res) {
 
       if (pathname === '/api/profile' && method === 'PUT') {
         const body = await readJsonBody(req);
-        const uRow = db.prepare('SELECT plan, name, google_linked FROM users WHERE id = ?').get(uid) || {};
+        const uRow = db.prepare('SELECT plan, name, google_linked, has_password, onboarding_completed, password_hash FROM users WHERE id = ?').get(uid) || {};
         const name = cleanStr(body.name || uRow.name || '', 80);
         const shopName = cleanStr(body.shop_name || '', 100);
         const phone = cleanStr(body.phone || '', 30);
@@ -4293,8 +4348,13 @@ async function handleRequest(req, res) {
         if (recoveryEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(recoveryEmail)) {
           return sendJson(res, 400, { error: 'O e-mail de recuperação informado é inválido.' });
         }
-        if (body.new_password && String(body.new_password).length >= 6) {
-          db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashSecret(String(body.new_password)), uid);
+        const newPassword = String(body.new_password || '');
+        if (Number(uRow.has_password) === 0 && Number(uRow.onboarding_completed) !== 1 && newPassword.length < 6) return sendJson(res, 400, { error: 'Crie uma senha com pelo menos 6 letras ou números.', needs_password: true });
+        if (newPassword) {
+          if (newPassword.length < 6) return sendJson(res, 400, { error: 'A senha precisa ter pelo menos 6 letras ou números.' });
+          // Who already has a password proves it before changing.
+          if (Number(uRow.has_password) !== 0 && !verifySecret(String(body.current_password || ''), uRow.password_hash)) return sendJson(res, 403, { error: 'Para trocar a senha, digite a senha atual.' });
+          db.prepare('UPDATE users SET password_hash = ?, has_password = 1 WHERE id = ?').run(hashSecret(newPassword), uid);
         }
         db.prepare("UPDATE users SET name = ?, shop_name = ?, phone = ?, recovery_email = ?, recovery_phone = ?, cpf = ?, birth_date = ?, onboarding_completed = 1, onboarding_draft_json = '{}' WHERE id = ?")
           .run(name, shopName, phone, recoveryEmail, recoveryPhone, cpf, birthDate, uid);
@@ -4308,7 +4368,8 @@ async function handleRequest(req, res) {
         if (body.in_directory !== undefined) db.prepare('UPDATE shop_settings SET in_directory = ? WHERE uid = ?').run(body.in_directory ? 1 : 0, uid);
         const pos = body.position && typeof body.position === 'object' ? body.position : null;
         if (pos && finder.validPoint(Number(pos.lat), Number(pos.lng))) db.prepare("UPDATE shop_settings SET lat = ?, lng = ?, geo_source = 'aparelho' WHERE uid = ?").run(Number(pos.lat), Number(pos.lng), uid);
-        return sendJson(res, 200, { ok: true, message: '✅ Perfil e dados da barbearia salvos com sucesso!' });
+        // A new password closes the other sessions; this one continues.
+        return sendJson(res, 200, { ok: true, message: '✅ Perfil e dados da barbearia salvos com sucesso!' }, newPassword ? { 'Set-Cookie': createOwnerSession(uid, req, user.partner_id || null) } : {});
       }
 
       if (pathname === '/api/profile/email-my-code' && method === 'POST') {

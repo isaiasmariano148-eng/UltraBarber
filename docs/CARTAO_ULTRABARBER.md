@@ -32,6 +32,15 @@
 | Depois de sair, busca lenta trocava a tela | resposta atrasada | ignorar resposta velha (state.turn) |
 | Código sozinho abria conta já confirmada | faltava conferir | recusa com 409 |
 
+| Sessão antiga criava conta vazia com o e-mail velho depois da troca | reconstrução automática da conta | sessão termina se a conta mudou de e-mail |
+| "Digite sua senha / Ver" parecia pedir a senha de novo no cadastro | caixa do código aparecia trancada | código já visível no cadastro; senha só para ver depois |
+
+## Ordem do cadastro (não inverter)
+1. Nome, e-mail e senha -> "Continuar e verificar e-mail". 2. Código que chegou no e-mail -> abre o aplicativo. 3. "Finalizar cadastro": telefone e nome da barbearia; o código de acesso aparece para guardar.
+Google: o Google já confirma o e-mail, vai direto ao passo 3, onde cria a senha.
+Perdeu o e-mail: "Perdi meu e-mail" = telefone cadastrado + código de acesso + código no novo e-mail + senha nova. Os e-mails antigos são avisados. 5 erros por dia.
+O e-mail principal não é editável no Perfil (a rota /api/profile/change-email continua no servidor, sem botão).
+
 ## Limites conhecidos
 - Sem o e-mail configurado, o cadastro entra sem código e o envio por e-mail avisa que está desligado.
 - Conferir telefone por SMS é pago: não usar. Google Maps dentro do app exige cartão: usamos OpenStreetMap e um botão para o Google Maps.

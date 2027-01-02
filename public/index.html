@@ -4,11 +4,11 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#d4a64a">
-  <title>UltraBarber v7.14.0 — Gestão Profissional de Barbearia</title>
+  <title>UltraBarber v7.15.0 — Gestão Profissional de Barbearia</title>
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" type="image/png" href="/icon-192.png">
   <link rel="apple-touch-icon" href="/icon-192.png">
-  <link rel="stylesheet" href="/style.css?v=7140">
+  <link rel="stylesheet" href="/style.css?v=7150">
 </head>
 <body data-theme="barber-gold" class="is-auth-screen">
   <!-- Subtle License / Auto-Update Banner -->
@@ -65,7 +65,7 @@
           </span>
           <span id="ubPlanBadge" class="ub-plan-badge is-free">FREE</span>
         </div>
-        <div id="shopSubtitle" class="brand-sub" title="Atualização automática ativa em tempo real">v7.14.0 · Atualização automática</div>
+        <div id="shopSubtitle" class="brand-sub" title="Atualização automática ativa em tempo real">v7.15.0 · Atualização automática</div>
       </div>
     </div>
 
@@ -173,6 +173,7 @@
             <input id="recoverSecValue" type="password" placeholder="Digite sua senha atual">
           </label>
           <div id="recoverErrorBox" class="hidden" style="background:rgba(239,68,68,0.18);border:1px solid #ef4444;color:#fca5a5;border-radius:10px;padding:10px 12px;font-size:0.84rem;font-weight:600;margin-bottom:10px;"></div>
+          <button type="button" id="btnLostEmail" class="link-btn" style="margin-bottom:10px;">Perdi meu e-mail</button>
           <div style="display:flex;gap:8px;">
             <button class="btn btn-primary" type="submit" style="flex:1;">Enviar código</button>
             <button id="btnCancelRecover" class="btn" type="button">← Voltar</button>
@@ -215,6 +216,7 @@
       </form>
 
       <form id="registerForm" class="hidden">
+        <div class="muted" style="text-align:center;font-size:0.78rem;margin-bottom:8px;">Passo 1 de 3</div>
         <div id="googleSignupBanner" class="hidden auth-ok"><span>Conta Google confirmada! Complete seu cadastro abaixo.</span>
           <button type="button" id="btnCloseGoogleBanner" class="btn btn-sm btn-ghost" style="padding:2px 6px;line-height:1;">✕</button>
         </div>
@@ -222,7 +224,7 @@
         <div class="sso-divider"><span>ou com e-mail</span></div>
         <input id="regShop" type="hidden" value="">
         <input id="regOwnerIsBarber" type="checkbox" checked class="hidden">
-        <label class="field" style="margin-bottom:10px;">Seu nome
+        <label class="field" style="margin-bottom:10px;">Nome completo (seu nome)
           <input id="regName" type="text" required maxlength="80" autocomplete="name" placeholder="Nome e sobrenome">
         </label>
         <label class="field" style="margin-bottom:10px;">E-mail
@@ -236,10 +238,37 @@
           </div>
         </label>
         <div id="registerErrorBox" class="hidden auth-error" role="alert"></div>
-        <button class="btn btn-primary" type="submit" style="width:100%;">Criar conta</button>
+        <button class="btn btn-primary" type="submit" style="width:100%;">Continuar e verificar e-mail</button>
+      </form>
+
+      <form id="lostEmailForm" class="hidden" autocomplete="off">
+        <h3 style="margin:0 0 6px;">Perdi meu e-mail</h3>
+        <p style="margin:0 0 10px;font-size:0.88rem;">Com o telefone cadastrado e o seu código de acesso, você coloca um e-mail novo e não perde nada.</p>
+        <label class="field" style="margin-bottom:10px;">Telefone cadastrado, com DDD
+          <input id="lostPhone" type="tel" required autocomplete="tel" placeholder="(32) 99999-8888">
+        </label>
+        <label class="field" style="margin-bottom:10px;">Código de acesso
+          <input id="lostAccess" type="text" required placeholder="Ex.: UB-482913" style="text-transform:uppercase;font-family:monospace;">
+        </label>
+        <label class="field" style="margin-bottom:10px;">Novo e-mail
+          <input id="lostMail" type="email" required autocomplete="email" placeholder="nome@gmail.com">
+        </label>
+        <div id="lostStep" class="hidden">
+          <label class="field" style="margin-bottom:10px;">Código que chegou no novo e-mail
+            <input id="lostCode" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="000000">
+          </label>
+          <label class="field" style="margin-bottom:10px;">Crie uma senha nova
+            <input id="lostPwd" type="password" minlength="6" autocomplete="new-password" placeholder="No mínimo 6 letras ou números">
+          </label>
+        </div>
+        <div id="lostErr" class="hidden auth-error" role="alert"></div>
+        <button id="btnLostGo" class="btn btn-primary" type="submit" style="width:100%;">Enviar código para o novo e-mail</button>
+        <button type="button" id="btnLostAgain" class="btn btn-sm hidden" style="width:100%;margin-top:8px;">Não chegou? Reenviar código</button>
+        <div style="display:flex;justify-content:center;margin-top:10px;"><button type="button" id="btnLostBack" class="link-btn">Voltar</button></div>
       </form>
 
       <form id="registerSuccessBox" class="hidden" autocomplete="off">
+        <div class="muted" style="text-align:center;font-size:0.78rem;">Passo 2 de 3</div>
         <h3 style="margin:0 0 6px;text-align:center;">Verifique seu e-mail</h3>
         <p style="margin:0 0 12px;text-align:center;font-size:0.9rem;">Enviamos um código para <strong id="codeEmail" style="word-break:break-all;"></strong>. Digite aqui:</p>
         <input id="regVerifyCodeInput" type="text" inputmode="numeric" maxlength="12" autocomplete="one-time-code" aria-label="Código recebido no e-mail" placeholder="000000" style="width:100%;text-align:center;font-family:monospace;font-size:1.7rem;font-weight:800;letter-spacing:0.25em;padding:12px;margin-bottom:10px;">
@@ -2121,23 +2150,18 @@
             </div>
             <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;">
               <button type="button" id="btnProfSendVerifyEmail" class="btn btn-sm btn-primary hidden">Verificar e-mail agora</button>
-              <button type="button" id="btnProfToggleChangeEmail" class="btn btn-sm">Alterar e-mail</button>
             </div>
-            <div id="profChangeEmailBox" class="hidden" style="margin-top:8px;padding-top:8px;border-top:1px solid rgba(148,163,184,0.2);">
-              <input id="profNewEmailInput" type="email" placeholder="Novo e-mail" style="width:100%;margin-bottom:6px;">
-              <input id="profChangeEmailPwd" type="password" placeholder="Sua senha atual" style="width:100%;margin-bottom:6px;">
-              <input id="profChangeEmailCode" type="text" placeholder="Seu Código Único (ex: UB-4829)" style="width:100%;margin-bottom:6px;text-transform:uppercase;font-family:monospace;">
-              <button type="button" id="btnProfConfirmChangeEmail" class="btn btn-sm btn-primary" style="width:100%;">Salvar novo e-mail</button>
-            </div>
+            <div class="muted" style="font-size:0.75rem;margin-top:6px;">É com ele que você entra. Se um dia perder esse e-mail, use "Perdi meu e-mail" na tela de entrada.</div>
           </div>
 
           <div style="padding:11px 12px;border-radius:12px;background:rgba(16,185,129,0.09);border:1px solid rgba(16,185,129,0.35);">
             <div style="font-size:0.78rem;color:#6ee7b7;font-weight:700;margin-bottom:4px;">🔑 Meu Código Único de Acesso</div>
+            <div id="profCodeFresh" class="hidden"><div id="profCodeFreshValue" style="font-family:monospace;font-size:1.35rem;font-weight:900;letter-spacing:3px;color:#34d399;margin:4px 0;"></div><div style="font-size:0.78rem;">Guarde este código. Ele é pedido em aparelho novo e recupera sua conta se você perder o e-mail.</div><button type="button" id="btnCopyFreshCode" class="btn btn-sm" style="margin-top:6px;">Copiar código</button></div>
             <div id="profCodeLocked">
               <div style="font-family:monospace;letter-spacing:3px;color:#94a3b8;margin-bottom:4px;">•••••••</div>
               <div style="display:flex;gap:6px;align-items:center;">
-                <input id="profRevealCodePwd" type="password" placeholder="Digite sua senha" style="flex:1;">
-                <button type="button" id="btnProfRevealCode" class="btn btn-sm btn-primary">👁 Ver</button>
+                <input id="profRevealCodePwd" type="password" placeholder="Sua senha, para ver o código" aria-label="Sua senha, para ver o código" style="flex:1;">
+                <button type="button" id="btnProfRevealCode" class="btn btn-sm btn-primary">Ver código</button>
               </div>
               <div id="profRevealCodeErr" class="hidden" style="color:#fca5a5;font-size:0.75rem;font-weight:600;margin-top:5px;"></div>
               <button type="button" id="btnProfEmailMyCode" class="btn btn-sm hidden" style="width:100%;margin-top:6px;border-color:rgba(250,204,21,0.5);color:#fde68a;">📧 Enviar código para meu e-mail</button>
@@ -2154,6 +2178,12 @@
         </div>
 
         <form id="profileForm">
+          <label id="profNewPwdWrap" class="field hidden" style="margin-bottom:12px;">Crie sua senha (6 letras ou números, no mínimo) *
+            <div class="pwd-wrap">
+              <input id="profNewPwd" type="password" minlength="6" autocomplete="new-password" placeholder="Para entrar também sem o Google">
+              <button type="button" class="pwd-eye-btn" data-toggle-pwd="profNewPwd" aria-label="Visualizar senha" title="Mostrar/Ocultar senha"></button>
+            </div>
+          </label>
           <h3 style="margin:0 0 8px;color:var(--gold);font-size:0.95rem;">1. Dados Pessoais (Gerente)</h3>
           <div class="form-row">
             <label class="field">Nome Completo *
@@ -2167,7 +2197,7 @@
             </label>
           </div>
           <div class="form-row">
-            <label class="field">Telefone Pessoal (com DDD/DDI)
+            <label class="field">Telefone, com DDD *
               <input id="profPhone" type="tel" placeholder="+55 32 99999-8888">
             </label>
             <label class="field">2º Telefone de Recuperação
@@ -2440,9 +2470,9 @@
     <span id="floatingUndoCount" class="ub-undo-count">0</span>
   </button>
 
-  <script src="/i18n-auto.js?v=7140"></script>
-  <script src="/app.js?v=7140"></script>
-  <script src="/client-page-editor.js?v=7140"></script>
-  <script src="/v34-upgrades.js?v=7140"></script>
+  <script src="/i18n-auto.js?v=7150"></script>
+  <script src="/app.js?v=7150"></script>
+  <script src="/client-page-editor.js?v=7150"></script>
+  <script src="/v34-upgrades.js?v=7150"></script>
 </body>
 </html>

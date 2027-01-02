@@ -1,8 +1,9 @@
 'use strict';
+const PORTA = String(20000 + (process.pid % 12000)); // porta propria: dois testes ao mesmo tempo nao se misturam
 // A client only sees and changes bookings made from their own account or device.
 const assert = require('node:assert/strict'); const { spawn } = require('node:child_process'); const path = require('node:path'); const fs = require('node:fs'); const os = require('node:os');
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ubcli-')); const B = 'http://127.0.0.1:18933';
-const kid = spawn(process.execPath, [path.join(__dirname, 'server.cjs')], { stdio: 'ignore', env: { ...process.env, PORT: '18933', HOST: '127.0.0.1', VERCEL: '', UB_DB_PATH: path.join(tmp, 'a.sqlite'), UB_DISABLE_RATE_LIMIT: '1', UB_VAULT_SECRET: '', RESEND_API_KEY: '', UB_CLOUD_URL: 'http://127.0.0.1:9', GOOGLE_CLIENT_ID: 'x', GOOGLE_CLIENT_SECRET: 'y' } });
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ubcli-')); const B = `http://127.0.0.1:${PORTA}`;
+const kid = spawn(process.execPath, [path.join(__dirname, 'server.cjs')], { stdio: 'ignore', env: { ...process.env, PORT: PORTA, HOST: '127.0.0.1', VERCEL: '', UB_DB_PATH: path.join(tmp, 'a.sqlite'), UB_DISABLE_RATE_LIMIT: '1', UB_VAULT_SECRET: '', RESEND_API_KEY: '', UB_CLOUD_URL: 'http://127.0.0.1:9', GOOGLE_CLIENT_ID: 'x', GOOGLE_CLIENT_SECRET: 'y' } });
 function person() {
   const H = { 'Content-Type': 'application/json' };
   return async (m, u, b) => {

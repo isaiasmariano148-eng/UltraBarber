@@ -1,5 +1,5 @@
 'use strict';
-const CACHE_NAME = 'ultrabarber-shell-v7.13.0';
+const CACHE_NAME = 'ultrabarber-shell-v7.14.0';
 const SHELL_ASSETS = [
   '/',
   '/index.html',
@@ -9,6 +9,7 @@ const SHELL_ASSETS = [
   '/barber.js',
   '/buscar',
   '/buscar.js',
+  '/buscar-lang.js',
   '/agendar.css',
   '/manifest.webmanifest',
   '/icon-192.png',

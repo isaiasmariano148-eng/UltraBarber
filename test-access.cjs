@@ -99,11 +99,27 @@ const codeTo = (to) => lastTo(to).match(/monospace;">([^<]+)</)[1];
   const b2 = await book(f, '11:00', '32977776666'); assert.ok(b2.ok, JSON.stringify(b2)); const mineAll = await f('/api/public/client/bookings'); assert.equal(mineAll.bookings.length, 1); assert.equal(mineAll.bookings[0].shop_name, 'Barbearia Um');
   assert.equal((await person(B)('/api/public/client/bookings')).status, 401);
   assert.equal((await f('/api/public/client/profile', { name: 'Bia', avatar: 'javascript:alert(1)' }, 'PUT')).status, 400);
-  for (const u of ['/buscar', '/buscar.js', '/buscar.webmanifest']) assert.equal((await fetch(B + u)).status, 200, u);
+  for (const u of ['/buscar', '/buscar.js', '/buscar-lang.js', '/buscar.webmanifest']) assert.equal((await fetch(B + u)).status, 200, u);
   // --- client forgot the password (a new database used to miss a column here)
   assert.equal((await f('/api/public/client/recover/request', { email: fm })).ok, true); const rc = lastTo(fm).match(/>(\d{6})</)[1];
   assert.equal((await f('/api/public/client/recover/confirm', { email: fm, code: '000000', new_password: 'Nova2027!' })).status, 400);
   assert.equal((await f('/api/public/client/recover/confirm', { email: fm, code: rc, new_password: 'Nova2027!' })).ok, true); assert.equal((await person(B)('/api/public/client/login', { email: fm, password: 'Nova2027!' })).ok, true);
+  // --- places added by people
+  const g2 = person(B); await g2('/api/public/client/register', { ...reg, email: 'g2@exemplo.test' }); await g2('/api/public/client/verify', { email: 'g2@exemplo.test', code: codeTo('g2@exemplo.test'), password: reg.password });
+  const px = 'data:image/png;base64,iVBORw0KGgo='; const pl = { name: 'Barba Nova', phone: '(32) 97777-1234', address: 'Rua Z, 3, Juiz de Fora', photo: px };
+  assert.equal((await person(B)('/api/public/places', pl)).status, 401); assert.equal((await f('/api/public/places', { ...pl, phone: '123' })).status, 400); assert.equal((await f('/api/public/places', { ...pl, phone: '+55 32 99999-0001' })).status, 409, 'shop already in the system');
+  const np = await f('/api/public/places', pl); assert.equal(np.status, 201, JSON.stringify(np)); assert.equal(np.whatsapp, '5532977771234'); assert.equal((await f('/api/public/places', pl)).status, 409);
+  const near = async (p) => (await p('/api/public/finder?lat=-21.761&lng=-43.351')).others.find((x) => x.added); let seen = await near(g2); assert.equal(seen.confirmed, false); assert.equal(seen.photo, '', 'photo waits'); assert.equal(seen.token, undefined, 'link stays with who added'); assert.equal((await near(f)).token, np.token);
+  const z = person(B); assert.equal((await z('/api/public/places/claim?token=' + 'a'.repeat(36))).status, 404); assert.equal((await z('/api/public/places/claim?token=' + np.token)).name, 'Barba Nova');
+  assert.equal((await z('/api/public/places/claim', { token: np.token, code: '000000' })).status, 410); assert.equal((await z('/api/public/places/claim', { token: np.token, email: 'nova@exemplo.test' })).sent, true); assert.equal((await z('/api/public/places/claim', { token: np.token, email: 'nova@exemplo.test' })).status, 429);
+  assert.equal((await z('/api/public/places/claim', { token: np.token, code: '000000' })).status, 401); assert.equal((await z('/api/public/places/claim', { token: np.token, code: codeTo('nova@exemplo.test') })).confirmed, true); assert.equal((await z('/api/public/places/claim', { token: np.token, email: 'x@exemplo.test' })).status, 409);
+  seen = await near(g2); assert.equal(seen.confirmed, true); assert.equal(seen.photo, px); assert.ok(!JSON.stringify(seen).includes('nova@'), 'shop e-mail stays private');
+  for (const [k, p] of [[1, f], [1, f], [1, g2]]) assert.equal((await p('/api/public/places/report', { id: np.id })).ok, true, k); assert.ok(await near(g2), 'same person counts once'); db.prepare("INSERT INTO place_reports (place_id, account_id, created_at) VALUES (?, 999, '')").run(np.id); assert.equal(await near(g2), undefined, 'three reports hide it');
+  // --- favourites, past visits and account removal
+  assert.equal((await f('/api/public/client/favorite', { uid: u1 })).ok, true); db.prepare("UPDATE appointments SET status = 'concluido' WHERE client_account_id IS NOT NULL").run(); let bk = await f('/api/public/client/bookings'); assert.equal(bk.favorites.length, 1); assert.equal(bk.past.length, 1); assert.equal(bk.bookings.length, 0);
+  assert.equal((await g2('/api/public/appointment/rate', { appointment_id: bk.past[0].id, rating: 1 })).status, 403); assert.equal((await f('/api/public/appointment/rate', { appointment_id: bk.past[0].id, rating: 4 })).ok, true); bk = await f('/api/public/client/bookings'); assert.equal(bk.past[0].client_rating, 4);
+  await f('/api/public/client/favorite', { uid: u1, on: false }); assert.equal((await f('/api/public/client/bookings')).favorites.length, 0);
+  assert.equal((await g2('/api/public/client/delete-account', { password: 'errada' })).status, 401); assert.equal((await g2('/api/public/client/delete-account', { password: reg.password })).ok, true); assert.equal((await g2('/api/public/client/me')).authenticated, false); assert.equal((await person(B)('/api/public/client/login', { email: 'g2@exemplo.test', password: reg.password })).status, 401);
   // --- mailbox down
   mailUp = false; assert.equal((await f('/api/public/client/register', { ...reg, email: 'x@exemplo.test' })).status, 503); mailUp = true;
   console.log('ACCESS_TEST_PASS');

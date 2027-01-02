@@ -1,6 +1,6 @@
 {
-  "name": "UltraBarber Busca — ache sua barbearia",
-  "short_name": "UB Busca",
+  "name": "UltraBarber Cliente — ache sua barbearia",
+  "short_name": "UltraBarber Cliente",
   "description": "Procure barbearias perto de você, marque horário e veja seus agendamentos.",
   "id": "/buscar",
   "start_url": "/buscar",

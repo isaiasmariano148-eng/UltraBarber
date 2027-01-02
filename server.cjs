@@ -24,7 +24,7 @@ const { createCloudStore } = require('./cloud-store.cjs');
 const { verifySignature: verifyStripeSignature, createStripePlans } = require('./stripe-plans.cjs');
 const os = require('node:os');
 
-const APP_VERSION = '7.13.0';
+const APP_VERSION = '7.14.0';
 const OWNER_FULL_MODE = process.env.UB_OWNER_FULL === '1';
 const SERVER_FINGERPRINT = crypto
   .createHash('sha256')
@@ -920,6 +920,34 @@ CREATE TABLE IF NOT EXISTS trusted_devices (
   created_at TEXT NOT NULL,
   FOREIGN KEY (uid) REFERENCES users(id) ON DELETE CASCADE
 );
+CREATE TABLE IF NOT EXISTS client_favorites (
+  account_id INTEGER NOT NULL,
+  uid INTEGER NOT NULL,
+  PRIMARY KEY (account_id, uid)
+);
+CREATE TABLE IF NOT EXISTS community_places (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  phone TEXT NOT NULL,
+  address TEXT NOT NULL,
+  lat REAL, lng REAL,
+  photo TEXT NOT NULL DEFAULT '',
+  added_by INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  claim_token TEXT NOT NULL,
+  claim_email TEXT NOT NULL DEFAULT '',
+  code_hash TEXT NOT NULL DEFAULT '',
+  code_sent_at TEXT NOT NULL DEFAULT '',
+  code_attempts INTEGER NOT NULL DEFAULT 0,
+  confirmed_at TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS place_reports (
+  place_id INTEGER NOT NULL,
+  account_id INTEGER NOT NULL,
+  reason TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (place_id, account_id)
+);
 CREATE TABLE IF NOT EXISTS client_access_sessions (
   token_hash TEXT PRIMARY KEY,
   uid INTEGER NOT NULL,
@@ -1791,7 +1819,7 @@ function serveStatic(req, res, urlPath) {
   }
   const ext = path.extname(fullPath).toLowerCase();
   securityHeaders(res, MIME[ext] || 'application/octet-stream');
-  if (rel === '/sw.js' || rel === '/index.html' || rel === '/barber.html' || rel === '/agendar.html' || rel === '/app.js' || rel === '/client-page-editor.js' || rel === '/v34-upgrades.js' || rel === '/barber.js' || rel === '/buscar.html' || rel === '/buscar.js' || rel === '/agendar.js' || rel === '/style.css' || rel === '/agendar.css') {
+  if (rel === '/sw.js' || rel === '/index.html' || rel === '/barber.html' || rel === '/agendar.html' || rel === '/app.js' || rel === '/client-page-editor.js' || rel === '/v34-upgrades.js' || rel === '/barber.js' || rel === '/buscar.html' || rel === '/buscar.js' || rel === '/buscar-lang.js' || rel === '/agendar.js' || rel === '/style.css' || rel === '/agendar.css') {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
   } else {
     res.setHeader('Cache-Control', 'public, max-age=3600');
@@ -1801,7 +1829,7 @@ function serveStatic(req, res, urlPath) {
 }
 
 function getLiveAssetsHash() {
-  const files = ['index.html', 'style.css', 'app.js', 'client-page-editor.js', 'v34-upgrades.js', 'barber.html', 'barber.js', 'agendar.html', 'agendar.css', 'agendar.js', 'buscar.html', 'buscar.js', 'sw.js'];
+  const files = ['index.html', 'style.css', 'app.js', 'client-page-editor.js', 'v34-upgrades.js', 'barber.html', 'barber.js', 'agendar.html', 'agendar.css', 'agendar.js', 'buscar.html', 'buscar.js', 'buscar-lang.js', 'sw.js'];
   let sig = APP_VERSION;
   for (const f of files) {
     try {
@@ -2747,7 +2775,96 @@ async function handleRequest(req, res) {
       const rows = db.prepare(`SELECT a.id, a.scheduled_at, a.duration_min, a.status, a.notes, sv.name AS service_name, b.name AS barber_name, s.shop_name, s.address, s.public_slug, s.uid
         FROM appointments a JOIN services sv ON sv.id = a.service_id JOIN barbers b ON b.id = a.barber_id JOIN shop_settings s ON s.uid = a.uid
         WHERE a.client_account_id = ? AND a.status NOT IN ('cancelado', 'concluido') AND a.scheduled_at >= ? ORDER BY a.scheduled_at ASC LIMIT 20`).all(acc.id, from);
-      return sendJson(res, 200, { ok: true, bookings: rows });
+      const past = db.prepare(`SELECT a.id, a.scheduled_at, a.client_rating, sv.name AS service_name, b.name AS barber_name, s.shop_name, s.public_slug, s.uid
+        FROM appointments a JOIN services sv ON sv.id = a.service_id JOIN barbers b ON b.id = a.barber_id JOIN shop_settings s ON s.uid = a.uid
+        WHERE a.client_account_id = ? AND a.status = 'concluido' ORDER BY a.scheduled_at DESC LIMIT 10`).all(acc.id);
+      const favorites = db.prepare('SELECT s.uid, s.shop_name AS name, s.address, s.public_slug AS slug FROM client_favorites f JOIN shop_settings s ON s.uid = f.uid WHERE f.account_id = ? ORDER BY s.shop_name').all(acc.id);
+      return sendJson(res, 200, { ok: true, bookings: rows, past, favorites });
+    }
+
+    if (pathname === '/api/public/client/favorite' && method === 'POST') {
+      const acc = getClientSessionAccount(req);
+      if (!acc) return sendJson(res, 401, { error: 'Entre na sua conta.' });
+      const body = await readJsonBody(req);
+      const shopUid = toInt(body.uid, 0);
+      if (!db.prepare('SELECT 1 FROM shop_settings WHERE uid = ?').get(shopUid)) return sendJson(res, 404, { error: 'Barbearia não encontrada.' });
+      if (body.on === false) db.prepare('DELETE FROM client_favorites WHERE account_id = ? AND uid = ?').run(acc.id, shopUid);
+      else db.prepare('INSERT OR IGNORE INTO client_favorites (account_id, uid) VALUES (?, ?)').run(acc.id, shopUid);
+      return sendJson(res, 200, { ok: true });
+    }
+
+    // The client erases the own account; the shops keep only their booking records.
+    if (pathname === '/api/public/client/delete-account' && method === 'POST') {
+      const acc = getClientSessionAccount(req);
+      if (!acc) return sendJson(res, 401, { error: 'Entre na sua conta.' });
+      if (!checkAuthRateLimit(`apagar:${acc.id}`)) return sendJson(res, 429, { error: 'Muitas tentativas. Aguarde um instante.' });
+      const body = await readJsonBody(req);
+      if (acc.password_hash ? !verifySecret(String(body.password || ''), acc.password_hash) : body.confirm !== 'APAGAR') return sendJson(res, 401, { error: acc.password_hash ? 'Senha incorreta.' : 'Escreva APAGAR para confirmar.' });
+      db.prepare('UPDATE appointments SET client_account_id = NULL WHERE client_account_id = ?').run(acc.id);
+      for (const sql of ['DELETE FROM client_favorites WHERE account_id = ?', 'DELETE FROM place_reports WHERE account_id = ?', "DELETE FROM community_places WHERE added_by = ? AND confirmed_at = ''", 'DELETE FROM client_sessions WHERE account_id = ?', 'DELETE FROM client_accounts WHERE id = ?']) db.prepare(sql).run(acc.id);
+      return sendJson(res, 200, { ok: true }, { 'Set-Cookie': 'ub_client_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0' });
+    }
+
+    // A client (or the shop itself) adds a barbershop that is not in the system yet.
+    if (pathname === '/api/public/places' && method === 'POST') {
+      const acc = getClientSessionAccount(req);
+      if (!acc) return sendJson(res, 401, { error: 'Entre na sua conta.' });
+      const body = await readJsonBody(req);
+      const name = cleanStr(body.name, 80).trim(); const address = cleanStr(body.address, 160).trim();
+      const digits = String(body.phone || '').replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, '');
+      if (name.length < 3 || address.length < 8) return sendJson(res, 400, { error: 'Escreva o nome e o endereço completo, com a cidade.' });
+      if (!/^[1-9]{2}\d{8,9}$/.test(digits)) return sendJson(res, 400, { error: 'Confira o telefone. Coloque o DDD.' });
+      const photo = String(body.photo || '');
+      if (photo && (photo.length > 90000 || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(photo))) return sendJson(res, 400, { error: 'Foto grande demais ou em formato inválido.' });
+      const sameShop = db.prepare('SELECT shop_name, public_slug, phone, owner_whatsapp FROM shop_settings').all().find((x) => [x.phone, x.owner_whatsapp].some((p) => String(p || '').replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, '') === digits));
+      if (sameShop) return sendJson(res, 409, { error: `Essa barbearia já está no UltraBarber: ${sameShop.shop_name}.`, slug: sameShop.public_slug });
+      if (db.prepare('SELECT 1 FROM community_places WHERE phone = ?').get(digits)) return sendJson(res, 409, { error: 'Essa barbearia já foi adicionada.' });
+      if (db.prepare('SELECT COUNT(*) AS c FROM community_places WHERE added_by = ? AND created_at >= ?').get(acc.id, new Date(Date.now() - 86400000).toISOString()).c >= 3) return sendJson(res, 429, { error: 'Você já adicionou 3 hoje. Continue amanhã.' });
+      let lat = Number(body.lat); let lng = Number(body.lng);
+      if (!finder.validPoint(lat, lng)) { lat = null; lng = null; try { const p = await finder.locate(address); if (p) { lat = p.lat; lng = p.lng; } } catch {} }
+      if (lat === null) return sendJson(res, 400, { error: 'Não achamos esse endereço no mapa. Confira a rua e a cidade, ou use o botão "Estou aqui".' });
+      const token = crypto.randomBytes(18).toString('hex');
+      const id = Number(db.prepare('INSERT INTO community_places (name, phone, address, lat, lng, photo, added_by, created_at, claim_token) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(name, digits, address, lat, lng, photo, acc.id, nowIso(), token).lastInsertRowid);
+      return sendJson(res, 201, { ok: true, id, token, whatsapp: finder.mobileBr(digits) });
+    }
+
+    // Confirmation by the shop: the link that arrived on its WhatsApp plus a code sent to its e-mail.
+    if (pathname === '/api/public/places/claim' && (method === 'GET' || method === 'POST')) {
+      if (!checkAuthRateLimit(getClientIp(req))) return sendJson(res, 429, { error: 'Muitas tentativas. Aguarde um instante.' });
+      const body = method === 'POST' ? await readJsonBody(req) : { token: parsedUrl.searchParams.get('token') };
+      const token = cleanStr(body.token, 60);
+      const place = /^[a-f0-9]{36}$/.test(token) ? db.prepare('SELECT * FROM community_places WHERE claim_token = ?').get(token) : null;
+      if (!place) return sendJson(res, 404, { error: 'Este link não vale mais.' });
+      if (place.confirmed_at) return sendJson(res, method === 'GET' ? 200 : 409, { ok: true, confirmed: true, name: place.name, error: 'Esta barbearia já foi confirmada.' });
+      if (method === 'GET') return sendJson(res, 200, { ok: true, confirmed: false, name: place.name, phone: place.phone, address: place.address });
+      if (!body.code) {
+        const email = cleanStr(body.email, 120).trim().toLowerCase();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return sendJson(res, 400, { error: 'Confira o e-mail. Ele parece incompleto.' });
+        const left = codeWaitLeft(place.code_sent_at);
+        if (left > 0) return sendJson(res, 429, { error: `Já enviamos. Aguarde ${left} segundos para pedir de novo.` });
+        const code = String(crypto.randomInt(100000, 1000000));
+        if (!canSendCodes() || !(await sendClientCode(email, place.name, code))) return sendJson(res, 503, { error: 'Não conseguimos enviar o código agora. Tente mais tarde.' });
+        db.prepare('UPDATE community_places SET claim_email = ?, code_hash = ?, code_sent_at = ?, code_attempts = 0 WHERE id = ?').run(email, hashSecret(code), nowIso(), place.id);
+        return sendJson(res, 200, { ok: true, sent: true });
+      }
+      if (!place.code_hash || place.code_attempts >= 5 || Date.now() - new Date(place.code_sent_at || 0).getTime() > CODE_TTL_MS) return sendJson(res, 410, { error: 'O código venceu. Peça outro.' });
+      if (!verifySecret(String(body.code).replace(/\D/g, ''), place.code_hash)) {
+        db.prepare('UPDATE community_places SET code_attempts = code_attempts + 1 WHERE id = ?').run(place.id);
+        return sendJson(res, 401, { error: 'Código incorreto. Confira o e-mail mais recente.' });
+      }
+      const name = cleanStr(body.name, 80).trim() || place.name; const address = cleanStr(body.address, 160).trim() || place.address;
+      db.prepare("UPDATE community_places SET confirmed_at = ?, code_hash = '', name = ?, address = ? WHERE id = ?").run(nowIso(), name, address, place.id);
+      return sendJson(res, 200, { ok: true, confirmed: true, email: place.claim_email });
+    }
+
+    if (pathname === '/api/public/places/report' && method === 'POST') {
+      const acc = getClientSessionAccount(req);
+      if (!acc) return sendJson(res, 401, { error: 'Entre na sua conta.' });
+      const body = await readJsonBody(req);
+      const id = toInt(body.id, 0);
+      if (!db.prepare('SELECT 1 FROM community_places WHERE id = ?').get(id)) return sendJson(res, 404, { error: 'Barbearia não encontrada.' });
+      db.prepare('INSERT OR REPLACE INTO place_reports (place_id, account_id, reason, created_at) VALUES (?, ?, ?, ?)').run(id, acc.id, cleanStr(body.reason, 200), nowIso());
+      return sendJson(res, 200, { ok: true });
     }
 
     if (pathname === '/api/public/finder' && method === 'GET') {
@@ -2789,6 +2906,13 @@ async function handleRequest(req, res) {
           others = (await finder.placesNear(lat, lng)).filter((p) => !own.has(norm(p.name)) && (!q || norm(`${p.name} ${p.address}`).includes(norm(q)))).slice(0, 30);
         } catch { mapOk = false; }
       }
+      // Places added by people. Three different reports hide one; the photo waits for the confirmation by the shop.
+      const added = db.prepare('SELECT * FROM community_places p WHERE (SELECT COUNT(*) FROM place_reports r WHERE r.place_id = p.id) < 3').all()
+        .map((p) => ({ id: p.id, name: p.name, address: p.address, phone: p.phone, whatsapp: finder.mobileBr(p.phone), km: here ? finder.distanceKm(lat, lng, p.lat, p.lng) : null, added: true, confirmed: Boolean(p.confirmed_at), photo: p.confirmed_at || p.added_by === acc.id ? p.photo : '', token: !p.confirmed_at && p.added_by === acc.id ? p.claim_token : undefined }))
+        .filter((p) => (q ? norm(`${p.name} ${p.address}`).includes(norm(q)) : here && p.km <= 60));
+      others = [...added.sort((x, y) => Number(y.confirmed) - Number(x.confirmed) || x.km - y.km), ...others.filter((o) => !added.some((p) => norm(p.name) === norm(o.name)))].slice(0, 40);
+      const favs = new Set(db.prepare('SELECT uid FROM client_favorites WHERE account_id = ?').all(acc.id).map((x) => x.uid));
+      shops.forEach((x) => { x.favorite = favs.has(x.uid); });
       return sendJson(res, 200, { ok: true, located: here, lat: here ? lat : null, lng: here ? lng : null, map_ok: mapOk, shops, others });
     }
 

@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>UltraBarber Busca — ache uma barbearia perto de você</title>
+  <title>UltraBarber Cliente — ache uma barbearia perto de você</title>
   <meta name="description" content="Procure barbearias perto de você, marque horário e receba aviso do seu agendamento.">
   <meta name="theme-color" content="#10b981">
   <link rel="manifest" href="/buscar.webmanifest">
   <link rel="icon" href="/icon-192.png">
   <link rel="apple-touch-icon" href="/icon-192.png">
-  <link rel="stylesheet" href="/agendar.css?v=7130">
+  <link rel="stylesheet" href="/agendar.css?v=7140">
   <style>
     body { padding-bottom: 24px; }
     h1 { font-size: 20px; } h2 { font-size: 17px; margin: 18px 0 8px; }
@@ -35,11 +35,12 @@
 <body>
   <main class="app-shell">
     <header class="row" style="justify-content:space-between;padding:8px 0 14px;">
-      <h1>UltraBarber Busca</h1>
-      <button id="btnMe" class="btn2 hidden" type="button">Meus dados</button>
+      <h1>UltraBarber Cliente</h1>
+      <span class="row"><select id="lang" class="btn2" aria-label="Idioma / Language" style="padding:8px;"><option value="pt">PT</option><option value="en">EN</option><option value="es">ES</option><option value="fr">FR</option></select><button id="btnMe" class="btn2 hidden" type="button">Meus dados</button></span>
     </header>
     <div id="root" aria-live="polite"><p>Carregando…</p></div>
   </main>
-  <script src="/buscar.js?v=7130"></script>
+  <script src="/buscar-lang.js?v=7140"></script>
+  <script src="/buscar.js?v=7140"></script>
 </body>
 </html>

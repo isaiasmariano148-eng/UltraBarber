@@ -336,6 +336,7 @@
     $('recoverForm')?.classList.add('hidden');
     $('loginForm')?.classList.remove('hidden');
   });
+  if (new URLSearchParams(window.location.search).get('criar') === '1') setTimeout(() => $('btnOpenCreateAccount')?.click(), 0);
   if (new URLSearchParams(window.location.search).get('verified') === '1') {
     $('loginVerifiedBanner')?.classList.remove('hidden');
   }

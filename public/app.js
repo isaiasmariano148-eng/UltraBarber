@@ -343,7 +343,7 @@
   // Code step: the screen waits for the code that went to the e-mail. The password stays only in this page's memory.
   const codeStep = { email: '', password: '', until: 0, resendAt: 0, tick: 0 };
   const setText = (id, text) => { const el = $(id); if (el) { el.textContent = text || ''; el.classList.toggle('hidden', !text); } };
-  const showAuthForm = (id) => ['loginForm', 'registerForm', 'recoverForm', 'registerSuccessBox', 'lostEmailForm'].forEach((f) => $(f)?.classList.toggle('hidden', f !== id));
+  const showAuthForm = (id) => ['loginForm', 'registerForm', 'recoverForm', 'registerSuccessBox', 'lostEmailForm', 'googleCodeForm'].forEach((f) => $(f)?.classList.toggle('hidden', f !== id));
   const mmss = (ms) => { const t = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
   const paintCodeStep = () => {
     if ($('registerSuccessBox')?.classList.contains('hidden')) { clearInterval(codeStep.tick); return; }
@@ -439,16 +439,42 @@
     } finally { submit.disabled = false; }
   });
   // Lost e-mail: registered phone + access code, then the code that goes to the new e-mail.
-  $('btnLostEmail')?.addEventListener('click', () => { $('lostEmailForm').reset(); $('lostStep').classList.add('hidden'); $('btnLostAgain').classList.add('hidden'); $('btnLostGo').textContent = 'Enviar código para o novo e-mail'; setText('lostErr', ''); showAuthForm('lostEmailForm'); });
-  $('btnLostBack')?.addEventListener('click', () => showAuthForm('loginForm'));
-  ['tabHaveAccount', 'btnOpenCreateAccount'].forEach((id) => $(id)?.addEventListener('click', () => $('lostEmailForm')?.classList.add('hidden')));
+  // One step at a time: first the request, then only the code and the new password.
+  const lostIntro = $('lostIntro')?.textContent || '';
+  const lostShow = (sent) => { $('lostFirst').classList.toggle('hidden', sent); $('lostStep').classList.toggle('hidden', !sent); $('lostIntro').textContent = sent ? `Enviamos um código para ${$('lostMail').value.trim()}. Digite aqui e crie uma senha nova. Olhe também a pasta de Spam.` : lostIntro; };
+  $('btnLostEmail')?.addEventListener('click', () => { $('lostEmailForm').reset(); lostShow(false); $('btnLostAgain').classList.add('hidden'); $('btnLostGo').textContent = 'Enviar código para o novo e-mail'; setText('lostErr', ''); showAuthForm('lostEmailForm'); });
+  $('btnLostBack')?.addEventListener('click', () => {
+    setText('lostErr', '');
+    if ($('lostStep').classList.contains('hidden')) { showAuthForm('loginForm'); return; }
+    lostShow(false); $('btnLostAgain').classList.add('hidden'); $('btnLostGo').textContent = 'Enviar código para o novo e-mail';
+  });
+  // Google on a new device also asks the access code.
+  const authQuery = new URLSearchParams(location.search);
+  if (authQuery.get('google_codigo') || authQuery.get('oauth_err')) {
+    history.replaceState({}, '', `${location.pathname}?twa=1`);
+    setTimeout(() => {
+      if (authQuery.get('google_codigo')) { showAuthForm('googleCodeForm'); $('googleCode')?.focus(); } else setText('loginErrorBox', 'Não deu para entrar com o Google. Tente de novo ou use e-mail e senha.');
+    }, 0);
+  }
+  const googleAsk = async (send) => {
+    setText('googleCodeErr', ''); $('btnGoogleCode').disabled = true; $('btnGoogleCodeSend').disabled = true;
+    try {
+      const r = await api('/api/auth/google-code', { method: 'POST', body: JSON.stringify(send ? { send: true } : { code: $('googleCode').value }) });
+      if (r.sent) { showToast(r.message); return; }
+      $('googleCodeForm').reset(); showAuthForm('loginForm'); await enterApp(false); showToast('Bem-vindo de volta!');
+    } catch (err) { setText('googleCodeErr', err.message); } finally { $('btnGoogleCode').disabled = false; $('btnGoogleCodeSend').disabled = false; }
+  };
+  $('googleCodeForm')?.addEventListener('submit', (e) => { e.preventDefault(); googleAsk(false); });
+  $('btnGoogleCodeSend')?.addEventListener('click', () => googleAsk(true));
+  $('btnGoogleCodeBack')?.addEventListener('click', () => showAuthForm('loginForm'));
+  ['tabHaveAccount', 'btnOpenCreateAccount'].forEach((id) => $(id)?.addEventListener('click', () => { $('lostEmailForm')?.classList.add('hidden'); $('googleCodeForm')?.classList.add('hidden'); }));
   const lostAsk = async (withCode) => {
     setText('lostErr', '');
     $('btnLostGo').disabled = true; $('btnLostAgain').disabled = true;
     try {
       const r = await api('/api/auth/lost-email', { method: 'POST', body: JSON.stringify({ phone: $('lostPhone').value, access_code: $('lostAccess').value, new_email: $('lostMail').value.trim(), ...(withCode ? { code: $('lostCode').value.trim() || '0', new_password: $('lostPwd').value } : {}) }) });
       if (r.sent) {
-        $('lostStep').classList.remove('hidden'); $('btnLostAgain').classList.remove('hidden');
+        lostShow(true); $('btnLostAgain').classList.remove('hidden');
         $('btnLostGo').textContent = 'Confirmar e abrir o aplicativo'; $('lostCode').focus(); showToast(r.message);
       } else { $('lostEmailForm').reset(); showAuthForm('loginForm'); await enterApp(false); showToast(r.message); }
     } catch (err) { setText('lostErr', err.message); } finally { $('btnLostGo').disabled = false; $('btnLostAgain').disabled = false; }

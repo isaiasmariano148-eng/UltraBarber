@@ -4,11 +4,11 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#d4a64a">
-  <title>UltraBarber v7.15.0 — Gestão Profissional de Barbearia</title>
+  <title>UltraBarber v7.16.0 — Gestão Profissional de Barbearia</title>
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" type="image/png" href="/icon-192.png">
   <link rel="apple-touch-icon" href="/icon-192.png">
-  <link rel="stylesheet" href="/style.css?v=7150">
+  <link rel="stylesheet" href="/style.css?v=7160">
 </head>
 <body data-theme="barber-gold" class="is-auth-screen">
   <!-- Subtle License / Auto-Update Banner -->
@@ -65,7 +65,7 @@
           </span>
           <span id="ubPlanBadge" class="ub-plan-badge is-free">FREE</span>
         </div>
-        <div id="shopSubtitle" class="brand-sub" title="Atualização automática ativa em tempo real">v7.15.0 · Atualização automática</div>
+        <div id="shopSubtitle" class="brand-sub" title="Atualização automática ativa em tempo real">v7.16.0 · Atualização automática</div>
       </div>
     </div>
 
@@ -241,9 +241,20 @@
         <button class="btn btn-primary" type="submit" style="width:100%;">Continuar e verificar e-mail</button>
       </form>
 
+      <form id="googleCodeForm" class="hidden" autocomplete="off">
+        <h3 style="margin:0 0 6px;text-align:center;">Digite seu código de acesso</h3>
+        <p style="margin:0 0 12px;text-align:center;font-size:0.9rem;">Sua conta Google foi confirmada. Como este aparelho é novo, falta só o código da sua barbearia.</p>
+        <input id="googleCode" type="text" required maxlength="12" autocomplete="one-time-code" aria-label="Código de acesso" placeholder="UB-000000" style="width:100%;text-align:center;font-size:1.3rem;letter-spacing:3px;text-transform:uppercase;font-family:monospace;margin-bottom:10px;">
+        <div id="googleCodeErr" class="hidden auth-error" role="alert"></div>
+        <button id="btnGoogleCode" class="btn btn-primary" type="submit" style="width:100%;">Entrar</button>
+        <button type="button" id="btnGoogleCodeSend" class="btn btn-sm" style="width:100%;margin-top:8px;">Não lembro. Enviar para meu e-mail</button>
+        <div style="display:flex;justify-content:center;margin-top:10px;"><button type="button" id="btnGoogleCodeBack" class="link-btn">Voltar</button></div>
+      </form>
+
       <form id="lostEmailForm" class="hidden" autocomplete="off">
         <h3 style="margin:0 0 6px;">Perdi meu e-mail</h3>
-        <p style="margin:0 0 10px;font-size:0.88rem;">Com o telefone cadastrado e o seu código de acesso, você coloca um e-mail novo e não perde nada.</p>
+        <p id="lostIntro" style="margin:0 0 10px;font-size:0.88rem;">Com o telefone cadastrado e o seu código de acesso, você coloca um e-mail novo e não perde nada.</p>
+        <div id="lostFirst">
         <label class="field" style="margin-bottom:10px;">Telefone cadastrado, com DDD
           <input id="lostPhone" type="tel" required autocomplete="tel" placeholder="(32) 99999-8888">
         </label>
@@ -253,6 +264,7 @@
         <label class="field" style="margin-bottom:10px;">Novo e-mail
           <input id="lostMail" type="email" required autocomplete="email" placeholder="nome@gmail.com">
         </label>
+        </div>
         <div id="lostStep" class="hidden">
           <label class="field" style="margin-bottom:10px;">Código que chegou no novo e-mail
             <input id="lostCode" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="000000">
@@ -2180,7 +2192,7 @@
         <form id="profileForm">
           <label id="profNewPwdWrap" class="field hidden" style="margin-bottom:12px;">Crie sua senha (6 letras ou números, no mínimo) *
             <div class="pwd-wrap">
-              <input id="profNewPwd" type="password" minlength="6" autocomplete="new-password" placeholder="Para entrar também sem o Google">
+              <input id="profNewPwd" type="password" minlength="6" autocomplete="new-password" placeholder="Digite uma senha">
               <button type="button" class="pwd-eye-btn" data-toggle-pwd="profNewPwd" aria-label="Visualizar senha" title="Mostrar/Ocultar senha"></button>
             </div>
           </label>
@@ -2470,9 +2482,9 @@
     <span id="floatingUndoCount" class="ub-undo-count">0</span>
   </button>
 
-  <script src="/i18n-auto.js?v=7150"></script>
-  <script src="/app.js?v=7150"></script>
-  <script src="/client-page-editor.js?v=7150"></script>
-  <script src="/v34-upgrades.js?v=7150"></script>
+  <script src="/i18n-auto.js?v=7160"></script>
+  <script src="/app.js?v=7160"></script>
+  <script src="/client-page-editor.js?v=7160"></script>
+  <script src="/v34-upgrades.js?v=7160"></script>
 </body>
 </html>

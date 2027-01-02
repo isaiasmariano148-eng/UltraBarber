@@ -37,9 +37,11 @@
 
 ## Ordem do cadastro (não inverter)
 1. Nome, e-mail e senha -> "Continuar e verificar e-mail". 2. Código que chegou no e-mail -> abre o aplicativo. 3. "Finalizar cadastro": telefone e nome da barbearia; o código de acesso aparece para guardar.
-Google: o Google já confirma o e-mail, vai direto ao passo 3, onde cria a senha.
+Google: o Google já confirma o e-mail, vai direto ao passo 3, onde cria a senha (obrigatória). Entrar com Google em aparelho novo também pede o código de acesso (/api/auth/google-code).
 Perdeu o e-mail: "Perdi meu e-mail" = telefone cadastrado + código de acesso + código no novo e-mail + senha nova. Os e-mails antigos são avisados. 5 erros por dia.
 O e-mail principal não é editável no Perfil (a rota /api/profile/change-email continua no servidor, sem botão).
+
+"Perdi meu e-mail" mostra um passo por vez: pedido, depois código e senha nova.
 
 ## Limites conhecidos
 - Sem o e-mail configurado, o cadastro entra sem código e o envio por e-mail avisa que está desligado.

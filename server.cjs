@@ -24,7 +24,7 @@ const { createCloudStore } = require('./cloud-store.cjs');
 const { verifySignature: verifyStripeSignature, createStripePlans } = require('./stripe-plans.cjs');
 const os = require('node:os');
 
-const APP_VERSION = '7.15.0';
+const APP_VERSION = '7.16.0';
 const OWNER_FULL_MODE = process.env.UB_OWNER_FULL === '1';
 const SERVER_FINGERPRINT = crypto
   .createHash('sha256')
@@ -722,6 +722,7 @@ ensureColumn('users', 'email_verify_provider', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('users', 'email_verify_attempts', 'INTEGER NOT NULL DEFAULT 0');
 ensureColumn('users', 'has_password', 'INTEGER NOT NULL DEFAULT 1'); // 0 = came from Google and did not create one yet
 ensureColumn('users', 'lost_json', "TEXT NOT NULL DEFAULT '{}'"); // change of a lost e-mail waiting for its code
+ensureColumn('users', 'google_wait', "TEXT NOT NULL DEFAULT ''"); // Google sign-in on a new device, waiting for the access code
 ensureColumn('users', 'lost_fails', 'INTEGER NOT NULL DEFAULT 0');
 ensureColumn('users', 'lost_fail_day', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('shop_settings', 'lat', 'REAL');
@@ -3271,6 +3272,30 @@ async function handleRequest(req, res) {
     }
 
     // New device: e-mail and password were right, and the person asks for the code again.
+    if (pathname === '/api/auth/google-code' && method === 'POST') {
+      if (!checkAuthRateLimit(getClientIp(req))) return sendJson(res, 429, { error: 'Muitas tentativas. Aguarde alguns minutos.' });
+      const body = await readJsonBody(req);
+      const [id, token] = String(parseCookies(req).ub_google_wait || '').split('.');
+      const owner = /^\d+$/.test(id || '') ? db.prepare('SELECT * FROM users WHERE id = ?').get(Number(id)) : null;
+      let wait = {}; try { wait = JSON.parse(owner?.google_wait || '{}'); } catch {}
+      if (!owner || !token || wait.hash !== sha256(token) || wait.until < Date.now() || wait.tries >= 5) return sendJson(res, 410, { error: 'O tempo acabou. Toque em Entrar com Google de novo.', restart: true });
+      const shop = db.prepare('SELECT shop_name, shop_access_code FROM shop_settings WHERE uid = ?').get(owner.id) || {};
+      if (body.send) {
+        const left = codeWaitLeft(owner.email_verify_sent_at);
+        if (left > 0) return sendJson(res, 429, { error: `Já enviamos. Aguarde ${left} segundos para pedir de novo.`, wait_seconds: left });
+        if (!canSendCodes() || !(await sendWelcomeVerificationEmail(owner.email, owner.name, shop.shop_name, shop.shop_access_code || '', '')).ok) return sendJson(res, 503, { error: 'Não conseguimos enviar agora. Tente em alguns minutos.' });
+        db.prepare('UPDATE users SET email_verify_sent_at = ? WHERE id = ?').run(nowIso(), owner.id);
+        return sendJson(res, 200, { ok: true, sent: true, message: `Código enviado para ${owner.email}. Olhe também a pasta de Spam.` });
+      }
+      const typed = String(body.code || '').replace(/\D/g, '');
+      if (!typed || typed !== String(shop.shop_access_code || '').replace(/\D/g, '')) {
+        db.prepare('UPDATE users SET google_wait = ? WHERE id = ?').run(JSON.stringify({ ...wait, tries: wait.tries + 1 }), owner.id);
+        return sendJson(res, 401, { error: 'Código incorreto. É o código de acesso da sua barbearia, como UB-000000.' });
+      }
+      db.prepare("UPDATE users SET google_wait = '' WHERE id = ?").run(owner.id);
+      return sendJson(res, 200, { ok: true }, { 'Set-Cookie': [createOwnerSession(owner.id, req, null), ...trustDevice(owner.id, req), 'ub_google_wait=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0'] });
+    }
+
     if (pathname === '/api/auth/send-access-code' && method === 'POST') {
       if (!checkAuthRateLimit(getClientIp(req))) return sendJson(res, 429, { error: 'Aguarde alguns instantes.' });
       const body = await readJsonBody(req);
@@ -3463,6 +3488,13 @@ async function handleRequest(req, res) {
         }
         db.prepare('UPDATE users SET email_verified = 1, email_proved = 1, google_linked = 1 WHERE id = ?').run(user.id);
         ensureLicenseRow(user.id, user.plan);
+        // Same rule as the password: on a new device the access code is asked too.
+        if (canSendCodes() && Number(user.onboarding_completed) === 1 && !isTrustedDevice(user.id, req)) {
+          const wait = crypto.randomBytes(32).toString('hex');
+          db.prepare('UPDATE users SET google_wait = ? WHERE id = ?').run(JSON.stringify({ hash: sha256(wait), until: Date.now() + CODE_TTL_MS, tries: 0 }), user.id);
+          res.writeHead(302, { Location: '/?twa=1&google_codigo=1', 'Set-Cookie': [`ub_google_wait=${user.id}.${wait}; HttpOnly; SameSite=Lax; Path=/; Max-Age=900${isHttpsReq(req) ? '; Secure' : ''}`, 'ub_oauth_state=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0'] });
+          return res.end();
+        }
         res.writeHead(302, {
           Location: Number(user.onboarding_completed) === 0 ? '/?twa=1&welcome=1' : '/?twa=1',
           'Set-Cookie': [

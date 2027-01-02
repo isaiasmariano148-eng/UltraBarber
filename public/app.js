@@ -4178,7 +4178,12 @@
 
   // Re-render Clients V2.6 whenever #clientsList refreshes
   const cliObs = new MutationObserver(() => {
-    if (!$('clientsList')?.querySelector('.client-insignia') && state.clients?.length) renderClientsV26();
+    if (!$('clientsList')?.querySelector('.client-insignia') && state.clients?.length) {
+      renderClientsV26();
+      // A busca sem resultado nunca tem .client-insignia: sem isto, o proprio desenho
+      // da lista vazia dispara o observador de novo, sem fim, e a tela congela.
+      cliObs.takeRecords();
+    }
   });
   if ($('clientsList')) cliObs.observe($('clientsList'), { childList: true });
 

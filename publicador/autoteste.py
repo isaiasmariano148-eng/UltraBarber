@@ -29,7 +29,7 @@ U = f'http://127.0.0.1:{s.server_port}'; falhas = 0
 def sh(*a, d): subprocess.run(a, cwd=d, check=True, capture_output=True)
 def caso(nome, espera, versao='1.1.0', chave='x', teste='import sys', extra=None, estado='READY', ruim=None, sens='a', empurra=True, pedidos=0, ar='1.0.0', repete=False, ramo=False):
     global falhas
-    d = T / nome.replace(' ', '_'); p = d / 'app'; p.mkdir(parents=True)
+    d = T / nome.replace(' ', '_').replace(':', ''); p = d / 'app'; p.mkdir(parents=True)
     E.clear(); E.update(ar='1.0.0', antes='1.0.0', nova=versao, pedidos=[], estado=estado, ruim=ruim)
     (p / 'v.txt').write_text('v=' + versao); (p / 'preco').write_text('a'); (p / 't.py').write_text(teste)
     for f, t in (extra or {}).items(): (p / f).write_text(t)
